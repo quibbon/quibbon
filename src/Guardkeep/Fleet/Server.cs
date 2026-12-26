@@ -68,6 +68,9 @@ public enum ServerOperation
     /// <summary>The text is a <see cref="MemoryFile"/>. With <c>replace</c> as the name, what is here is forgotten.</summary>
     ImportMemory,
 
+    /// <summary>Whether the LLM may use it. The text is <c>on</c> or <c>off</c>.</summary>
+    SwitchMemory,
+
     /// <summary>Restore the backup with this name for a test soon.</summary>
     TestBackup,
 }
@@ -214,10 +217,10 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         return $"Blocking is switched off on this server, so attackers are reported but cannot be blocked. To switch it on, {(firewall?.Problem is null ? "" : "first install iptables (on Debian and Ubuntu: sudo apt install iptables), then ")}{how}.";
     }
 
-    // Less than a hub waits for an answer.
     /// <summary>With <see cref="ServerOperation.NextQuestion"/>: what the hub's LLM can hold. Older hubs do not send it.</summary>
     internal const string ContextTokens = "contextTokens";
 
+    // Less than a hub waits for an answer.
     private static readonly TimeSpan QuestionPatience = TimeSpan.FromSeconds(25);
 
     public static string DescribeLlm(Settings settings) => settings.LlmProvider is var provider && provider is "none" or "hub" ? provider : $"{provider}{(settings.Llm.Model.Length > 0 ? $" · {settings.Llm.Model}" : "")}";
@@ -260,7 +263,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return await hubModel.NextAsync(request.Text, int.TryParse(request.Arguments.GetValueOrDefault(ContextTokens), NumberStyles.None, CultureInfo.InvariantCulture, out var tokens) ? tokens : 0, QuestionPatience, cancellation) is { } question ? ServerResponse.Of(question) : ServerResponse.Done;
                 case ServerOperation.Answer:
                     return hubModel.Give(request.Name, request.Text, request.Failed) ? ServerResponse.Done : ServerResponse.NotFound;
-                case ServerOperation.AddNote or ServerOperation.Forget or ServerOperation.SearchMemory or ServerOperation.CleanMemory or ServerOperation.ExportMemory or ServerOperation.ImportMemory when memory is null:
+                case ServerOperation.AddNote or ServerOperation.Forget or ServerOperation.SearchMemory or ServerOperation.CleanMemory or ServerOperation.ExportMemory or ServerOperation.ImportMemory or ServerOperation.SwitchMemory when memory is null:
                     return ServerResponse.BadRequest;
                 case ServerOperation.AddNote:
                     if (request.Name.Length > 0 && store.Find(request.Name) is null) return ServerResponse.NotFound;
@@ -270,6 +273,11 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 case ServerOperation.Forget:
                     if (memory.Forget(request.Name) is not { } forgotten) return ServerResponse.NotFound;
                     foreach (var announcer in announcers ?? []) announcer.Announce($"🟠 Taken out of the memory, by {request.By}: {Text.OneLine(forgotten, 200)}", quiet: true);
+                    return ServerResponse.Done;
+                case ServerOperation.SwitchMemory:
+                    if (request.Text is not (On or Off)) return ServerResponse.BadRequest;
+                    memory.SwitchForAi(request.Text == On);
+                    TellOfMemory($"the AI {(memory.IsForAi ? "uses it again" : "does not use it any more")}", request.By);
                     return ServerResponse.Done;
                 case ServerOperation.SearchMemory:
                     return ServerResponse.Of(ViewOf(memory.Store.Search(ReadFilter(request.Text)), MostFound));
@@ -368,8 +376,9 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         foreach (var announcer in announcers ?? []) announcer.Announce($"🟠 Memory: {what}, by {by}");
     }
 
-    private static object ViewOf(MemoryContent content, int most) => new
+    private static object ViewOf(MemoryContent content, int most, bool isForAi = true) => new
     {
+        IsForAi = isForAi,
         content.Notes,
         Lessons = content.Lessons.Take(most).Select(l => new { l.Key, l.Title, l.Times, l.Unaided, l.LastAt, Fixes = l.Fixes.Reverse().Select(f => new { f.Preview, f.Helped, f.Failed }) }),
         Total = content.Lessons.Count,
@@ -613,7 +622,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 settings.AlertsItself,
             },
             Watched = Watched(),
-            Memory = memory is null ? null : ViewOf(memory.Store.Content, MostShown),
+            Memory = memory is null ? null : ViewOf(memory.Store.Content, MostShown, memory.IsForAi),
             Incidents = DeskOperations.List(store, _switches),
             Actions = harness.Available.Select(a => new { a.Name, a.Description, Mode = harness.Mode(a.Name) }),
             Blocks = active,

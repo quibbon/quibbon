@@ -140,6 +140,7 @@ public static class Dashboard
         MapCall(server.MapPost, "/memory/export", (_, _) => new(ServerOperation.ExportMemory));
         MapCall(server.MapPost, "/memory/import", (_, text) => new(ServerOperation.ImportMemory) { Text = text });
         MapCall(server.MapPost, "/memory/import/replace", (_, text) => new(ServerOperation.ImportMemory, "replace") { Text = text });
+        MapCall(server.MapPost, "/memory/ai", (_, text) => new(ServerOperation.SwitchMemory) { Text = text });
         MapCall(server.MapPost, "/memory/{id}/forget", (route, _) => new(ServerOperation.Forget, route("id")));
         MapCall(server.MapPost, "/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
         MapCall(server.MapPost, "/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));

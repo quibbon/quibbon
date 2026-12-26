@@ -197,10 +197,10 @@ else
     services.AddHostedService<RestoreService>();
 }
 
-services.AddSingleton(p => ServerParts.Catalog(p, settings, probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe, p.GetRequiredService<OverviewProbe>(), p.GetRequiredService<PortsProbe>()));
+services.AddSingleton(p => ServerParts.Catalog(p, settings, probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe, p.GetRequiredService<OverviewProbe>(), p.GetRequiredService<PortsProbe>(), new SearchMemoryProbe(p.GetService<Memory>())));
 
 services.AddSingleton(p => ActivatorUtilities.CreateInstance<IncidentDesk>(p, settings.Llm));
-if (settings.Memory.Store != MemoryStores.None) services.AddSingleton(new Memory(MemoryStores.Known[settings.Memory.Store](settings.Memory, data), settings.Memory));
+if (settings.Memory.Store != MemoryStores.None) services.AddSingleton(new Memory(MemoryStores.Known[settings.Memory.Store](settings.Memory, data), settings.Memory, Path.Combine(data, "memory-use.json")));
 services.AddSingleton<LatestSnapshot>().AddSingleton<LocalServer>();
 services.AddSingleton<LogNotifier>().AddSingleton<INotifier>(p => p.GetRequiredService<LogNotifier>()).AddSingleton<IAnnouncer>(p => p.GetRequiredService<LogNotifier>());
 services.AddHostedService<MonitorService>();

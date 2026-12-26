@@ -318,6 +318,9 @@ public sealed class MemorySettings
     public string Store { get; set; } = "json";
     public int MaxNotes { get; set; } = 50;
 
+    /// <summary>How many of them the AI gets with every problem. It can search for the others.</summary>
+    public int NotesAtStart { get; set; } = 5;
+
     /// <summary>How many problems. The one that was away for the longest time is forgotten first.</summary>
     public int MaxLessons { get; set; } = 200;
 

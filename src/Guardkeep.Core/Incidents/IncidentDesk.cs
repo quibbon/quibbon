@@ -291,8 +291,8 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     /// <summary>Puts what is known from before at the beginning of an investigation, once.</summary>
     private void Remember(string id)
     {
-        if (memory is null || store.Find(id) is not { } incident) return;
-        if (!incident.Entries.Any(e => e.Title == Memory.NotesTitle) && memory.NotesFor(incident.RuleKey) is { Length: > 0 } notes)
+        if (memory is not { IsForAi: true } || store.Find(id) is not { } incident) return;
+        if (!incident.Entries.Any(e => e.Title == Memory.NotesTitle) && memory.NotesFor(incident.RuleKey, incident.Title) is { Length: > 0 } notes)
             Append(id, new Entry(clock.GetUtcNow(), EntryKind.Note, Memory.NotesTitle, notes));
         if (!incident.Entries.Any(e => e.Title == Memory.LessonsTitle) && memory.LessonFor(incident.RuleKey) is { Length: > 0 } lesson)
             Append(id, new Entry(clock.GetUtcNow(), EntryKind.Check, Memory.LessonsTitle, lesson));
@@ -453,7 +453,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     [
         // The title of an attack names the attacker, and nothing in it was written by a stranger.
         .. incident.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true ? [incident.Title] : Array.Empty<string>(),
-        .. incident.Entries.Where(e => e.Kind == EntryKind.Check && e.Title != Memory.LessonsTitle).Select(e => e.Text),
+        .. incident.Entries.Where(e => e.Kind == EntryKind.Check && e.Title != Memory.LessonsTitle && !e.Title.StartsWith(SearchMemoryProbe.CheckName, StringComparison.Ordinal)).Select(e => e.Text),
     ]);
 
     private void Append(string id, Entry entry) => store.TryUpdate(id, i => i.With(entry));

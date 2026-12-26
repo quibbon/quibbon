@@ -2,7 +2,9 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Guardkeep.Attacks;
+using Guardkeep.Platform;
 using Guardkeep.Security;
 using Guardkeep.Watches;
 
@@ -33,16 +35,37 @@ public sealed record Lesson(string Key, string Title, int Times, int Unaided, Da
 /// Remembers which action ended which problem, longer than the incidents are kept, and the notes of the people. It gives the LLM something to
 /// start from. It allows nothing: an action from here goes through the harness like every other, and never runs without a person.
 /// </summary>
-public sealed class Memory
+public sealed partial class Memory
 {
     public const string LessonsTitle = "what helped before", NotesTitle = "Notes from the operator about this server";
     public const int MaxNote = 500;
     internal const int MostFixes = 5;
-    private const int MostText = 6000;
+    private const int MostFound = 5, MostListed = 10;
 
     private readonly MemorySettings _settings;
 
-    public Memory(IMemoryStore store, MemorySettings settings) => (Store, _settings) = (store, settings);
+    private readonly string? _switchPath;
+    private volatile bool _isForAi = true;
+
+    private sealed record Kept(bool IsForAi);
+
+    /// <param name="switchPath">Where <see cref="IsForAi"/> is kept. Null: nowhere.</param>
+    public Memory(IMemoryStore store, MemorySettings settings, string? switchPath = null)
+    {
+        (Store, _settings, _switchPath) = (store, settings, switchPath);
+        if (switchPath is not null && OwnFile.Read<Kept>(switchPath) is { } kept) _isForAi = kept.IsForAi;
+    }
+
+    /// <summary>
+    /// Whether the LLM gets anything from here. If not, Guardkeep still remembers, for the people and for the time without an LLM.
+    /// </summary>
+    public bool IsForAi => _isForAi;
+
+    public void SwitchForAi(bool on)
+    {
+        if (_switchPath is not null) OwnFile.Write(_switchPath, new Kept(on));
+        _isForAi = on;
+    }
 
     /// <summary>Where it is kept. Searching, cleaning, export and import are the same for each.</summary>
     public IMemoryStore Store { get; }
@@ -88,20 +111,54 @@ public sealed class Memory
         return forgotten;
     }
 
+    /// <summary>The few notes that an investigation starts with. The AI finds the others with <see cref="SearchMemoryProbe"/>.</summary>
     /// <param name="key">The problem at hand, or null for a question or a task, which can be about anything.</param>
-    /// <returns>The notes that matter, newest first, or an empty text.</returns>
-    public string NotesFor(string? key)
+    /// <param name="about">The problem or the question in words. What has the same words goes first.</param>
+    /// <returns>Notes about this problem, then the others, or an empty text.</returns>
+    public string NotesFor(string? key, string about = "")
     {
-        var text = new StringBuilder();
-        foreach (var note in Store.Content.Notes.Where(n => key is null || n.About.Length == 0 || n.About == key))
-        {
-            var line = $"- {(key is null && note.Title.Length > 0 ? $"About \"{Text.OneLine(note.Title, 100)}\": " : "")}{note.Text} ({Day(note.At)})\n";
-            if (text.Length + line.Length > MostText) break;
-            text.Append(line);
-        }
-
+        var words = WordsOf(about);
+        var fitting = Store.Content.Notes.Where(n => key is null || n.About.Length == 0 || n.About == key)
+            .OrderByDescending(n => key is not null && n.About == key).ThenByDescending(n => Score(n, words)).ToList();
+        var text = new StringBuilder(string.Concat(fitting.Take(_settings.NotesAtStart).Select(n => Line(n, key is null))));
+        if (fitting.Count > _settings.NotesAtStart) text.Append(CultureInfo.InvariantCulture, $"({fitting.Count - _settings.NotesAtStart} more notes are not shown here. The check {SearchMemoryProbe.CheckName} finds them.)");
         return text.ToString().TrimEnd();
     }
+
+    private static string Line(OperatorNote note, bool withTitle) => $"- {(withTitle && note.Title.Length > 0 ? $"About \"{Text.OneLine(note.Title, 100)}\": " : "")}{note.Text} ({Day(note.At)})\n";
+
+    // ---- Search of the LLM ----
+
+    /// <summary>What has the most of the words, for the LLM. A person's search is <see cref="IMemoryStore.Search"/>, which wants all of them.</summary>
+    public string Find(string text)
+    {
+        var (content, words) = (Store.Content, WordsOf(text));
+        var notes = Best(content.Notes, n => Score(n, words));
+        var lessons = Best(content.Lessons, l => Score(l, words));
+        var found = new StringBuilder();
+        if (notes.Count > 0) found.Append("Notes from the operator:\n").Append(string.Concat(notes.Select(n => Line(n, withTitle: true))));
+        foreach (var lesson in lessons) found.Append(CultureInfo.InvariantCulture, $"\nThe problem \"{Text.OneLine(lesson.Title, 200)}\":\n{Describe(lesson)}\n");
+        if (found.Length > 0) return found.ToString();
+
+        // Notes can be in another language than the question, so it helps to see what there is.
+        found.Append("Nothing has these words.");
+        if (content.Notes.Count > 0) found.Append("\nThe newest notes begin like this:\n").Append(string.Concat(content.Notes.Take(MostListed).Select(n => $"- {Text.OneLine(n.Text, 80)}\n")));
+        if (content.Lessons.Count > 0) found.Append("\nThese problems were here last:\n").Append(string.Concat(content.Lessons.Take(MostListed).Select(l => $"- {Text.OneLine(l.Title, 80)}\n")));
+        return found.ToString();
+    }
+
+    private static List<T> Best<T>(IEnumerable<T> all, Func<T, int> score) => all.Select(i => (Item: i, Score: score(i))).Where(i => i.Score > 0).OrderByDescending(i => i.Score).Take(MostFound).Select(i => i.Item).ToList();
+
+    private static HashSet<string> WordsOf(string text) => Word().Matches(text).Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private static int Score(OperatorNote note, HashSet<string> words) => Score(words, note.Text, note.Title, note.About);
+
+    private static int Score(Lesson lesson, HashSet<string> words) => Score(words, lesson.Title, lesson.Key, lesson.Cause, string.Join('\n', lesson.Fixes.Select(f => f.Preview)));
+
+    private static int Score(HashSet<string> words, params string[] texts) => words.Count(w => texts.Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)));
+
+    [GeneratedRegex(@"[\p{L}\p{N}_-]{3,}")]
+    private static partial Regex Word();
 
     // ---- Lessons ----
 
@@ -134,7 +191,11 @@ public sealed class Memory
     /// <returns>What is known about the problem, for the LLM, or an empty text.</returns>
     public string LessonFor(string? key)
     {
-        if (Store.Content.Lessons.Find(l => l.Key == key) is not { } lesson) return "";
+        return Store.Content.Lessons.Find(l => l.Key == key) is { } lesson ? Describe(lesson) : "";
+    }
+
+    private static string Describe(Lesson lesson)
+    {
         var text = new StringBuilder($"This problem was here {Times(lesson.Times)} before, first on {Day(lesson.FirstAt)}, last on {Day(lesson.LastAt)}.\n");
         if (lesson.Cause.Length > 0) text.Append(CultureInfo.InvariantCulture, $"The cause that was found then: {lesson.Cause}\n");
         foreach (var fix in lesson.Fixes.Reverse())

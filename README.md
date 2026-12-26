@@ -116,6 +116,10 @@ When a problem ends, Guardkeep keeps which action ended it, which one did not he
 AI starts from there, and says so when the same fix is needed again and again. If the AI cannot be reached, or there is none, Guardkeep offers what
 helped the last time. That always waits for your approval, also when the action is set to `auto`.
 
+The AI does not get all of it, which would cost tokens and overload a small model. An investigation starts with what is known about this one problem and
+the few notes that fit it best. The AI can search for more with the check `search_memory`. Using the memory is optional: untick "The AI uses the memory" on
+the page, and it gets nothing from it. Guardkeep then still remembers, for you and for when no AI can be reached.
+
 You can add notes too: "Add a note" on a problem belongs to that problem, and the one under "Problems" to the whole server. For example: "The shop is slow
 every Monday morning because of the newsletter. That is normal." The AI reads them, so do not write passwords there. A note never allows an action.
 
@@ -126,10 +130,10 @@ Attacks and changes of accounts, keys and ports are not remembered: each of them
 It is kept in `memory.json` in the data folder. The settings can change how much and for how long, or switch it off with `"store": "none"`:
 
 ```json
-"memory": { "store": "json", "maxNotes": 50, "maxLessons": 200, "keepDays": 0 }
+"memory": { "store": "json", "maxNotes": 50, "notesAtStart": 5, "maxLessons": 200, "keepDays": 0 }
 ```
 
-`keepDays` forgets what helped against a problem that did not come back for so many days, and 0 keeps it. Notes always stay. JSON is the only kind of storage so
+`notesAtStart` is how many notes the AI gets without searching. `keepDays` forgets what helped against a problem that did not come back for so many days, and 0 keeps it. Notes always stay. JSON is the only kind of storage so
 far. Another one is a class with two methods, one to read and one to write ([docs/design.md](docs/design.md)).
 
 ## Watch for attacks

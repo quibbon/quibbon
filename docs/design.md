@@ -83,6 +83,10 @@ problem right after it. It is text for the LLM and nothing more:
   cannot be blocked now.
 - Without a diagnosis, the desk offers the last fix, if the action says that it means the same another day (`IsRepeatable`). The harness plans it again,
   and it never runs without a person.
+- An investigation starts with the lesson of this one problem, found by its rule, and with a few notes: first those about the problem, then those that share the
+  most words with it. `search_memory` gives the LLM the rest when it asks. What it finds is no evidence either. A graph or an index of meanings would need a
+  model to build and to search it, which is too much for a few hundred short texts.
+- People can keep all of it from the LLM with a switch on the page. Learning goes on, and the desk still offers the last fix.
 - Attacks and changes of the access are left out, so nobody can teach Guardkeep that they are harmless.
 
 **Where it is kept can be exchanged** (`IMemoryStore`). `Memory` decides what is learned, and the store keeps it. Every store can search, clean, export and import,

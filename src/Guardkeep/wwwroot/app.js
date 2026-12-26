@@ -415,7 +415,9 @@ function remembered(card, all) {
     ...l.fixes.filter(f => f.helped === 0).map(f => el('p', { class: 'quiet' }, el('span', { class: 'warn' }, 'Did not help'), `: ${f.preview}`)),
     l.unaided > 0 ? el('p', { class: 'quiet' }, `Ended ${count(l.unaided, 'time')} without ${product}`) : null];
   return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, `What ${product} remembers`), may ? el('div', { class: 'row' }, el('button', { class: 'small', 'data-k': 'note', onclick: () => addNote(card.name) }, 'Add a note'), canSearch ? el('button', { class: 'small', 'data-k': 'memory', onclick: () => manageMemory(card) }, 'Manage') : null) : null),
-    el('p', { class: 'quiet' }, 'The AI reads this before it looks at a problem. Your notes tell it what is normal here.'),
+    el('p', { class: 'quiet' }, all.isForAi === false ? `The AI does not use this. ${product} still remembers what helped, and offers it when no AI can be reached.`
+      : 'The AI gets the few notes that fit a problem best, and what helped before. It can search for the rest. Your notes tell it what is normal here.'),
+    all.isForAi === undefined ? null : el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: all.isForAi, disabled: !may, 'data-k': 'memory-ai', onclick: e => act(e, card.name, '/memory/ai', all.isForAi ? 'off' : 'on') }), 'The AI uses the memory'),
     canSearch && all.notes.length + all.lessons.length > 0 ? searchField(card.name) : null,
     recall.found ? el('p', { role: 'status' }, `Found ${count(memory.notes.length, 'note')} and ${count(memory.total, 'problem')}.`) : null,
     memory.notes.length === 0 ? null : el('ul', { class: 'items wrap' }, memory.notes.map(n => el('li', {}, el('div', {}, el('p', { class: 'note' }, n.text), el('p', { class: 'quiet' }, [n.title ? `about "${n.title}"` : null, n.by, time(n.at)].filter(Boolean).join(' · '))), forget(n.id, 'Delete this note?')))),

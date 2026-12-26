@@ -211,6 +211,63 @@ public class MemoryTests
     }
 
     [Test]
+    public void Only_the_notes_that_fit_best_are_there_from_the_start()
+    {
+        _memory.AddNote("The import of the bakery runs at night.", null, "ale", _clock.Now);
+        _memory.AddNote("nginx needs the network disk.", new Incident("a", Key, Title, _clock.Now, "b"), "ale", _clock.Now);
+        for (var i = 0; i < 10; i++) _memory.AddNote($"unrelated {i}", null, "ale", _clock.Now);
+
+        var lines = _memory.NotesFor(Key).Split('\n');
+        Assert.That(lines, Has.Length.EqualTo(6));
+        Assert.That(lines[0], Does.Contain("network disk"), "about this problem");
+        Assert.That(lines[^1], Is.EqualTo("(7 more notes are not shown here. The check search_memory finds them.)"));
+        Assert.That(_memory.NotesFor(null, "Did the import of the bakery run?").Split('\n')[0], Does.Contain("runs at night"), "has the words of the question");
+        Assert.That(new Memory(_memory.Store, new MemorySettings { NotesAtStart = 0 }).NotesFor(Key), Is.EqualTo("(12 more notes are not shown here. The check search_memory finds them.)"));
+    }
+
+    [Test]
+    public async Task The_model_can_search_but_what_it_finds_is_no_evidence()
+    {
+        var harness = new Recorder();
+        var probe = new SearchMemoryProbe(_memory);
+        Assert.That(probe.IsOffered, Is.False, "nothing is there");
+        _memory.Learn(new Incident("a", "disk:/", "Disk / is almost full", _clock.Now, "b") { Diagnosis = new Diagnosis("", "203.0.113.7 filled the log", "low") }, _clock.Now);
+        _memory.AddNote("The backup fills the disk every Friday.", null, "ale", _clock.Now);
+        Assert.That(probe.IsOffered, Is.True);
+        var model = new ScriptedModel("""{"step":"check","check":"search_memory","check_arguments":[{"name":"words","value":"disk, log"}]}""", Restart);
+        var desk = new IncidentDesk(_store, new ProbeCatalog([probe]), new FirstChecks(new Settings()), harness, model, new LlmSettings(), [], _clock, memory: _memory);
+
+        await desk.InvestigateAsync(Open(desk).Id, default);
+
+        Assert.That(model.Requests[0].Prompt, Does.Not.Contain("203.0.113.7"), "another problem");
+        Assert.That(model.Requests[1].Prompt, Does.Contain("203.0.113.7").And.Contain("every Friday"));
+        Assert.That(harness.Evidence, Is.Not.Null.And.None.Contains("203.0.113.7"));
+        Assert.That(_memory.Find("zebra"), Does.StartWith("Nothing has these words.").And.Contain("- The backup fills").And.Contain("- Disk / is almost full"));
+    }
+
+    [Test]
+    public async Task Without_the_switch_the_model_gets_nothing_and_Guardkeep_still_learns()
+    {
+        var path = Path.Combine(_folder.Path, "use.json");
+        _memory = new Memory(_memory.Store, new MemorySettings(), path);
+        Assert.That(_memory.IsForAi, Is.True);
+        _memory.AddNote("The shop is slow on Mondays.", null, "ale", _clock.Now);
+        _memory.SwitchForAi(false);
+        _memory = new Memory(_memory.Store, new MemorySettings(), path);
+        Assert.That(_memory.IsForAi, Is.False, "after a restart");
+        Assert.That(new SearchMemoryProbe(_memory).IsOffered, Is.False);
+
+        var model = new ScriptedModel(Restart, Restart);
+        var desk = Desk(model);
+        await FixOnce(desk);
+        Close(desk);
+        Assert.That(_memory.Lessons, Has.Count.EqualTo(1));
+        await desk.InvestigateAsync(Open(desk).Id, default);
+
+        Assert.That(model.Requests.Select(r => r.Prompt), Has.None.Contains("Mondays").And.None.Contains(Memory.LessonsTitle));
+    }
+
+    [Test]
     public void Notes_have_limits_and_everything_can_be_forgotten()
     {
         Assert.Throws<RejectedException>(() => _memory.AddNote("  ", null, "ale", _clock.Now));
