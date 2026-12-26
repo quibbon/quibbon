@@ -163,6 +163,19 @@ services.AddSingleton<IWatchSource>(p => new WatchSources(ServerParts.OpenWatche
 services.AddSingleton(new RuleEngine(settings.Monitor, settings.Attacks.MaxPerHour));
 services.AddSingleton(new IncidentStore(Path.Combine(data, "incidents.json")));
 
+// What visitors would see counts: the hub visits the websites of its servers from outside. Where it cannot, the server itself says it.
+StatusPages NewStatusPages(IServiceProvider p)
+{
+    var (hub, latest) = (p.GetService<Hub>(), p.GetRequiredService<LatestSnapshot>());
+    return new StatusPages(Path.Combine(data, "status.json"),
+        (server, site) => server == Hub.Local ? latest.Current?.Websites.FirstOrDefault(w => w.Name == site)?.Up : hub?.Find(server) is { } member ? member.Outside.FirstOrDefault(o => o.Name == site)?.IsUp ?? Inside(member).FirstOrDefault(s => s.Name == site).IsUp : null,
+        () => (latest.Current?.Websites.Select(w => (Hub.Local, w.Name)) ?? []).Concat(hub?.Members.Where(m => m.Name != Hub.Local).SelectMany(m => m.Outside.Select(o => o.Name).Concat(Inside(m).Select(s => s.Name)).Select(s => (m.Name, s))) ?? []),
+        TimeProvider.System, p.GetRequiredService<ILogger<StatusPages>>());
+
+    static IEnumerable<(string Name, bool? IsUp)> Inside(Member member) =>
+        (member.Summary?.Websites ?? []).Where(s => s is { Name: not null }).Select(s => (Text.OneLine(s.Name, 100), member.IsOnline ? s.IsUp : null));
+}
+
 ILanguageModel NewModel(IServiceProvider p)
 {
     // Each request has its own deadline, because a local model can need minutes.
@@ -216,6 +229,7 @@ services.AddSingleton(new Told(Path.Combine(data, "told.json"))).AddSingleton(ne
 if (settings.Updates.Check)
     services.AddHostedService(p => new UpdateWatch(c => p.GetRequiredService<DotNetReleases>().ProblemOfAsync(Environment.Version, c), p.GetRequiredService<LatestSnapshot>(), p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), p.GetRequiredService<ILogger<UpdateWatch>>()));
 services.AddSingleton(p => new Weekly(p.GetRequiredService<LocalServer>(), p.GetService<Hub>(), !settings.Fleet.Enabled, Path.Combine(data, "weekly.json"), p.GetServices<IAnnouncer>(), TimeProvider.System, p.GetRequiredService<ILogger<Weekly>>())).AddHostedService(p => p.GetRequiredService<Weekly>());
+services.AddSingleton(p => NewStatusPages(p)).AddHostedService(p => p.GetRequiredService<StatusPages>());
 services.AddHostedService<RestartWatch>();
 services.AddSingleton(new JobBook(Path.Combine(data, "jobs.json"), TimeProvider.System));
 services.AddSingleton(new NewHere(Path.Combine(data, "new.json"), TimeProvider.System));

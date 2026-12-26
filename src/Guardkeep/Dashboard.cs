@@ -69,6 +69,7 @@ public static class Dashboard
     /// <param name="Plan">The id of the list that the person has seen.</param>
     private sealed record StartUpdates(string? Plan, List<string>? Servers);
     private sealed record NewPlan(bool IsOn, string? Day, string? At);
+    private sealed record NewPage(string? Title, string? Note, List<StatusSite?>? Sites);
 
     internal static void AddSafetyHeaders(HttpResponse response)
     {
@@ -92,6 +93,8 @@ public static class Dashboard
         MapFile(app, "/app.js", "app.js", "text/javascript; charset=utf-8");
         MapFile(app, "/icon.svg", "icon.svg", "image/svg+xml");
         MapFile(app, "/app.css", "app.css", "text/css; charset=utf-8");
+        var pages = app.Services.GetService<StatusPages>();
+        if (pages is not null) StatusPages.Map(app, pages);
 
         app.MapPost("/api/login", async Task<IResult> (Login login, HttpContext context) =>
         {
@@ -146,6 +149,7 @@ public static class Dashboard
         MapCall(server.MapPost, "/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
         MapCall(server.MapPost, "/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));
 
+        if (pages is not null) MapStatus(api, pages, app.Services.GetRequiredService<Settings>());
         if (app.Services.GetService<Weekly>() is { } weekly) MapWeekly(api, weekly);
         if (app.Services.GetService<Hub>() is { } known) MapHub(api, known, app.Services.GetRequiredService<Rollout>());
     }
@@ -163,7 +167,7 @@ public static class Dashboard
 
     /// <param name="phone">The name of the phone that asks, or empty.</param>
     internal static IResult ServersOf(IServiceProvider services, string phone) => Json(services.GetService<Hub>() is { } hub
-        ? new { IsHub = true, Phone = phone, services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, Servers = hub.Members.Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside)).ToList() }
+        ? new { IsHub = true, Phone = phone, services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, Servers = hub.Members.Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside, hub.GroupOf(m.Name))).ToList() }
         : new { IsHub = false, Phone = phone, Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
 
     internal static IServer? Find(IServiceProvider services, string server) => services.GetService<Hub>() is not { } hub ? server == Hub.Local ? services.GetRequiredService<LocalServer>() : null
@@ -172,6 +176,28 @@ public static class Dashboard
     internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
         : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)
         : TypedResults.StatusCode(response.Status);
+
+    private static void MapStatus(RouteGroupBuilder api, StatusPages pages, Settings settings)
+    {
+        // Customers cannot reach the address of the dashboard, but often that of the phones.
+        var address = settings.Phone is { Enabled: true, Public: true } ? settings.Phone.Url.TrimEnd('/') : "";
+        api.MapGet("/status", () => Json(new { Address = address, pages.Pages, Choices = pages.Choices.Select(c => new { c.Server, c.Site }) }));
+        api.MapPost("/status", IResult (NewPage page) => Put("", page));
+        api.MapPost("/status/{id}", IResult (string id, NewPage page) => Put(id, page));
+        api.MapPost("/status/{id}/remove", IResult (string id, Message _) => pages.Remove(id) ? TypedResults.NoContent() : TypedResults.NotFound());
+
+        IResult Put(string id, NewPage page)
+        {
+            try
+            {
+                return Json(new { Id = pages.Put(id, page.Title, page.Note, page.Sites) });
+            }
+            catch (RejectedException e)
+            {
+                return TypedResults.Json(new { e.Message }, IncidentStore.Json, statusCode: 400);
+            }
+        }
+    }
 
     private static void MapWeekly(RouteGroupBuilder api, Weekly weekly)
     {
@@ -201,6 +227,7 @@ public static class Dashboard
     {
         api.MapPost("/hub/servers", IResult (NewServer added) => hub.Add(added.Name, added.Line) is { } message ? TypedResults.Conflict(new { message }) : TypedResults.NoContent());
         api.MapPost("/hub/servers/{name}/remove", IResult (string name) => hub.Remove(name) ? TypedResults.NoContent() : TypedResults.NotFound());
+        api.MapPost("/hub/servers/{name}/group", IResult (string name, Message group) => hub.SetGroup(name, group.Text ?? "") ? TypedResults.NoContent() : TypedResults.NotFound());
         api.MapPost("/hub/updates/look", async (IHostApplicationLifetime lifetime) =>
         {
             var (id, offers) = await updates.PlanAsync(lifetime.ApplicationStopping);
@@ -225,11 +252,11 @@ public static class Dashboard
             return Answer(await target.CallAsync(request, lifetime.ApplicationStopping));
         });
 
-    private static object Card(string name, bool online, DateTimeOffset lastSeen, bool managed, ServerSummary? summary, string problem = "", IReadOnlyList<OutsideStatus>? outside = null) => new
+    private static object Card(string name, bool online, DateTimeOffset lastSeen, bool managed, ServerSummary? summary, string problem = "", IReadOnlyList<OutsideStatus>? outside = null, string group = "") => new
     {
         Outside = outside ?? [],
         UpdateNotice = summary?.UpdateNotice ?? "",
-        name, online, lastSeen, managed, problem,
+        name, group, online, lastSeen, managed, problem,
         summary?.Version, summary?.Machine, summary?.System, summary?.DryRun, summary?.Cpu, summary?.Memory, summary?.FullestDisk,
         summary?.Os, summary?.UpSince, summary?.DiskFree, summary?.NetworkIn, summary?.NetworkOut, summary?.Trend,
         Problems = summary?.Open.Select(i => new { i.Id, i.Title, i.State, i.IsSilent, i.CanBeSilent, i.OpenedAt }) ?? [],

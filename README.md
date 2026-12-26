@@ -190,6 +190,18 @@ the time each website was up, updates and restarts. No AI is asked, so it costs 
 It comes on Mondays at 08:00 in the time zone of the hub, through the channels that you set up for alerts. Choose another day or time, switch it off, or read it at any time on the page
 "All servers", and with a single server on the page "Messages".
 
+## Status pages for customers
+
+A status page shows your customers whether their websites work, now and in the last 30 days, with a note if you want to announce something. Add one on the page "All servers", or
+with a single server on the page "Messages": choose the websites, and give each the name that visitors read.
+
+Whoever has the address of a page sees it without signing in. The address is long and random, and search engines are asked to stay away. Visitors see no names of servers, no
+addresses of websites, and not why something failed. The numbers come from one look a minute. A single failed one lowers the percentage a little, and from the second in a row
+the page says that the website does not work.
+
+The dashboard only answers on the server itself, so customers cannot reach the page at first. [Status pages for customers](docs/install.md#status-pages-for-customers) in the
+installation guide shows how to open these pages, and nothing else, to the internet.
+
 ## What changed before a problem
 
 A change is the most common cause of a problem, so Guardkeep writes down what changes on the server. The page "Changes" shows it as one timeline of the
@@ -470,6 +482,8 @@ Normally the hub calls the servers, so the hub can stay at home behind a router 
 
 On the page "All servers" you can ask about all of them. The LLM of the hub then uses the checks of every server, so **their results, with
 log lines, go to that LLM**. What it suggests always waits for your approval.
+
+**Groups.** With servers of several customers or places, "Put servers in groups" on that page gives each server a group. The groups are shown together, and you can ask the AI about one.
 
 **Security updates on several servers.** "Look for updates" on that page asks every server with `manage` what it would install. You choose the servers,
 and they follow one after the other. After each, the hub watches it for five minutes, and a new problem stops the rest. No server reboots by itself.

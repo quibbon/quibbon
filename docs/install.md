@@ -198,6 +198,25 @@ holds it unlocked can read the dashboard until you do.
 A passkey belongs to the name in `url`. If you change the name, add your phones again. Your browser may keep the passkey in your Google or Apple
 account, and so also have it on your other devices with that account. Protect that account well.
 
+## Status pages for customers
+
+The dashboard makes [status pages](../README.md#status-pages-for-customers), and it only answers on the server itself. Customers reach the pages in one of two ways.
+
+**With a web server in front.** Let your web server on the same machine pass on the addresses that begin with `/status/`, and nothing else. For nginx, in the `server` block of a
+website with a certificate:
+
+```
+location /status/ {
+    proxy_pass http://127.0.0.1:5088;
+}
+```
+
+A page then has the address `https://` + your domain + `/status/` + its id. The dashboard cannot know your domain, so put it in place of `127.0.0.1:5088` in the address that you copy.
+**Never pass on `/` or `/api/`**, because that would open the sign-in of the dashboard to everyone.
+
+**With the port of the phones.** If you [set up your phone](#on-a-server-with-a-public-address) with `"public": true`, the pages already work there, and the dashboard shows the right address.
+Your customers then also learn the address of your app for phones. They cannot sign in there.
+
 ## Connect a server to a hub
 
 The hub is the Guardkeep whose dashboard shows all servers. It has `"hub": { "enabled": true }` in its settings.
@@ -235,6 +254,8 @@ misses some. It sends nothing about the server. To turn that off, set `"updates"
 had an older Guardkeep than the hub for an hour.
 
 ## Update
+
+**From a version before 0.33.0:** nothing to do. The page "All servers" can now show the servers in groups, and make status pages for customers.
 
 **From a version before 0.32.0:** when a container could have a newer image for 7 days, Guardkeep now proposes the update. It never updates one without your approval. If
 something else keeps your containers up to date, set `"imageDays": 0` in `monitor.containers`.

@@ -228,6 +228,32 @@
     <div class="row"><button type="button" id="memory-close">Close</button></div>
   </form>
 </dialog>
+<dialog id="groups" aria-labelledby="groups-title">
+  <form id="groups-form" method="dialog">
+    <h2 id="groups-title">Groups of servers</h2>
+    <p class="quiet">Such as a customer or a place. Servers with the same group are shown together, and the AI knows the groups too.</p>
+    <datalist id="group-names"></datalist>
+    <div id="groups-list"></div>
+    <p id="groups-error" class="bad" role="alert"></p>
+    <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="groups-cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="status-page" aria-labelledby="page-heading">
+  <form id="page-form" method="dialog">
+    <h2 id="page-heading"></h2>
+    <label for="page-title">Title</label>
+    <input id="page-title" maxlength="80" required autocomplete="off" placeholder="Status of the Miller shop">
+    <label for="page-note">Note for the visitors (optional)</label>
+    <textarea id="page-note" rows="3" maxlength="1000" placeholder="On Sunday from 20:00 to 21:00 we work on the server. The shop may be away for some minutes."></textarea>
+    <fieldset>
+      <legend>Websites, and the names that visitors read</legend>
+      <div id="page-sites"></div>
+    </fieldset>
+    <p class="quiet">Visitors do not see the names of the servers, the addresses of the websites, or why something failed.</p>
+    <p id="page-error" class="bad" role="alert"></p>
+    <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="page-remove">Remove</button><button type="button" id="page-cancel">Cancel</button></div>
+  </form>
+</dialog>
 <dialog id="updates" aria-labelledby="updates-title">
   <form id="updates-form" method="dialog">
     <h2 id="updates-title">Install security updates</h2>

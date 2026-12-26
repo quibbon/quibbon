@@ -169,6 +169,7 @@ async function refresh() {
       const plan = await call('/week/plan');
       if (plan.ok) week.plan = await plan.json();
     }
+    if (!pages && !isPhone && (at.server === 'fleet' || (at.tab === 'messages' && !fleet.isHub))) await readPages();
     const isLong = at.tab === 'overview' && period !== 'hour' && read?.hasTrends === true;
     let measured = isLong && trends?.server === at.server && Date.now() - trends.read < 5 * 60000 ? trends : null;
     if (isLong && !measured) {
@@ -264,6 +265,13 @@ function chart(title, lines, times, top, format, isLong = false) {
 
 // The frame.
 
+const isGrouped = () => fleet.servers.some(s => s.group);
+/** The servers under the names of their groups. Those without one come last. */
+function inGroups() {
+  const names = [...new Set(fleet.servers.map(s => s.group ?? ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+  return names.map(n => [n, fleet.servers.filter(s => (s.group ?? '') === n)]);
+}
+
 const tabs = { overview: 'Overview', problems: 'Problems', changes: 'Changes', tasks: 'Tasks', watched: 'Watched', messages: 'Messages', safety: 'Safety' };
 
 function showPage() {
@@ -275,11 +283,10 @@ function showPage() {
   $('top-waiting').className = waiting > 0 ? 'count' : '';
   $('top-waiting').textContent = waiting > 0 ? waiting : '';
   $('version').textContent = fleet.servers[0].version ? `Version ${fleet.servers[0].version}` : '';
-  show('side-list', [at.server, fleet.isHub, fleet.waiting, fleet.servers.map(s => [s.name, s.machine, s.online, s.waiting])], () => [
+  show('side-list', [at.server, fleet.isHub, fleet.waiting, fleet.servers.map(s => [s.name, s.machine, s.online, s.waiting, s.group])], () => [
     fleet.isHub ? el('a', { class: 'place', href: link('fleet'), 'data-k': 'fleet', 'aria-current': all ? 'page' : null }, dot(fleet.waiting > 0 ? 'warn' : ''), el('span', {}, 'All servers'), fleet.waiting > 0 ? el('span', { class: 'count' }, fleet.waiting) : null) : null,
-    fleet.isHub ? el('h2', {}, 'Servers') : null,
-    fleet.servers.map(s => el('a', { class: 'place', href: link(s.name), 'data-k': s.name, 'aria-current': s.name === at.server ? 'page' : null }, dot(health(s).dot), el('span', {}, labelOf(s)),
-      s.online ? null : el('span', { class: 'quiet' }, 'offline'), s.waiting > 0 ? el('span', { class: 'count', title: health(s).text }, s.waiting) : null)),
+    inGroups().map(([group, servers]) => [fleet.isHub ? el('h2', {}, group || (isGrouped() ? 'Other servers' : 'Servers')) : null, servers.map(s => el('a', { class: 'place', href: link(s.name), 'data-k': s.name, 'aria-current': s.name === at.server ? 'page' : null }, dot(health(s).dot), el('span', {}, labelOf(s)),
+      s.online ? null : el('span', { class: 'quiet' }, 'offline'), s.waiting > 0 ? el('span', { class: 'count', title: health(s).text }, s.waiting) : null))]),
     fleet.isHub && !isPhone ? el('button', { class: 'plain', onclick: addServer }, 'Add a server') : null]);
 
   $('helper-problem').hidden = !state?.helperProblem;
@@ -322,7 +329,7 @@ function showFleet() {
   const sites = fleet.servers.flatMap(s => s.outside.map(w => ({ ...w, server: labelOf(s) })));
   const asked = state.incidents.filter(i => !isOpen(i)).slice(0, 8);
 
-  show('content', [at, fleet.servers.map(s => ({ ...s, lastSeen: s.online ? 0 : s.lastSeen })), fleet.updates, state.incidents, week, Math.floor(Date.now() / 60000)], () => [
+  show('content', [at, fleet.servers.map(s => ({ ...s, lastSeen: s.online ? 0 : s.lastSeen })), fleet.updates, state.incidents, week, pages, Math.floor(Date.now() / 60000)], () => [
     el('div', { class: 'figures' },
       el('div', {}, el('span', { class: 'quiet' }, 'Connected'), el('b', { class: fleet.servers.every(s => s.online) ? '' : 'bad' }, `${fleet.servers.filter(s => s.online).length} of ${fleet.servers.length}`), el('span', { class: 'quiet' }, 'servers')),
       el('div', {}, el('span', { class: 'quiet' }, 'Needs you'), el('b', { class: waiting > 0 ? 'warn' : '' }, waiting), el('span', { class: 'quiet' }, count(open.length, 'open problem'))),
@@ -330,13 +337,69 @@ function showFleet() {
     open.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, waiting > 0 ? 'Needs you' : 'Open problems'), problems(open.slice(0, 12), true)),
     el('section', { class: 'card servers', 'aria-label': 'Servers' },
       el('div', { class: 'server names', 'aria-hidden': 'true' }, ['Server', 'CPU', 'Memory', 'Fullest disk', 'Network', 'CPU, last hour'].map(n => el('span', {}, n))),
-      fleet.servers.map(serverLine)),
+      inGroups().map(([group, servers]) => [isGrouped() ? el('h3', { class: 'group' }, group || 'Other servers') : null, servers.map(serverLine)]),
+      isPhone ? null : el('div', { class: 'foot' }, el('button', { class: 'small', 'data-k': 'groups', onclick: editGroups }, isGrouped() ? 'Change groups' : 'Put servers in groups'))),
     updatesCard(fleet.updates),
     isPhone ? null : weekCard(),
+    isPhone ? null : statusCard(),
     sites.length === 0 && asked.length === 0 ? null : el('div', { class: 'pair' },
       sites.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Websites, visited from the hub'), el('ul', { class: 'items' }, sites.map(w => el('li', {},
         el('span', {}, w.name, el('span', { class: 'quiet' }, ` on ${w.server}${w.note ? `. ${w.note}` : ''}`)), el('b', { class: w.isUp === null ? 'quiet' : w.isUp ? 'good' : 'bad' }, w.isUp === null ? 'not checked' : w.isUp ? `${w.latencyMs} ms` : 'down'))))),
       asked.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Earlier questions'), problems(asked.map(i => ({ ...i, of: 'fleet' })), false)))]);
+}
+
+// Groups, and the pages for customers.
+
+function editGroups() {
+  $('groups-error').textContent = '';
+  $('group-names').replaceChildren(...[...new Set(fleet.servers.map(s => s.group).filter(Boolean))].map(g => el('option', { value: g })));
+  $('groups-list').replaceChildren(...fleet.servers.flatMap((s, i) => [el('label', { for: `group-${i}` }, labelOf(s)), el('input', { id: `group-${i}`, 'data-server': s.name, value: s.group ?? '', list: 'group-names', maxlength: 40, autocomplete: 'off', placeholder: 'No group' })]));
+  $('groups').showModal();
+}
+
+let pages = null;
+/** The page in the dialog. Null: a new one. */
+let editedPage = null;
+
+async function readPages() {
+  const answer = await call('/status');
+  if (answer.ok) pages = await answer.json();
+}
+
+const pageAddress = p => `${pages.address || location.origin}/status/${p.id}`;
+
+function statusCard() {
+  if (!pages) return null;
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Status pages'), pages.choices.length === 0 ? null : el('button', { class: 'small', 'data-k': 'status new', onclick: () => editPage(null) }, 'Add a page')),
+    el('p', { class: 'quiet' }, pages.choices.length === 0 ? 'A page for customers that shows whether their websites work. It needs a watched website first.' : 'For customers: whether their websites work, now and in the last 30 days. Whoever has the address sees the page without signing in.'),
+    pages.pages.length === 0 ? null : [el('ul', { class: 'items wrap' }, pages.pages.map(p => el('li', {},
+      el('span', {}, el('a', { href: pageAddress(p), target: '_blank', rel: 'noopener noreferrer' }, p.title), el('span', { class: 'quiet' }, ` ${count(p.sites.length, 'website')}${p.note ? ', with a note' : ''}`)),
+      el('div', { class: 'row' }, el('button', { class: 'small', 'data-k': `copy ${p.id}`, onclick: e => copyAddress(e.currentTarget, p) }, 'Copy address'), el('button', { class: 'small', 'data-k': `page ${p.id}`, onclick: () => editPage(p) }, 'Change'))))),
+      pages.address ? null : el('p', { class: 'quiet' }, 'Customers cannot reach these addresses yet. docs/install.md, "Status pages for customers", shows how to open only them to the internet.')]);
+}
+
+async function copyAddress(button, page) {
+  try {
+    await navigator.clipboard.writeText(pageAddress(page));
+    button.textContent = 'Copied';
+  } catch { prompt('The address of the page:', pageAddress(page)); }
+}
+
+function editPage(page) {
+  editedPage = page?.id ?? null;
+  $('page-heading').textContent = page ? 'Change the status page' : 'Add a status page';
+  $('page-title').value = page?.title ?? '';
+  $('page-note').value = page?.note ?? '';
+  $('page-error').textContent = '';
+  $('page-remove').hidden = !page;
+  const chosen = page?.sites ?? [], isOn = c => chosen.find(s => s.server === c.server && s.site === c.site);
+  // One that is gone from its server can stay on the page.
+  const all = [...pages.choices, ...chosen.filter(s => !pages.choices.some(c => c.server === s.server && c.site === s.site))];
+  $('page-sites').replaceChildren(...all.map((c, i) => {
+    const card = cardOf(c.server), name = el('input', { value: isOn(c)?.label ?? c.site, maxlength: 80, 'aria-label': `Name of ${c.site} for visitors`, autocomplete: 'off' });
+    return el('div', { class: 'site', 'data-server': c.server, 'data-site': c.site }, el('label', { class: 'choice', for: `site-${i}` }, el('input', { id: `site-${i}`, type: 'checkbox', checked: Boolean(isOn(c)) }), el('span', {}, c.site, fleet.isHub ? el('span', { class: 'quiet' }, ` ${card ? labelOf(card) : c.server}${card?.group ? `, ${card.group}` : ''}`) : null)), name);
+  }));
+  $('status-page').showModal();
 }
 
 // The weekly summary. It is asked for when somebody opens it, because every server has to look through its week.
@@ -880,6 +943,7 @@ function showMessages(card) {
       alerts.topics.map(t => el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: t.isOn, disabled: !may, 'data-k': t.id, onclick: e => act(e, card.name, `/alerts/${t.id}`, t.isOn ? 'off' : 'on') }), t.title)),
       el('p', { class: 'quiet' }, 'You always hear of it when somebody signs in after an attack.')),
     summary ? weekCard() : null,
+    summary ? statusCard() : null,
     alerts.problems.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Single problems without messages'), el('ul', { class: 'items' }, alerts.problems.map(p => el('li', {}, el('span', {}, p.title),
       may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/alerts/${encodeURIComponent(p.id)}`, 'on') }, 'Switch on') : null))))]);
 }
@@ -1161,6 +1225,33 @@ $('updates-form').addEventListener('submit', async e => {
   $('updates').close();
   refresh();
 });
+$('groups-cancel').addEventListener('click', () => $('groups').close());
+$('groups-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  for (const field of $('groups-list').querySelectorAll('input')) {
+    if (field.value.trim() === (cardOf(field.dataset.server)?.group ?? '')) continue;
+    const response = await call(`/hub/servers/${encodeURIComponent(field.dataset.server)}/group`, { text: field.value });
+    if (!response.ok) { $('groups-error').textContent = await message(response); return; }
+  }
+  $('groups').close();
+  refresh();
+});
+$('page-cancel').addEventListener('click', () => $('status-page').close());
+$('page-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const sites = [...$('page-sites').children].filter(s => s.querySelector('input[type=checkbox]').checked).map(s => ({ server: s.dataset.server, site: s.dataset.site, label: s.lastElementChild.value }));
+  await sendPage(editedPage ? `/status/${editedPage}` : '/status', { title: $('page-title').value, note: $('page-note').value, sites });
+});
+$('page-remove').addEventListener('click', async () => {
+  if (confirm('Remove this page? Its address stops working for good, and its measurements are deleted.')) await sendPage(`/status/${editedPage}/remove`, {});
+});
+async function sendPage(path, body) {
+  const response = await call(path, body);
+  if (!response.ok) { $('page-error').textContent = await message(response); return; }
+  $('status-page').close();
+  await readPages();
+  refresh();
+}
 $('task-form').addEventListener('change', showTaskParts);
 $('task-cancel').addEventListener('click', () => $('task').close());
 $('task-form').addEventListener('submit', async e => {

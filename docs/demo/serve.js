@@ -31,10 +31,10 @@ function wave(seed, length, base, swing) {
 
 const machines = [
   { name: 'local', machine: 'watchtower', os: 'Debian GNU/Linux 13 (trixie)', cpu: 4, memory: 38, disk: 27, free: 14 * GB, down: 9e3, up: 14e3, days: 41 },
-  { name: 'shop', os: 'Ubuntu 24.04.3 LTS', cpu: 23, memory: 61, disk: 54, free: 71 * GB, down: 412e3, up: 2.9e6, days: 18 },
-  { name: 'mail', os: 'Debian GNU/Linux 13 (trixie)', cpu: 7, memory: 44, disk: 63, free: 88 * GB, down: 61e3, up: 48e3, days: 63 },
+  { name: 'shop', group: 'Miller', os: 'Ubuntu 24.04.3 LTS', cpu: 23, memory: 61, disk: 54, free: 71 * GB, down: 412e3, up: 2.9e6, days: 18 },
+  { name: 'mail', group: 'Miller', os: 'Debian GNU/Linux 13 (trixie)', cpu: 7, memory: 44, disk: 63, free: 88 * GB, down: 61e3, up: 48e3, days: 63 },
   { name: 'media', os: 'Ubuntu 26.04 LTS', cpu: 36, memory: 57, disk: 81, free: 742 * GB, down: 1.2e6, up: 6.4e6, days: 9 },
-  { name: 'staging', os: 'Ubuntu 24.04.3 LTS', cpu: 11, memory: 49, disk: 46, free: 39 * GB, down: 22e3, up: 31e3, days: 5 },
+  { name: 'staging', group: 'Miller', os: 'Ubuntu 24.04.3 LTS', cpu: 11, memory: 49, disk: 46, free: 39 * GB, down: 22e3, up: 31e3, days: 5 },
 ];
 
 const trouble = () => ({
@@ -84,11 +84,17 @@ function card(m, i) {
   const problems = problemsOf(m.name);
   return {
     outside: m.name === 'shop' ? [{ name: 'shop.example.com', isUp: !isDown(), latencyMs: 143, note: '' }] : m.name === 'mail' ? [{ name: 'webmail.example.com', isUp: true, latencyMs: 96, note: '' }] : m.name === 'media' ? [{ name: 'photos.example.org', isUp: true, latencyMs: 211, note: '' }] : [],
-    updateNotice: '', name: m.name, online: true, lastSeen: ago(0), managed: true, problem: '', version, machine: m.machine ?? m.name, system: 'Linux', dryRun: false,
+    updateNotice: '', name: m.name, group: m.group ?? '', online: true, lastSeen: ago(0), managed: true, problem: '', version, machine: m.machine ?? m.name, system: 'Linux', dryRun: false,
     cpu: m.cpu, memory: m.memory, fullestDisk: m.disk, os: m.os, upSince: ago(m.days * 1440), diskFree: m.free, networkIn: m.down, networkOut: m.up, trend: wave(i + 3, 60, m.cpu, 14),
     problems, open: problems.length, waiting: problems.filter(p => !p.isSilent && ['waitingForApproval', 'needsYou'].includes(p.state)).length,
   };
 }
+
+const statusPages = {
+  address: 'https://status.example.com',
+  pages: [{ id: '4f0c2a9be1d7436f8a5530c1b7e2d964', title: 'Miller: shop and mail', note: 'On Sunday from 20:00 to 21:00 we work on the server.', sites: [{ server: 'shop', site: 'shop.example.com', label: 'Online shop' }, { server: 'mail', site: 'webmail.example.com', label: 'E-mail' }] }],
+  choices: [{ server: 'shop', site: 'shop.example.com' }, { server: 'mail', site: 'webmail.example.com' }, { server: 'media', site: 'photos.example.org' }],
+};
 
 const servers = () => ({ isHub: true, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
 
@@ -206,6 +212,7 @@ http.createServer((request, response) => {
   if (['/app.css', '/app.js', '/icon.svg'].includes(url)) return send(200, fs.readFileSync(path.join(root, url), 'utf8'), types[path.extname(url)]);
   if (url === '/api/servers') return send(200, servers());
   if (url === '/api/week/plan' && request.method === 'GET') return send(200, { isOn: true, day: 'monday', at: '08:00' });
+  if (url === '/api/status' && request.method === 'GET') return send(200, statusPages);
   if (url === '/api/week' && request.method === 'GET') return send(200, lastWeek());
   if (parts[2] === 'servers' && request.method === 'GET') {
     if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});

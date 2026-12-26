@@ -61,9 +61,14 @@ public sealed partial class Hub
     private readonly Channel<Member> _added = Channel.CreateUnbounded<Member>();
     private readonly Dictionary<string, Registration> _registrations;
 
+    /// <summary>The group of each server that has one. In a file of its own, because the hub's own server is not registered.</summary>
+    private readonly ConcurrentDictionary<string, string> _groups;
+    private readonly string _groupsPath;
+
     public Hub(string path, LocalServer? local, TimeProvider clock)
     {
-        (_path, _clock) = (path, clock);
+        (_path, _clock, _groupsPath) = (path, clock, Path.ChangeExtension(path, ".groups.json"));
+        _groups = new(OwnFile.Read<Dictionary<string, string>>(_groupsPath) ?? []);
         _registrations = File.Exists(path) ? JsonSerializer.Deserialize<List<Registration>>(File.ReadAllText(path))!.ToDictionary(r => r.Name) : [];
         if (local is not null) _members[Local] = new Member(Local, local);
         foreach (var known in _registrations.Values) AddMember(known.Name, Peer.Parse(known.Peer) ?? throw new InvalidDataException($"{path}: '{known.Peer}' is not the id of a server."));
@@ -105,8 +110,27 @@ public sealed partial class Hub
         {
             if (!_registrations.Remove(name)) return false;
             Save();
+            if (_groups.TryRemove(name, out _)) OwnFile.Write(_groupsPath, _groups);
             _members.TryRemove(name, out var member);
             member?.Dispose();
+            return true;
+        }
+    }
+
+    /// <summary>What the servers have in common, such as a customer. Empty when it is in none.</summary>
+    public string GroupOf(string name) => _groups.GetValueOrDefault(name, "");
+
+    /// <param name="group">Empty: none.</param>
+    /// <returns>False when there is no such server.</returns>
+    public bool SetGroup(string name, string group)
+    {
+        lock (_lock)
+        {
+            if (!_members.ContainsKey(name)) return false;
+            group = Text.OneLine(group, 40).Trim();
+            if (group.Length == 0) _groups.TryRemove(name, out _);
+            else _groups[name] = group;
+            OwnFile.Write(_groupsPath, _groups);
             return true;
         }
     }

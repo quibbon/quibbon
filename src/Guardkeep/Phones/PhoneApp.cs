@@ -174,6 +174,7 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
             icons = new[] { new { src = "/icon.svg", sizes = "any", type = "image/svg+xml", purpose = "any" } },
         }, contentType: "application/manifest+json"));
 
+        if (main.GetService<StatusPages>() is { } pages) StatusPages.Map(app, pages);
         MapSignIn(app.MapGroup("/api/phone").RequireRateLimiting("strangers"));
         var api = app.MapGroup("/api").RequireAuthorization();
         api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync());

@@ -36,6 +36,7 @@ public sealed class PhoneTests
     private PhoneApp _app = null!;
     private ServiceProvider _main = null!;
     private Announcer _announcer = null!;
+    private StatusPages _pages = null!;
     private int _port;
 
     [SetUp]
@@ -91,7 +92,8 @@ public sealed class PhoneTests
         var latest = new LatestSnapshot();
         latest.Set(new Snapshot(_clock.Now, new MachineMetrics(12, 100, 50, [new DiskUsage("/", 100, 25)], 0, 0), [], []));
         var local = new LocalServer(_settings, latest, store, desk, probes, harness, new BlockList(new FakeFirewall(), Path.Combine(_folder.Path, "blocks.json"), audit, _clock), new AutomationSchedule([], _ => null, _clock));
-        _main = new ServiceCollection().AddSingleton(local).AddSingleton<IAnnouncer>(_announcer = new Announcer()).BuildServiceProvider();
+        _main = new ServiceCollection().AddSingleton(local).AddSingleton<IAnnouncer>(_announcer = new Announcer())
+            .AddSingleton(_pages = new StatusPages(Path.Combine(_folder.Path, "status.json"), (_, _) => true, () => [("local", "shop")], _clock, NullLogger<StatusPages>.Instance)).BuildServiceProvider();
         var push = new WebPush(WebPush.LoadOrCreateKey(Path.Combine(_folder.Path, "push-key.pem")), new HttpClient(), _settings.Phone.Url, _clock);
         _app = new PhoneApp(_settings, new PhoneBook(Path.Combine(_folder.Path, "phones.json"), _settings.Phones, _clock), push, _folder.Path, _main, _clock, NullLogger<PhoneApp>.Instance);
         await _app.StartAsync(default);
@@ -257,6 +259,17 @@ public sealed class PhoneTests
         foreach (var path in new[] { "/api/login", "/api/hub/servers", "/api/hub/updates/start", "/api/servers/local/automations", "/api/servers/local/alerts/problems", "/api/servers/local/blocks/1.1.1.1/remove", "/api/servers/local/changes/x/undo" })
             Assert.That((await phone.PostAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
         Assert.That(await phone.DecideAsync(Free, "decline"), Is.EqualTo(HttpStatusCode.NoContent));
+    }
+
+    [Test]
+    public async Task Customers_see_a_status_page_here_but_cannot_change_one()
+    {
+        var id = _pages.Put("", "Shop", "", [new StatusSite("local", "shop", "Online shop")]);
+        using var visitor = new Browser(_port);
+        Assert.That(await (await visitor.GetAsync($"/status/{id}")).Content.ReadAsStringAsync(), Does.Contain("Online shop"));
+        Assert.That((await visitor.GetAsync("/status/other")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((await visitor.PostAsync($"/api/status/{id}/remove")).IsSuccessStatusCode, Is.False);
+        Assert.That(_pages.Pages, Has.Count.EqualTo(1));
     }
 
     [Test]

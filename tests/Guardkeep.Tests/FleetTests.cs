@@ -80,6 +80,7 @@ public class FleetTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(hub).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings())
+            .AddSingleton(new StatusPages(Path.Combine(_folder.Path, "status.json"), (_, _) => true, () => [("web1", "shop-intern")], _clock, NullLogger<StatusPages>.Instance))
             .AddSingleton(new Rollout(hub, Path.Combine(_folder.Path, "rollout.json"), [], _clock, NullLogger<Rollout>.Instance));
         DashboardAuth.AddTo(builder.Services, Key("hub").Id);
         var app = builder.Build();
@@ -386,6 +387,59 @@ public class FleetTests
         await http.PostAsJsonAsync("/api/hub/servers/web1/remove", new { });
         await UntilAsync(() => hub.Find("web1") is null);
         Assert.That((await http.GetAsync("/api/servers/web1/state")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task A_group_stays_with_its_server_and_the_AI_knows_it()
+    {
+        var (local, _, _) = Machine("local", "hubd");
+        var hub = NewHub(local);
+        hub.Add("web1", new string('a', 64));
+        Assert.That((hub.SetGroup("web1", "  Miller\n& Sons "), hub.SetGroup(Hub.Local, "Own"), hub.SetGroup("nobody", "Own")), Is.EqualTo((true, true, false)));
+
+        var again = NewHub(local);
+        Assert.That((again.GroupOf("web1"), again.GroupOf(Hub.Local)), Is.EqualTo(("Miller & Sons", "Own")));
+        var url = await ServeAsync(again, local, new FleetLead(again, new IncidentStore(Path.Combine(_folder.Path, "fleet.json")), FleetLead.CreateDesk(again, new IncidentStore(Path.Combine(_folder.Path, "fleet.json")), new ScriptedModel(), new LlmSettings(), [], _clock), "none"));
+        using var http = new HttpClient { BaseAddress = new Uri(url) };
+        Assert.That((await http.PostAsJsonAsync("/api/hub/servers/web1/group", new { text = "x" })).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        await http.PostAsJsonAsync("/api/login", new { token = DashboardToken });
+        Assert.That((await http.PostAsJsonAsync("/api/hub/servers/web1/group", new { text = "Rossi" })).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That((await http.PostAsJsonAsync("/api/hub/servers/nobody/group", new { text = "Rossi" })).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(await http.GetStringAsync("/api/servers"), Does.Contain("\"group\":\"Rossi\"").And.Contain("\"group\":\"Own\""));
+
+        // A new server with an old name starts without one.
+        again.Remove("web1");
+        again.Add("web1", new string('b', 64));
+        Assert.That((again.GroupOf("web1"), NewHub(local).GroupOf("web1"), again.SetGroup(Hub.Local, ""), again.GroupOf(Hub.Local)), Is.EqualTo(("", "", true, "")));
+    }
+
+    [Test]
+    public async Task Customers_see_their_page_without_signing_in_and_only_the_owner_makes_one()
+    {
+        var (local, _, _) = Machine("local", "hubd");
+        var hub = NewHub(local);
+        var store = new IncidentStore(Path.Combine(_folder.Path, "fleet.json"));
+        var url = await ServeAsync(hub, local, new FleetLead(hub, store, FleetLead.CreateDesk(hub, store, new ScriptedModel(), new LlmSettings(), [], _clock), "none"));
+        using HttpClient owner = new() { BaseAddress = new Uri(url) }, visitor = new() { BaseAddress = new Uri(url) };
+        var page = new { title = "Shop", note = "", sites = new[] { new { server = "web1", site = "shop-intern", label = "Online shop" } } };
+        foreach (var path in new[] { "/api/status", "/api/status/x", "/api/status/x/remove" })
+            Assert.That((await visitor.PostAsJsonAsync(path, page)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), path);
+        Assert.That((await visitor.GetAsync("/api/status")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+
+        await owner.PostAsJsonAsync("/api/login", new { token = DashboardToken });
+        Assert.That((await owner.PostAsJsonAsync("/api/status", page with { title = "" })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var id = (string)(await (await owner.PostAsJsonAsync("/api/status", page)).Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonNode>())!["id"]!;
+        Assert.That(await owner.GetStringAsync("/api/status"), Does.Contain(id).And.Contain("shop-intern").And.Contain("\"address\":\"\""));
+
+        var seen = await visitor.GetAsync($"/status/{id}");
+        Assert.That(await seen.Content.ReadAsStringAsync(), Does.Contain("Online shop").And.Not.Contain("shop-intern"));
+        Assert.That((seen.Headers.GetValues("X-Robots-Tag").Single(), seen.Content.Headers.ContentType!.MediaType), Is.EqualTo(("noindex, nofollow", "text/html")));
+        Assert.That(seen.Headers.GetValues("Content-Security-Policy").Single(), Does.StartWith("default-src 'none'"));
+        Assert.That(await visitor.GetStringAsync("/status/page.css"), Does.Contain(".days"));
+        Assert.That((await visitor.GetAsync("/status/other")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+
+        Assert.That((await owner.PostAsJsonAsync($"/api/status/{id}/remove", new { })).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That((await visitor.GetAsync($"/status/{id}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 
     [Test]

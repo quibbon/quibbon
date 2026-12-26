@@ -161,7 +161,7 @@ public sealed class FleetLead(Hub hub, IncidentStore store, IncidentDesk desk, s
         var text = new StringBuilder();
         foreach (var member in hub.Members)
         {
-            text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"== {member.Name}{(member.IsOnline ? "" : $": OFFLINE, last seen {member.LastSeen:u}")}");
+            text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"== {member.Name}{(hub.GroupOf(member.Name) is { Length: > 0 } group ? $" (group {Text.OneLine(group, 40)})" : "")}{(member.IsOnline ? "" : $": OFFLINE, last seen {member.LastSeen:u}")}");
             if (member is not { IsOnline: true, Summary: { } summary }) continue;
             text.AppendLine(Text.Truncate(Text.Clean(summary.Overview), 3000).TrimEnd());
             foreach (var incident in summary.Open.Take(20)) text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"Open incident: {Text.OneLine(incident.Title, 200)} ({incident.State}){(incident.Diagnosis is { Length: > 0 } diagnosis ? $". The diagnosis on the server: {Text.OneLine(diagnosis, 600)}" : "")}");

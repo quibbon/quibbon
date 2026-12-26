@@ -111,6 +111,14 @@ because a forecast goes up and down a little.
 person to the top, and gives the text to every `IAnnouncer`. The LLM has no part in it. The hub asks only servers from 0.31.0 on, because an older one ends the connection when it
 gets an unknown operation.
 
+## Status pages
+
+`StatusPages` counts, once a minute and for each website on a page, whether it worked, and keeps one pair of numbers for each of the last 30 days. For the servers of a hub, the visits of
+`OutsideWatch` count, because they see what a customer sees. Without such a visit, what the server itself saw counts. When neither is known, nothing is counted.
+
+The page is the only thing that Guardkeep shows without a sign-in, so it is made to have nothing to give away: the server writes plain HTML without a script, from what the owner typed and
+from numbers. The id in its address has 128 random bits. The same routes are on the dashboard and on the port of the phones. Making and changing pages is only possible on the dashboard.
+
 ## Container updates
 
 `ImageWatch` has Docker ask the registry for the digest behind the name of an image, and compares it with those of the image that the container runs with.
