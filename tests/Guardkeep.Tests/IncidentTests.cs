@@ -89,6 +89,21 @@ public class IncidentTests
     }
 
     [Test]
+    public async Task An_invented_filter_of_a_check_costs_no_answer_and_is_no_evidence()
+    {
+        var model = new ScriptedModel("""{"step":"check","check":"overview","check_arguments":[{"name":"203.0.113.9","value":"203.0.113.9"}]}""", Restart);
+        var desk = Desk(model);
+        var id = Open(desk).Id;
+
+        await desk.InvestigateAsync(id, default);
+
+        var check = _store.Find(id)!.Entries.Single(e => e is { Kind: EntryKind.Check, Title: "overview()" });
+        Assert.That(check.Text, Does.StartWith("(This check has no such parameter, so this is all of it.)\nService nginx: Stopped"));
+        Assert.That(_store.Find(id)!.Entries.Where(e => e.Kind == EntryKind.Check).Select(e => e.Title + e.Text), Has.None.Contains("203.0.113.9"));
+        Assert.That(model.Requests, Has.Count.EqualTo(2));
+    }
+
+    [Test]
     public async Task Automatic_mode_acts_on_a_rule_but_not_on_a_question()
     {
         _settings.Modes["restart_service"] = "auto";

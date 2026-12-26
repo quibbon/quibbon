@@ -184,7 +184,7 @@ var ownModel = settings.LlmProvider is not ("hub" or "none");
 var turn = new SemaphoreSlim(1, 1);
 services.AddSingleton(p => settings.Hub.Enabled && ownModel ? new TakingTurns(NewModel(p), turn) : NewModel(p));
 
-services.AddSingleton<OverviewProbe>().AddSingleton<PortsProbe>().AddSingleton<FirstChecks>();
+services.AddSingleton<OverviewProbe>().AddSingleton<FirstChecks>();
 if (useHelper)
 {
     services.AddSingleton(new HelperClient(settings, HelperProtocol.DefaultEndpoint));
@@ -200,7 +200,7 @@ else
     if (settings.Monitor.Changes.Enabled) services.AddHostedService<TimelineService>();
 }
 
-services.AddSingleton(p => ServerParts.Catalog(p, settings, probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe, p.GetRequiredService<OverviewProbe>(), p.GetRequiredService<PortsProbe>(), new SearchMemoryProbe(p.GetService<Memory>()), new HistoryProbe(p.GetService<Trends>())));
+services.AddSingleton(p => ServerParts.Catalog(p, settings, probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe, p.GetRequiredService<OverviewProbe>(), new SearchMemoryProbe(p.GetService<Memory>()), new HistoryProbe(p.GetService<Trends>())));
 
 services.AddSingleton(p => ActivatorUtilities.CreateInstance<IncidentDesk>(p, settings.Llm));
 if (settings.Memory.Store != MemoryStores.None) services.AddSingleton(new Memory(MemoryStores.Known[settings.Memory.Store](settings.Memory, data), settings.Memory, Path.Combine(data, "memory-use.json")));

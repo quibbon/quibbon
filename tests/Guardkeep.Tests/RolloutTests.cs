@@ -172,6 +172,7 @@ public class RolloutTests
         Assert.That(rollout.Start(id, ["web1", "web2"]), Is.Null);
         Assert.That(rollout.Start(id, ["web1", "web2"]), Does.Contain("already running"));
 
+        for (var i = 0; i < 500 && rollout.State!.Servers[0].Step == RolloutStep.Waiting; i++) await Task.Delay(10);
         Assert.That(rollout.Stop(), Is.True);
         server.Hold.SetResult();
         await FinishAsync(rollout);

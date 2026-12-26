@@ -40,6 +40,7 @@ internal static class ServerParts
         if (WatchesUnits(settings)) yield return Create<FailedUnitProbe>(services);
         if (WatchesSecurity(settings)) yield return Create<AccessProbe>(services);
         if (settings.Monitor.Changes.Enabled) yield return new RecentChangesProbe(services.GetRequiredService<Timeline>(), TimeProvider.System);
+        yield return Create<PortsProbe>(services);
         yield return Create<ProcessesProbe>(services);
         yield return Create<SystemLogProbe>(services);
         yield return Create<FailedLoginsProbe>(services);

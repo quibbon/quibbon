@@ -338,9 +338,22 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
 
             if (step.Check is { } check)
             {
-                var description = Describe(check, step.CheckArguments);
+                // Small models often invent a filter. The check only reads, so it does no harm to show all, and refusing would cost another answer.
+                var known = checks.FirstOrDefault(p => p.Name == check)?.Parameters;
+                var arguments = step.CheckArguments.Where(a => known is null || known.Any(p => p.Name == a.Key)).ToDictionary();
+                var unknown = arguments.Count < step.CheckArguments.Count;
+                var description = Describe(check, arguments);
                 circling = !done.Add(description);
-                Append(id, circling ? new Entry(clock.GetUtcNow(), EntryKind.Rejected, "", $"You already have the result of {description}.") : await CheckAsync(check, step.CheckArguments, step.LookingFor, cancellation));
+                // The names come from the LLM, so they must not get into what counts as evidence.
+                var note = unknown ? "This check has no such parameter, so " : "";
+                if (circling)
+                {
+                    Append(id, new Entry(clock.GetUtcNow(), EntryKind.Rejected, "", $"{note}{(unknown ? "y" : "Y")}ou already have the result of {description}."));
+                    continue;
+                }
+
+                var result = await CheckAsync(check, arguments, step.LookingFor, cancellation);
+                Append(id, unknown && result.Kind == EntryKind.Check ? result with { Text = $"({note}this is all of it.)\n{result.Text}" } : result);
                 continue;
             }
 

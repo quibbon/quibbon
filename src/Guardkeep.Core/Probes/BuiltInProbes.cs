@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Text;
 using Guardkeep.Actions;
 using Guardkeep.Metrics;
@@ -230,21 +229,6 @@ public sealed class DirectorySizeProbe(Settings settings) : IProbe
         text.AppendLine("Largest files:");
         foreach (var (path, size) in largest.UnorderedItems.Select(i => i.Element).OrderByDescending(f => f.Size)) text.AppendLine(CultureInfo.InvariantCulture, $"{Text.Size(size)}  {path}");
         return text.ToString();
-    }
-}
-
-public sealed class PortsProbe : IProbe
-{
-    public string Name => "ports";
-    public string Description => "The TCP ports this server listens on, and how many connections are open per state.";
-    public IReadOnlyList<Parameter> Parameters => [];
-
-    public Task<string> RunAsync(Arguments arguments, CancellationToken cancellation)
-    {
-        var network = IPGlobalProperties.GetIPGlobalProperties();
-        var listeners = network.GetActiveTcpListeners().Select(e => e.ToString()).Distinct().Order(StringComparer.Ordinal);
-        var states = network.GetActiveTcpConnections().GroupBy(c => c.State).OrderByDescending(g => g.Count()).Select(g => $"{g.Key}: {g.Count()}");
-        return Task.FromResult($"Listening: {string.Join(", ", listeners)}\nConnections: {string.Join(", ", states)}");
     }
 }
 
