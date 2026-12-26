@@ -14,6 +14,7 @@ namespace Guardkeep.Platform;
 /// </summary>
 public sealed class DockerClient(HttpClient http)
 {
+    private const string Socket = "/var/run/docker.sock";
     private const int MaxLog = 8 * 1024 * 1024;
     private static readonly TimeSpan Quick = TimeSpan.FromSeconds(15);
 
@@ -43,7 +44,7 @@ public sealed class DockerClient(HttpClient http)
             var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             try
             {
-                await socket.ConnectAsync(new UnixDomainSocketEndPoint("/var/run/docker.sock"), cancellation);
+                await socket.ConnectAsync(new UnixDomainSocketEndPoint(Socket), cancellation);
                 return new NetworkStream(socket, ownsSocket: true);
             }
             catch
@@ -60,6 +61,17 @@ public sealed class DockerClient(HttpClient http)
     {
         var (status, body) = await SendAsync(HttpMethod.Get, $"containers/{Uri.EscapeDataString(container)}/json", Quick, cancellation);
         return status == HttpStatusCode.NotFound ? null : JsonNode.Parse(Successful(status, body));
+    }
+
+    /// <summary>Whether there is something to talk to, which is quicker than trying.</summary>
+    public static bool IsHere => File.Exists(OperatingSystem.IsWindows() ? @"\\.\pipe\docker_engine" : Socket);
+
+    /// <returns>The names of all containers, running or not.</returns>
+    /// <exception cref="ProcessFailedException">Docker does not answer.</exception>
+    public async Task<IReadOnlyList<string>> NamesAsync(CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Get, "containers/json?all=true", Quick, cancellation);
+        return (JsonNode.Parse(Successful(status, body)) as JsonArray ?? []).Select(c => c?["Names"]?[0]?.ToString().TrimStart('/')).OfType<string>().ToList();
     }
 
     /// <returns>The running containers, in Docker's short form.</returns>

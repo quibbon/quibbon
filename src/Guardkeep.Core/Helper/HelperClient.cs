@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Guardkeep.Actions;
 using Guardkeep.Attacks;
+using Guardkeep.History;
 using Guardkeep.Platform;
 using Guardkeep.Probes;
 using Guardkeep.Security;
@@ -111,6 +112,13 @@ public sealed class RemoteChanges(HelperClient helper) : IChanges
 
     public async Task<bool> UndoAsync(string id, CancellationToken cancellation) =>
         (await helper.SendAsync(new HelperRequest(HelperOperation.Undo, "", id), cancellation)).Succeeded;
+}
+
+/// <summary>The helper looks by itself, and again before the check for the AI.</summary>
+public sealed class RemoteTimeline(HelperClient helper) : ITimeline
+{
+    public async Task<IReadOnlyList<ServerEvent>> ReadAsync(bool fresh, CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.Timeline, ""), cancellation)).Events;
 }
 
 public sealed class RemoteAttacks(HelperClient helper) : IAttackReader

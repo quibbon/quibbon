@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Guardkeep.Actions;
 using Guardkeep.Attacks;
+using Guardkeep.History;
 using Guardkeep.Platform;
 using Guardkeep.Probes;
 using Guardkeep.Security;
@@ -12,7 +13,7 @@ namespace Guardkeep.Helper;
 /// The side with the rights. It offers the configured checks and actions and nothing else, and validates every request itself: the
 /// service that sends them talks to the network and the LLM, so it is not trusted.
 /// </summary>
-public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, IWatched watched, Action<Exception> unexpected)
+public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, IWatched watched, Action<Exception> unexpected, ITimeline? timeline = null)
 {
     private const int MaxConnections = 16;
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
@@ -112,6 +113,8 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
                 case HelperOperation.TestBackup:
                     await watched.TestBackupAsync(request.Name, request.By, cancellation);
                     return new HelperResponse { Succeeded = true };
+                case HelperOperation.Timeline when timeline is not null:
+                    return new HelperResponse { Succeeded = true, Events = [.. await timeline.ReadAsync(fresh: false, cancellation)] };
                 default:
                     return new HelperResponse(Refused: "There is no such operation.");
             }

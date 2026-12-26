@@ -4,6 +4,7 @@ using Guardkeep.Alerts;
 using Guardkeep.Attacks;
 using Guardkeep.Fleet;
 using Guardkeep.Helper;
+using Guardkeep.History;
 using Guardkeep.Incidents;
 using Guardkeep.Kits;
 using Guardkeep.Llm;
@@ -125,6 +126,7 @@ if (isHelper)
     ServerParts.Add(helper.Services, settings, helperData);
     if (!settings.Harness.DryRun) helper.Services.AddHostedService<BlockService>();
     helper.Services.AddSingleton(listener).AddHostedService<HelperService>().AddHostedService<RestoreService>();
+    if (settings.Monitor.Changes.Enabled) helper.Services.AddHostedService<TimelineService>();
     await helper.Build().RunAsync();
     return 0;
 }
@@ -186,7 +188,7 @@ services.AddSingleton<OverviewProbe>().AddSingleton<PortsProbe>().AddSingleton<F
 if (useHelper)
 {
     services.AddSingleton(new HelperClient(settings, HelperProtocol.DefaultEndpoint));
-    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>().AddSingleton<IWatched, RemoteWatched>();
+    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>().AddSingleton<IWatched, RemoteWatched>().AddSingleton<ITimeline, RemoteTimeline>();
     // The last registration counts.
     services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(ServerParts.SystemServices(p.GetRequiredService<IProcessRunner>()), new RemoteContainers(p.GetRequiredService<HelperClient>())));
 }
@@ -194,7 +196,8 @@ else
 {
     services.AddSingleton<IHarness>(p => p.GetRequiredService<Harness>()).AddSingleton<IBlocks>(p => p.GetRequiredService<BlockList>()).AddSingleton<IAttackReader>(p => p.GetRequiredService<AttackReader>()).AddSingleton<IChanges>(p => p.GetRequiredService<ServerChanges>()).AddSingleton<IWatched>(p => p.GetRequiredService<WatchedKeeper>());
     if (!settings.Harness.DryRun) services.AddHostedService<BlockService>();
-    services.AddHostedService<RestoreService>();
+    services.AddHostedService<RestoreService>().AddSingleton<ITimeline>(p => p.GetRequiredService<Timeline>());
+    if (settings.Monitor.Changes.Enabled) services.AddHostedService<TimelineService>();
 }
 
 services.AddSingleton(p => ServerParts.Catalog(p, settings, probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe, p.GetRequiredService<OverviewProbe>(), p.GetRequiredService<PortsProbe>(), new SearchMemoryProbe(p.GetService<Memory>())));

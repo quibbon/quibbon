@@ -11,7 +11,13 @@ namespace Guardkeep.Probes;
 /// </summary>
 public sealed class FirstChecks(Settings settings)
 {
-    public IReadOnlyList<(string Check, Dictionary<string, string> Arguments)> For(string ruleKey)
+    /// <summary>Problems that come with time or from outside, not from a change on the server.</summary>
+    private static readonly string[] NotFromChanges = ["attack", "watch:security", "watch:updates", "watch:reboot", "watch:restore", "watch:certificate", "watch:disk-health"];
+
+    public IReadOnlyList<(string Check, Dictionary<string, string> Arguments)> For(string ruleKey) =>
+        settings.Monitor.Changes.Enabled && !NotFromChanges.Any(k => ruleKey.StartsWith(k, StringComparison.Ordinal)) ? [.. Of(ruleKey), (RecentChangesProbe.CheckName, [])] : Of(ruleKey);
+
+    private IReadOnlyList<(string Check, Dictionary<string, string> Arguments)> Of(string ruleKey)
     {
         var parts = ruleKey.Split(':', 2);
         var name = parts.Length > 1 ? parts[1] : "";

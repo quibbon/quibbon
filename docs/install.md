@@ -236,6 +236,8 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.29.0:** nothing to do. The page "Changes" shows what changed on a server before a problem. Update the hub and the server for it.
+
 **From a version before 0.25.0:** nothing to do. Guardkeep can now test whether the dump of a database can be restored. That starts only when you choose it for a
 backup. Update the hub and the server for it.
 

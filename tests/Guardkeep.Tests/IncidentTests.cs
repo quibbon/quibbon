@@ -216,7 +216,8 @@ public class IncidentTests
             Monitor = { Websites = [new WebsiteSettings { Name = "a:b", Log = "app", Service = "nginx" }] },
             Diagnostics = { Directories = [new NamedPath { Name = "temp", Path = Path.GetTempPath() }] },
         });
-        string Names(string rule) => string.Join(' ', checks.For(rule).Select(c => $"{c.Check}:{string.Join(',', c.Arguments.Values)}"));
+        // What changed comes last each time, and has a test of its own.
+        string Names(string rule) => string.Join(' ', checks.For(rule).Where(c => c.Check != RecentChangesProbe.CheckName).Select(c => $"{c.Check}:{string.Join(',', c.Arguments.Values)}"));
 
         Assert.That(Names("website-down:a:b"), Is.EqualTo("read_log:app,40 service:nginx"));
         Assert.That(Names("service:nginx"), Is.EqualTo("service:nginx"));

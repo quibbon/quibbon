@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Guardkeep.Actions;
 using Guardkeep.Attacks;
+using Guardkeep.History;
 using Guardkeep.Incidents;
 using Guardkeep.Kits;
 using Guardkeep.Llm;
@@ -74,6 +75,9 @@ public enum ServerOperation
 
     /// <summary>Restore the backup with this name for a test soon.</summary>
     TestBackup,
+
+    /// <summary>What changed on the server lately.</summary>
+    Timeline,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -197,11 +201,11 @@ internal static class DeskOperations
     /// <summary>For the list on the dashboard.</summary>
     public static object List(IncidentStore store, AlertSwitches? switches = null) =>
         // Automation runs that found nothing are reached through their automation.
-        store.All.Where(i => !i.IsQuiet).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, IsSilent = switches?.IsSilent(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) });
+        store.All.Where(i => !i.IsQuiet).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, IsSilent = switches?.IsSilent(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) });
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -311,6 +315,10 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return ServerResponse.Done;
                 case ServerOperation.ChangeWatched:
                     return await ChangeWatchedAsync(watched, websites, ReadChange(request.Text), request.By, cancellation);
+                case ServerOperation.Timeline when timeline is not null && settings.Monitor.Changes.Enabled:
+                    return ServerResponse.Of((await timeline.ReadAsync(fresh: false, cancellation)).Reverse().Select(e => new { e.At, e.LastAt, e.Kind, e.Title, e.Times, Items = e.Items.Take(MostItems), Total = e.Items.Count }));
+                case ServerOperation.Timeline:
+                    return ServerResponse.NotFound;
                 case ServerOperation.LeaveNew:
                     return news?.Close(request.Name) == true ? ServerResponse.Done : ServerResponse.NotFound;
                 case ServerOperation.SaveJob or ServerOperation.ShowJob or ServerOperation.RemoveJob when jobs is null:
@@ -446,7 +454,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         };
     }
 
-    private const int MostVisits = 50;
+    private const int MostVisits = 50, MostItems = 60;
 
     private static async Task<(bool Works, string Text)> VisitAsync(WebsiteChecker websites, WebsiteSettings site, CancellationToken cancellation)
     {
@@ -633,6 +641,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 settings.AlertsItself,
             },
             Watched = Watched(),
+            HasTimeline = settings.Monitor.Changes.Enabled,
             Memory = memory is null ? null : ViewOf(memory.Store.Content, MostShown, memory.IsForAi),
             Incidents = DeskOperations.List(store, _switches),
             Actions = harness.Available.Select(a => new { a.Name, a.Description, Mode = harness.Mode(a.Name) }),

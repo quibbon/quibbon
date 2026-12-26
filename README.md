@@ -28,6 +28,10 @@ LLM finds the cause and suggests a fix. The fix runs only through a **harness**:
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/servers-light.png"><img src="docs/images/servers-dark.png" alt="Five servers with their CPU, memory, disk and network, and the problems that need you"></picture>
 
+**What changed before it.** Updates, restarts, new versions of a container and edited settings on one timeline with the problems. The AI sees it too.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/changes-light.png"><img src="docs/images/changes-dark.png" alt="The page Changes of a server: an hour before the shop went down, a container was replaced by a new version"></picture>
+
 **You choose what is watched.** Services, containers, websites, disks, databases, jobs, backups and certificates, with a tick for each.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/watched-light.png"><img src="docs/images/watched-dark.png" alt="The page Watched of a server, with a tick for each thing"></picture>
@@ -159,6 +163,30 @@ runs and how late it may be. Then it shows a command like this one, which you pu
 `$?` is how the program ended. You hear when it is not 0, and when no report comes in time. In a systemd unit, use
 `ExecStopPost=/usr/bin/curl -fsS -m 10 http://127.0.0.1:5088/job/2f6c…/${EXIT_STATUS}`. The address works only on the server itself, so a job in a container
 is best started from outside, such as `docker exec shop import.sh; curl …`. Whoever knows it can say that the job ran, and nothing else.
+
+## What changed before a problem
+
+A change is the most common cause of a problem, so Guardkeep writes down what changes on the server. The page "Changes" shows it as one timeline of the
+last 30 days, with the problems in between. The AI gets the latest changes when it starts to look at a problem that a change can cause, and can ask for
+them with the check `recent_changes`.
+
+| What | How it is seen |
+|---|---|
+| Installed updates | the log of dpkg on Debian and Ubuntu, also for the week before Guardkeep came; on Windows its log of updates |
+| Starts of the server | |
+| Services that started, stopped or failed | those of systemd that start with the server, and those that are watched |
+| Containers that are new, replaced, started, stopped or removed | with the name of a new image, and the names of changed settings in the environment |
+| Edited files with settings | in `/etc`, `/usr/local/etc` and the crontabs, those of Docker Compose for the running containers, and those of `harness.appSettings` |
+| What Guardkeep did | every action, with who approved it |
+
+It tells that a file changed, not what is in it, and never the value of a setting in a container: those are often passwords. More files, or fewer:
+
+```json
+"monitor": { "changes": { "files": ["/opt/shop/config"], "ignore": ["/etc/shop/cache/*"] } }
+```
+
+`"enabled": false` in `changes` switches it off. Guardkeep looks once a minute, so of something that comes and goes within that time it sees nothing.
+Installed packages on systems without dpkg, and starts of services on Windows, are not seen yet.
 
 ## What Guardkeep remembers
 

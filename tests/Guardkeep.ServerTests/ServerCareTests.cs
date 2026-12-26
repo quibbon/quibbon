@@ -179,6 +179,35 @@ public class ServerCareTests
         await ShellAsync("test -f /run/systemd/shutdown/scheduled && shutdown -c");
     }
 
+    [Test]
+    public async Task What_changed_on_the_server_is_seen_by_the_AI_and_on_the_page()
+    {
+        async Task<string> ChangesAsync() => (string)(await AskAsync("CHECK recent_changes {}"))["entries"]!.AsArray().Last(e => ((string)e!["title"]!).StartsWith("recent_changes", StringComparison.Ordinal))!["text"]!;
+
+        await ShellAsync("docker run -d --name extra -e SECRET=first-value redis:8-alpine && sleep 6");
+        Assert.That(await ChangesAsync(), Does.Contain("Container extra was created, from the image redis:8-alpine"));
+
+        await ShellAsync("""
+            docker rm -f extra && docker run -d --name extra -e SECRET=other-value redis:8-alpine
+            echo '# edited' >>/etc/nginx/conf.d/shop.conf
+            systemctl restart nginx
+            sleep 6
+            """);
+        Assert.That(await ChangesAsync(), Does.Contain("Container extra was created again, with other values in its environment (SECRET)").And.Contain("/etc/nginx/conf.d/shop.conf was changed")
+            .And.Contain("Service nginx was started again").And.Not.Contain("-value").And.Not.Contain("only-for-this-test"));
+
+        await ActAsync("RUN restart_service {\"service\":\"docker:shop-cache\"}");
+        await ShellAsync("docker rm -f extra && sleep 6");
+        var text = await ChangesAsync();
+        Assert.That(text, Does.Contain("Container extra was removed").And.Contain("Container shop-cache was started again").And.Match("Guardkeep did: .*shop-cache.* \\(approved by"));
+
+        var page = JsonNode.Parse(await ShellAsync("python3 /root/drive.py timeline"))!.AsArray();
+        Assert.That(page.Select(e => (string)e!["kind"]!).Distinct(), Is.SupersetOf(new[] { "start", "container", "service", "settings", "action" }));
+        // Nothing of it is a secret, but only the helper keeps it.
+        Assert.That(await ShellAsync("stat -c '%U %a' /var/lib/guardkeep-helper; ls /var/lib/guardkeep-helper/timeline"), Does.StartWith("root 700").And.Contain("timeline-files.json"));
+        Assert.That(await ShellAsync("journalctl -u guardkeep-helper --no-pager -o cat | grep 'changes on this server' || true"), Is.Empty);
+    }
+
     [Test, Order(100)]
     public async Task Security_updates_are_installed()
     {
@@ -189,5 +218,6 @@ public class ServerCareTests
         // A minute later, needrestart restarts the services that use the updated packages, and Guardkeep is one of them. It must come back.
         await UntilAsync(async () => await ShellAsync("systemctl list-units --all --no-legend 'run-*' | grep -c needrestart || true") == "0");
         await KnownAsync();
+        await UntilAsync(async () => (await ShellAsync("python3 /root/drive.py timeline")).Contains("packages were updated", StringComparison.Ordinal));
     }
 }

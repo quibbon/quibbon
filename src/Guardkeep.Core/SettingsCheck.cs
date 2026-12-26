@@ -146,6 +146,8 @@ public static class SettingsCheck
     private static void CheckWatches(MonitorSettings monitor, Action<bool, string> require)
     {
         foreach (var site in monitor.Websites) require(site.Status is 0 or (>= 100 and <= 599), $"monitor.websites '{site.Name}': status must be an HTTP status, such as 200.");
+        foreach (var file in monitor.Changes.Files) require(Path.IsPathFullyQualified(file), $"monitor.changes.files '{file}': must be an absolute path.");
+        require(!monitor.Changes.Ignore.Contains(""), "monitor.changes.ignore: a pattern is empty.");
         require(Unique(monitor.Backups.Select(b => b.Name)), "monitor.backups: every backup needs its own name.");
         foreach (var backup in monitor.Backups)
         {

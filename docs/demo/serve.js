@@ -38,7 +38,7 @@ const machines = [
 ];
 
 const trouble = () => ({
-  id: 'demo-shop', ruleKey: 'website-down:shop.example.com', title: 'Website shop.example.com is down', openedAt: new Date(opened).toISOString(), isSilent: false, canBeSilent: true,
+  id: 'demo-shop', ruleKey: 'website-down:shop.example.com', title: 'Website shop.example.com is down', openedAt: new Date(opened).toISOString(), isProblem: true, isSilent: false, canBeSilent: true,
   state: { found: 'queued', investigating: 'investigating', waiting: 'waitingForApproval', running: 'waitingForApproval', verifying: 'verifying', resolved: 'resolved' }[stage],
 });
 
@@ -58,9 +58,10 @@ function investigation() {
   const step = { found: 0, investigating: 2 }[stage] ?? 3;
   if (step > 0) entries.push({ at: at(9), kind: 'check', title: 'service(name=docker:shop-web), to find out: why the shop answers with an error', text: '02:10:41 ERROR connection to server at "shop-db", port 5432 failed: FATAL: sorry, too many clients already\n02:10:43 ERROR connection to server at "shop-db", port 5432 failed: FATAL: sorry, too many clients already' });
   if (step > 1) entries.push({ at: at(17), kind: 'check', title: 'shop-db.queries(), to find out: who holds the connections of the database', text: queries });
+  if (step > 0) entries.splice(2, 0, { at: at(4), kind: 'check', title: 'recent_changes()', text: 'Changes of the last 7 days, the latest at the end:\n- 21 hours ago: 4 packages were updated, installed or removed: nginx, nginx-common, libssl3t64, openssl\n- 21 hours ago: Service nginx was started again\n- 54 minutes ago: File /srv/shop/compose.yaml was changed\n- 52 minutes ago: Container shop-reports was created again, from the image shop-reports:2.8 instead of shop-reports:2.7, with other values in its environment (REPORT_WORKERS)' });
   const diagnosis = step < 3 ? null : {
     summary: 'The shop is down because its database has no free connection. The container `shop-reports` holds 87 of the 100, and has done nothing with them for 47 minutes. Restarting it frees them.',
-    cause: 'The nightly report opens a transaction for each page and never closes it. At 02:10 the limit was reached, and `shop-web` could not connect any more.',
+    cause: 'It began with version 2.8 of `shop-reports`, which was installed 52 minutes ago. Its report opens a transaction for each page and never closes it. At 02:10 the limit was reached, and `shop-web` could not connect any more.',
     severity: 'high',
     steps: [{ text: 'So that it does not come back, close the transactions in the report job, or let PostgreSQL end forgotten ones.', command: '' }],
   };
@@ -108,7 +109,7 @@ function state(name) {
   const valid = days => new Date(now() + days * 864e5).toISOString().slice(0, 10);
   const used = isDown() ? 100 : 14;
   return {
-    llm: 'qwen3:14b', dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', updateNotice: '',
+    llm: 'qwen3:14b', hasTimeline: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', updateNotice: '',
     now: {
       machine: { cpuPercent: cpu.at(-1), memoryPercent: memory.at(-1), memoryAvailableBytes: 16 * GB * (1 - memory.at(-1) / 100), memoryTotalBytes: 16 * GB, disks: [{ name: '/', usedPercent: m.disk, freeBytes: m.free, totalBytes: m.free / (1 - m.disk / 100) }] },
       services: services.map(s => ({ name: s, state: 'running' })), websites: isShop ? [{ name: 'shop.example.com', up: !isDown(), latencyMs: 118 }] : [],
@@ -120,7 +121,7 @@ function state(name) {
       ] : [],
     },
     history: cpu.map((c, k) => ({ at: ago((n - 1 - k) / 2), cpu: c, memory: memory[k], networkIn: networkIn[k] * 1000, networkOut: networkOut[k] * 1000 })),
-    incidents: isShop ? [...(stage === 'quiet' ? [] : [trouble()]), { id: 'demo-old', title: 'Security updates are not installed', state: 'resolved', openedAt: ago(60 * 52), canBeSilent: false }] : problemsOf(name),
+    incidents: isShop ? [...(stage === 'quiet' ? [] : [trouble()]), { id: 'demo-old', title: 'Security updates are not installed', state: 'resolved', openedAt: ago(60 * 52), isProblem: true, canBeSilent: false }] : problemsOf(name),
     automations: [
       { name: 'Nightly security review', kind: 'security', schedule: 'every day at 03:00', next: new Date(now() + 45 * 60000).toISOString(), days: [], isPaused: false, isOwn: false, last: { id: 'demo-old', openedAt: ago(60 * 23), isQuiet: true, state: 'answered' } },
       { name: 'Morning look at the orders', kind: '', task: 'Look for errors in the log of the shop since yesterday, and tell me which are new.', schedule: 'every day at 07:00', at: '07:00', next: new Date(now() + 285 * 60000).toISOString(), days: [], isPaused: false, isOwn: true, reports: true, last: { id: 'demo-old', openedAt: ago(60 * 19), isQuiet: true, state: 'answered' } },
@@ -135,6 +136,19 @@ function state(name) {
     },
   };
 }
+
+const timeline = name => {
+  const change = (minutes, kind, title, items = [], times = 1, since = minutes) => ({ at: ago(since), lastAt: ago(minutes), kind, title, items, total: items.length, times });
+  if (name !== 'shop') return [change(60 * 30, 'update', '3 packages were updated, installed or removed', ['openssl 3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6', 'libssl3t64 3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6', 'curl 8.5.0-2ubuntu10.5 → 8.5.0-2ubuntu10.6']), change(60 * 24 * 9, 'start', 'The server started')];
+  return [
+    ...(stage === 'resolved' ? [{ ...change(0, 'action', 'Guardkeep did: Restart the container shop-reports, or start it if it is stopped.', ['approved by phone']), at: new Date(approvedAt).toISOString(), lastAt: new Date(approvedAt).toISOString() }] : []),
+    change(52, 'container', 'Container shop-reports was created again, from the image shop-reports:2.8 instead of shop-reports:2.7, with other values in its environment (REPORT_WORKERS)'),
+    change(54, 'settings', 'File /srv/shop/compose.yaml was changed'),
+    change(60 * 21, 'service', 'Service nginx was started again'),
+    change(60 * 21 + 1, 'update', '4 packages were updated, installed or removed', ['nginx 1.24.0-2ubuntu7.4 → 1.24.0-2ubuntu7.5', 'nginx-common 1.24.0-2ubuntu7.4 → 1.24.0-2ubuntu7.5', 'libssl3t64 3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6', 'openssl 3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6']),
+    change(60 * 24 * 3, 'service', 'Service cron was started again'), change(60 * 24 * 18, 'start', 'The server started'),
+  ];
+};
 
 const setStage = to => {
   if (to === 'found') opened = now();
@@ -164,6 +178,7 @@ http.createServer((request, response) => {
   if (url === '/api/servers') return send(200, servers());
   if (parts[2] === 'servers' && request.method === 'GET') {
     if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});
+    if (parts[4] === 'timeline') return send(200, timeline(parts[3]));
     if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, investigation()) : send(404, {});
   }
   if (parts[2] === 'servers' && parts[6] === 'proposals' && request.method === 'POST') {

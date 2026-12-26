@@ -1,4 +1,4 @@
-# Uses the dashboard as a person would. "state" shows what it shows, "undo" takes changes back, "updates" installs them as a hub does, "approve" is for one incident; anything else is asked, and what is proposed is approved.
+# Uses the dashboard as a person would. "state" and "timeline" show what it shows, "undo" takes changes back, "updates" installs them as a hub does, "approve" is for one incident; anything else is asked, and what is proposed is approved.
 import http.cookiejar, json, sys, time, urllib.error, urllib.request
 
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -14,6 +14,8 @@ call('/login', {'token': open('/var/lib/guardkeep/dashboard-token').read().strip
 server = '/servers/local'
 if sys.argv[1] == 'state':
     print(json.dumps(call(server + '/state')))
+elif sys.argv[1] == 'timeline':
+    print(json.dumps(call(server + '/timeline')))
 elif sys.argv[1] == 'undo':
     for change in call(server + '/state')['changes']:
         call(f"{server}/changes/{change['id']}/undo", {})

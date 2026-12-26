@@ -163,7 +163,12 @@ async function refresh() {
     const read = response.ok ? await response.json() : null;
     if (mine !== turn) return;
     if (read === null && cardOf(at.server)?.online !== false) throw new Error(response.status);
-    state = read;
+    // An older server, or one where it is switched off, has none.
+    if (at.tab === 'changes' && !read?.hasTimeline) at.tab = 'overview';
+    const changed = at.tab === 'changes' ? await call(on(at.server, '/timeline')) : null;
+    const known = changed?.ok ? await changed.json() : null;
+    if (mine !== turn) return;
+    [state, timeline] = [read, known];
     $('login').hidden = true;
     $('app').hidden = false;
     $('offline').hidden = true;
@@ -246,7 +251,7 @@ function chart(title, lines, times, top, format) {
 
 // The frame.
 
-const tabs = { overview: 'Overview', problems: 'Problems', tasks: 'Tasks', watched: 'Watched', messages: 'Messages', safety: 'Safety' };
+const tabs = { overview: 'Overview', problems: 'Problems', changes: 'Changes', tasks: 'Tasks', watched: 'Watched', messages: 'Messages', safety: 'Safety' };
 
 function showPage() {
   const card = cardOf(at.server), all = at.server === 'fleet';
@@ -287,9 +292,9 @@ function showPage() {
       state?.dryRun ? el('p', { class: 'warn' }, 'Dry run: nothing is changed.') : null,
       card.managed ? null : el('p', { class: 'quiet' }, 'The hub may look at this server but not act. To change that, run on the server the command with which it joined the hub again, with ', el('code', {}, card.system === 'Windows' ? '-Manage' : '--manage'), ' at the end. Nothing has to be added here again.'))]);
   const waitingHere = card.waiting;
-  show('tabs', [at.server, at.tab, state === null, waitingHere], () => state === null ? [] : Object.entries(tabs).map(([id, name]) => el('a', { href: link(at.server, id), 'data-k': id, 'aria-current': id === at.tab ? 'page' : null }, name, id === 'problems' && waitingHere > 0 ? [' ', el('span', { class: 'count' }, waitingHere)] : null)));
+  show('tabs', [at.server, at.tab, state === null, waitingHere, state?.hasTimeline], () => state === null ? [] : Object.entries(tabs).filter(([id]) => id !== 'changes' || state.hasTimeline).map(([id, name]) => el('a', { href: link(at.server, id), 'data-k': id, 'aria-current': id === at.tab ? 'page' : null }, name, id === 'problems' && waitingHere > 0 ? [' ', el('span', { class: 'count' }, waitingHere)] : null)));
   if (state === null) return show('content', ['away', card.name, card.problem], () => el('section', { class: 'card' }, el('h2', {}, 'No connection to this server'), el('p', {}, card.problem || 'It appears here again as soon as it is connected.'), isPhone ? null : removal(card)));
-  ({ overview: showOverview, problems: showProblems, tasks: showTasks, watched: showWatched, messages: showMessages, safety: showSafety })[at.tab](card);
+  ({ overview: showOverview, problems: showProblems, changes: showChanges, tasks: showTasks, watched: showWatched, messages: showMessages, safety: showSafety })[at.tab](card);
 }
 
 // All servers.
@@ -386,6 +391,35 @@ function showProblems(card) {
     el('section', { class: 'card' }, el('h2', {}, 'Open'), open.length === 0 ? el('p', { class: 'quiet' }, 'Nothing is open. When a rule finds a problem, it appears here.') : problems(open, false)),
     closed.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Done'), problems(closed, false)),
     state.memory ? remembered(card, state.memory) : null]);
+}
+
+// What changed on the server, with the problems between, so that one can see what came before what.
+let timeline = null, shownChanges = 100;
+const kinds = { start: 'Server', update: 'Update', service: 'Service', container: 'Container', settings: 'Settings', action: product };
+
+function showChanges(card) {
+  const problemsHere = state.incidents.filter(i => i.isProblem).map(i => ({ at: i.openedAt, problem: i }));
+  show('content', [at, timeline, problemsHere, shownChanges, new Date().toDateString()], () => {
+    if (!timeline) return el('section', { class: 'card' }, el('h2', {}, 'What changed'), el('p', { class: 'quiet' }, 'The server did not answer. Its helper may be away.'));
+    const oldest = timeline.length > 0 ? timeline[timeline.length - 1].at : '';
+    const all = [...timeline.map(e => ({ at: e.lastAt, change: e })), ...problemsHere.filter(p => Date.parse(p.at) >= Date.parse(oldest))].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const days = Map.groupBy(all.slice(0, shownChanges), e => new Date(e.at).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
+    return [el('section', { class: 'card timeline' }, el('h2', {}, 'What changed'), el('p', { class: 'quiet' }, 'Updates, restarts, replaced containers and edited settings of the last 30 days. The AI gets the latest of them when it looks at a problem.'),
+      all.length === 0 ? el('p', {}, 'No change was noticed yet.') : null,
+      [...days].map(([day, list]) => [el('h3', {}, day), el('ul', { class: 'items wrap' }, list.map(e => e.problem ? problemAt(card, e.problem) : changeAt(e.change)))]),
+      all.length > shownChanges ? el('button', { 'data-k': 'older', onclick: () => { shownChanges += 200; showChanges(card); } }, 'Show older ones') : null)];
+  });
+}
+
+const clock = value => el('time', { class: 'quiet', datetime: value }, new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+const problemAt = (card, p) => el('li', {}, clock(p.openedAt), el('span', { class: 'kind bad' }, 'Problem'), el('div', {}, el('a', { href: linkTo(card.name, p.id), 'data-k': p.id }, p.title)));
+
+function changeAt(e) {
+  const more = e.times > 1 ? el('span', { class: 'quiet' }, ` ${e.times} times since ${time(e.at)}`) : null;
+  const rest = e.total - e.items.length;
+  return el('li', {}, clock(e.lastAt), el('span', { class: 'kind quiet' }, kinds[e.kind] ?? e.kind), el('div', {}, e.title, more,
+    e.items.length > 1 ? el('details', {}, el('summary', {}, 'Show them'), el('ul', {}, e.items.map(i => el('li', {}, i)), rest > 0 ? el('li', { class: 'quiet' }, `and ${rest} more`) : null))
+      : e.kind === 'action' && e.items.length === 1 ? el('span', { class: 'quiet' }, `, ${e.items[0]}`) : null));
 }
 
 // What was searched for in the memory of one server. The text stays when the page is built again.
@@ -837,6 +871,7 @@ function entry(e) {
   const when = el('time', { class: 'quiet', datetime: e.at }, time(e.at));
   const names = { problem: 'Problem', task: 'Scheduled task', check: 'Checked', rejected: 'The AI was corrected', diagnosis: 'Earlier answer', action: 'Action', note: 'Note' };
   if (e.kind === 'person') return el('div', { class: 'said' }, e.text, when);
+  if (e.kind === 'check' && e.title === 'recent_changes()') return el('details', { class: 'step' }, el('summary', {}, when, 'What changed before'), el('pre', {}, e.text));
   if (e.kind === 'check' || e.kind === 'action') return el('details', { class: 'step' }, el('summary', {}, when, `${names[e.kind]}: ${e.title}`), el('pre', {}, e.text));
   if (e.kind === 'diagnosis') return el('details', { class: 'step' }, el('summary', {}, when, names[e.kind]), prose(e.text));
   if (e.kind === 'rejected') return el('details', { class: 'step' }, el('summary', {}, when, names[e.kind]), el('pre', {}, e.text));

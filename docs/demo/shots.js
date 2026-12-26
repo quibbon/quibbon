@@ -24,6 +24,7 @@ const out = path.join(__dirname, '../images'), port = 5098, base = `http://127.0
       const shot = async (options, address, name) => { const page = await open({ ...options, colorScheme }, address); await page.screenshot({ path: path.join(out, `${name}-${colorScheme}.png`) }); await page.context().close(); };
       await shot(wide, '/#fleet', 'servers');
       await shot(wide, '/#shop/overview/shop/demo-shop', 'problem');
+      await shot(wide, '/#shop/changes', 'changes');
       await shot(small, '/phone#fleet', 'phone-servers');
       await shot(small, '/phone#shop/problems/shop/demo-shop', 'phone-problem');
       await fetch(`${base}/demo/running`);

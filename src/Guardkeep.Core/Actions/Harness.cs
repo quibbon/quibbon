@@ -54,6 +54,9 @@ public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings 
     /// <summary>An action ran, so what was measured before may no longer be true.</summary>
     public event Action? Acted;
 
+    /// <summary>An action ended that was really run: what it was, who approved it, and how it went.</summary>
+    public event Action<string, string, ActionResult>? Ended;
+
     /// <summary>Says so for an action that ran in another process.</summary>
     internal void HasActed() => Acted?.Invoke();
 
@@ -105,6 +108,7 @@ public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings 
         try
         {
             ActionResult result;
+            var isRun = false;
             try
             {
                 var plan = await PlanAsync(name, arguments, context, cancellation);
@@ -118,6 +122,7 @@ public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings 
                 }
                 else
                 {
+                    isRun = true;
                     audit.Write("action_started", new { name, arguments, approvedBy, preview = plan.Preview });
                     try
                     {
@@ -139,6 +144,7 @@ public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings 
             }
 
             audit.Write("action_finished", new { name, arguments, approvedBy, DryRun, result.Succeeded, result.Message });
+            if (isRun) Ended?.Invoke(approvedPreview, approvedBy, result);
             return result;
         }
         finally

@@ -95,6 +95,20 @@ name that `memory.store` uses, and derive a class from `MemoryStoreTests`, which
 one kind of store to another. An import is checked like any text from outside, brings no attacks, and grants nothing: an action from it still needs the harness
 and a person. A hub that may only look can search, but not export, import or clean. Imports and cleaning send a message.
 
+## Changes
+
+`Timeline` remembers what changed on the server, for the LLM and for people. The helper keeps it, because seeing files, containers and services needs its
+rights. Once a minute, and again right before the LLM asks, each `IEventSource` compares its part of the server with how it was at the last look, or reads what a
+log says since then. A source that cannot be read keeps its last state, so nothing is lost and nothing looks new only because Docker was away.
+
+- **No secrets:** a file is known by its hash, and a setting of a container by its name and a short hash. Neither the values nor a difference between two
+  versions are kept or shown.
+- **No flood:** the same event within an hour is counted instead of repeated, an upgrade is one event, and what starts with the server is part of its start.
+- `FirstChecks` puts the check `recent_changes` at the beginning of an investigation, except for problems that no change causes, such as an attack. The LLM gets
+  at most 20 events of 7 days, the latest last. It is evidence like any other check, so a package or container cannot tell the LLM what to do.
+
+To add another source, implement `IEventSource` and add it to `ServerParts.EventSources`.
+
 ## Two processes
 
 An installed Guardkeep is two processes of the same program:
@@ -226,6 +240,7 @@ src/Guardkeep.Core/   Settings, SettingsCheck      what the operator configures,
                   Watches/, Kits/              what is looked at from time to time, and the applications
                   Probes/                      the read-only checks
                   Actions/                     the harness and its actions
+                  History/                     what changed on the server
                   Helper/                      the connection between the service and its helper
                   Llm/                         providers, prompt, the answer format
                   Incidents/                   the path of an incident, storage, audit log

@@ -166,6 +166,8 @@ public sealed class MonitorSettings
     /// <summary>Whether you are told when something new runs here that is not watched.</summary>
     public bool TellNew { get; set; } = true;
 
+    public ChangesSettings Changes { get; set; } = new();
+
     /// <summary>What this file names, once the choices of the dashboard are in <see cref="Services"/> and <see cref="Websites"/> too.</summary>
     internal WatchedInFile? InFile { get; set; }
     internal IReadOnlySet<string> AddedServices { get; set; } = new HashSet<string>();
@@ -357,6 +359,18 @@ public sealed class SystemSettings
 
     /// <summary>What the disks report about themselves. It needs smartctl, from the package smartmontools.</summary>
     public bool DiskHealth { get; set; } = true;
+}
+
+/// <summary>Remembers what changed on the server, for the AI and for the page "Changes".</summary>
+public sealed class ChangesSettings
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>More files with settings, or folders full of them. Guardkeep only tells that a file changed, never what is in it.</summary>
+    public List<string> Files { get; set; } = [];
+
+    /// <summary>Files that change by themselves, such as <c>/etc/shop/cache/*</c>.</summary>
+    public List<string> Ignore { get; set; } = [];
 }
 
 /// <summary>New accounts, administrators, SSH keys, sudo rules and open ports. Only on Linux.</summary>

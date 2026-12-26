@@ -1,5 +1,5 @@
-using System.Globalization;
 using Guardkeep.Fleet;
+using Guardkeep.History;
 using Guardkeep.Metrics;
 using Guardkeep.Platform;
 
@@ -13,14 +13,13 @@ public sealed class RestartWatch(LatestSnapshot latest, Told told, IEnumerable<I
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var started = DateTimeOffset.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
+        var started = Boot.Started.ToLocalTime();
         try
         {
-            // The first time, this only remembers. A clock is not exact, so without the id of the system a time must differ clearly.
+            // The first time, this only remembers.
             var last = told.Last("start");
-            var id = File.Exists("/proc/sys/kernel/random/boot_id") ? (await File.ReadAllTextAsync("/proc/sys/kernel/random/boot_id", stoppingToken)).Trim() : started.ToString("O", CultureInfo.InvariantCulture);
-            var isSame = last == id || (DateTimeOffset.TryParse(last, CultureInfo.InvariantCulture, out var before) && DateTimeOffset.TryParse(id, CultureInfo.InvariantCulture, out var now) && (now - before).Duration() < TimeSpan.FromMinutes(10));
-            if (isSame) return;
+            var id = Boot.Id();
+            if (Boot.IsSame(last, id)) return;
             if (last is not null)
             {
                 await Task.Delay(Patience, stoppingToken);

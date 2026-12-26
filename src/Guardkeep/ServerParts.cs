@@ -1,6 +1,7 @@
 using Guardkeep.Actions;
 using Guardkeep.Attacks;
 using Guardkeep.Helper;
+using Guardkeep.History;
 using Guardkeep.Incidents;
 using Guardkeep.Kits;
 using Guardkeep.Phones;
@@ -38,6 +39,7 @@ internal static class ServerParts
         yield return Create<ContainerUsageProbe>(services);
         if (WatchesUnits(settings)) yield return Create<FailedUnitProbe>(services);
         if (WatchesSecurity(settings)) yield return Create<AccessProbe>(services);
+        if (settings.Monitor.Changes.Enabled) yield return new RecentChangesProbe(services.GetRequiredService<Timeline>(), TimeProvider.System);
         yield return Create<ProcessesProbe>(services);
         yield return Create<SystemLogProbe>(services);
         yield return Create<FailedLoginsProbe>(services);
@@ -71,6 +73,19 @@ internal static class ServerParts
         if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerWatch>(services);
         if (settings.Monitor.WebConfiguration)
             foreach (var service in ReloadServiceAction.Choices(settings)) yield return ActivatorUtilities.CreateInstance<WebConfigurationWatch>(services, service);
+    }
+
+    /// <summary>Where changes on the server are seen. To add your own, implement <see cref="IEventSource"/> and add it here.</summary>
+    private static IEnumerable<IEventSource> EventSources(IServiceProvider services, Settings settings)
+    {
+        var (docker, changes) = (services.GetRequiredService<DockerClient>(), settings.Monitor.Changes);
+        yield return new BootSource();
+        if (OperatingSystem.IsWindows()) yield return Create<WindowsUpdateSource>(services);
+        if (AptPackages.IsUsed) yield return new PackageSource(PackageSource.Log, TimeProvider.System);
+        if (OperatingSystem.IsLinux() && FailedUnitsWatch.HasSystemd) yield return new ServiceSource(services.GetRequiredService<IProcessRunner>(), settings, TimeProvider.System);
+        yield return new ContainerSource(docker, TimeProvider.System, () => DockerClient.IsHere);
+        yield return new FileSource([.. FileSource.UsualPlaces(), .. settings.Harness.AppSettings.Select(s => s.File), .. changes.Files], changes.Ignore, TimeProvider.System,
+            async c => DockerClient.IsHere ? await FileSource.OfComposeAsync(docker, c) : []);
     }
 
     /// <summary>What needs none.</summary>
@@ -130,6 +145,8 @@ internal static class ServerParts
         if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, BlockAddressAction>();
         AddMoreActions(services, settings);
         services.AddSingleton<Harness>().AddSingleton<AttackReader>();
+        services.AddSingleton(p => new Timeline(EventSources(p, settings), Directory.CreateDirectory(Path.Combine(data, "timeline")).FullName, TimeProvider.System,
+            m => p.GetRequiredService<ILogger<Timeline>>().LogWarning("Some changes on this server are not known. {Problem}", m)));
         services.AddSingleton(p => Board(p, Watches(p, settings, data), () => MovingWatches(p, settings), () => p.GetRequiredService<StoppedServices>().Names));
     }
 
@@ -188,6 +205,36 @@ public sealed class BlockService(BlockList blocks, StoppedServices stopped, Serv
     }
 }
 
+/// <summary>Looks every minute what changed on the server.</summary>
+public sealed class TimelineService : BackgroundService
+{
+    private readonly Timeline _timeline;
+    private readonly ILogger<TimelineService> _logger;
+
+    public TimelineService(Timeline timeline, Harness harness, ILogger<TimelineService> logger)
+    {
+        (_timeline, _logger) = (timeline, logger);
+        harness.Ended += (preview, by, result) =>
+            timeline.Add([new ServerEvent(DateTimeOffset.UtcNow, EventKind.Action, $"Guardkeep {(result.Succeeded ? "did" : "tried without success")}: {Text.OneLine(preview, 200).TrimEnd('.')}") { Items = [$"approved by {by}"] }]);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
+        {
+            try
+            {
+                await _timeline.LookAsync(stoppingToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _logger.LogError(e, "What changed on the server could not be read");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+}
+
 /// <summary>Restores backups for a test when it is time. That is no repair, so it also happens in a dry run.</summary>
 public sealed class RestoreService(RestoreTests tests, ILogger<RestoreService> logger) : BackgroundService
 {
@@ -210,12 +257,12 @@ public sealed class RestoreService(RestoreTests tests, ILogger<RestoreService> l
     }
 }
 
-public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, WatchedKeeper watched, ILogger<HelperService> logger) : BackgroundService
+public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, WatchedKeeper watched, Timeline timeline, ILogger<HelperService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("The helper is ready. Actions: {Mode}.", settings.Harness.DryRun ? "dry run, nothing is changed" : "live");
-        var server = new HelperServer(settings, ServerParts.Catalog(services, settings, p => p), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"));
+        var server = new HelperServer(settings, ServerParts.Catalog(services, settings, p => p), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"), timeline);
         await server.RunAsync(listener, stoppingToken);
     }
 }

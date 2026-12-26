@@ -127,7 +127,7 @@ public class WebWatchTests
     {
         var settings = new Settings();
         settings.Diagnostics.Logs = [new NamedPath { Name = "nginx-access", Path = "/a" }, new NamedPath { Name = "nginx-error", Path = "/b" }, new NamedPath { Name = "app", Path = "/c" }];
-        string Log(string of) => new FirstChecks(settings).For($"watch:web-errors:{of}").Single().Arguments["log"];
+        string Log(string of) => new FirstChecks(settings).For($"watch:web-errors:{of}")[0].Arguments["log"];
         Assert.That((Log("nginx-access"), Log("app")), Is.EqualTo(("nginx-error", "app")));
     }
 

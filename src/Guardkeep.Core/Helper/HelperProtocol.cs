@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Guardkeep.Actions;
 using Guardkeep.Attacks;
+using Guardkeep.History;
 using Guardkeep.Platform;
 using Guardkeep.Security;
 using Guardkeep.Watches;
@@ -45,6 +46,9 @@ public enum HelperOperation
 
     /// <summary>Restore a backup for a test soon.</summary>
     TestBackup,
+
+    /// <summary>What changed on the server lately.</summary>
+    Timeline,
 }
 
 /// <param name="Settings">The sender's <see cref="HelperProtocol.Fingerprint"/>.</param>
@@ -73,6 +77,7 @@ public sealed record HelperResponse(string? Refused = null, string? Failed = nul
     public WatchReport? Watches { get; init; }
     public WatchedAnswer? Watched { get; init; }
     public FoundHere? Found { get; init; }
+    public List<ServerEvent> Events { get; init; } = [];
 
     /// <summary>See <see cref="ActionResult.DoneAt"/>.</summary>
     public DateTimeOffset? DoneAt { get; init; }
@@ -89,7 +94,7 @@ public static class HelperProtocol
     /// sees "dry run" while the helper is live. What the dashboard chose is not in it, because the service takes that over from the helper.</summary>
     public static string Fingerprint(Settings settings) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { settings.Harness, 
-            Services = settings.Monitor.InFile?.Services ?? settings.Monitor.Services, settings.Diagnostics, settings.Attacks, Backups = settings.Monitor.InFile?.Backups ?? settings.Monitor.Backups, settings.Monitor.System, settings.Monitor.Security, settings.Monitor.Containers, settings.Monitor.WebErrors, settings.Monitor.WebConfiguration, Kits = settings.KitPlaces,
+            Services = settings.Monitor.InFile?.Services ?? settings.Monitor.Services, settings.Diagnostics, settings.Attacks, Backups = settings.Monitor.InFile?.Backups ?? settings.Monitor.Backups, settings.Monitor.System, settings.Monitor.Security, settings.Monitor.Containers, settings.Monitor.WebErrors, settings.Monitor.WebConfiguration, settings.Monitor.Changes, Kits = settings.KitPlaces,
             // The action that renews a certificate knows them by these.
             Websites = (settings.Monitor.InFile?.Websites ?? settings.Monitor.Websites).Select(w => new { w.Name, w.Url, w.Service }),
         })));
