@@ -112,6 +112,7 @@ public sealed class StartServiceAction(Settings settings, IServiceManager servic
     public string Description => "Starts a service or container that is stopped, also one that stop_service stopped.";
     public bool IsOffered => settings.Monitor.Services.Count > 0;
     public bool AlwaysAsksFor(IReadOnlyDictionary<string, string> arguments) => settings.Monitor.IsAddedService(arguments.GetValueOrDefault("service", ""));
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [new("service", "The service", settings.Monitor.Services)];
 
     public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
@@ -132,6 +133,7 @@ public sealed class RestartFailedUnitAction(IProcessRunner runner, IServiceManag
 {
     public string Name => "restart_failed_unit";
     public string Description => "Starts a service or scheduled job again that systemd reports as failed.";
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [new("unit", "The failed unit, with its ending, such as backup.service")];
 
     public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
@@ -159,6 +161,7 @@ public sealed class ReloadServiceAction(Settings settings, ServiceReloader reloa
     public string Description => "Has a web server read its configuration and certificates again, without an interruption. The configuration is tested first.";
     public bool IsOffered => Choices(settings).Count > 0;
     public bool AlwaysAsksFor(IReadOnlyDictionary<string, string> arguments) => settings.Monitor.IsAddedService(arguments.GetValueOrDefault("service", ""));
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [new("service", "The web server", Choices(settings))];
 
     public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)

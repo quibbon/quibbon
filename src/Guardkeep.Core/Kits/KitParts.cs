@@ -162,6 +162,7 @@ public sealed class KitServerAction(KitAction action, IReadOnlyList<KitPlace> pl
 
     public string Name => KitParts.NameOf(Kit, action.Name);
     public string Description => $"{Kit.Title}: {action.Description}";
+    public bool IsRepeatable => action.Parameters.All(p => p.SeenIn.Length == 0);
     public IReadOnlyList<Parameter> Parameters => KitParts.Parameters(places, action.Parameters);
     public bool AlwaysAsks => action.Risk != "low";
 

@@ -253,3 +253,4 @@ dialog textarea, #task-kind, #watch select { width: 100%; }
 #phone-push { display: grid; justify-items: start; }
 #phone-push p:empty { display: none; }
 .phone #side { padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+.note { white-space: pre-wrap; overflow-wrap: anywhere; }

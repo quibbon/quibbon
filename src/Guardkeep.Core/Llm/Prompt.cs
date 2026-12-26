@@ -36,6 +36,8 @@ public static class Prompt
             - Look for the cause, not only the symptom: a service that stopped because the disk is full stops again after a restart.
             - Suggest only actions that address what the checks showed. If no listed action helps, suggest none and say in steps what a person should do. Give one way, not every alternative. A step with a command that deletes or stops something says so in its text.
             - Name only a cause that the check results show for the thing that is broken. An error of an unrelated program is not the cause. If it stays unclear, say so.
+            - "{{Memory.LessonsTitle}}" says how this problem ended before. See whether the checks show the same cause now. If so, suggest first what helped. Do not suggest what did not help, unless something is different now, and say what. If the same problem comes back again and again, say so and look for what is behind it.
+            - Notes from the operator say what is normal here and what is wanted. Follow them where they fit.
             - For a possible attack: suggest blocking an address only when what it did is clearly hostile. Search engines, monitoring services and people who mistyped a password are not. If somebody logged in from an attacking address, say that first, with severity "high".
             - For a scheduled task, use severity "low" and no actions when nothing needs attention. The summary is then the whole report that a person reads.
             - Write plain sentences. Put names of files, services and settings between `backticks`, and start the lines of a list with "- ". Use no other markup. Commands belong only into steps, never into summary or cause.

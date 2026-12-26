@@ -135,6 +135,17 @@
     <div class="row"><button class="primary" type="submit" id="watch-save">Try and save</button><button type="button" id="watch-cancel">Cancel</button></div>
   </form>
 </dialog>
+<dialog id="note" aria-labelledby="note-title">
+  <form id="note-form" method="dialog">
+    <h2 id="note-title">Add a note for the AI</h2>
+    <p id="note-about"></p>
+    <label for="note-text">Note</label>
+    <textarea id="note-text" rows="4" maxlength="500" required placeholder="The shop is slow every Monday morning because of the newsletter. That is normal."></textarea>
+    <p class="quiet">It is sent to the AI, so do not write passwords here. A note never allows an action.</p>
+    <p id="note-error" class="bad" role="alert"></p>
+    <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="note-cancel">Cancel</button></div>
+  </form>
+</dialog>
 <dialog id="updates" aria-labelledby="updates-title">
   <form id="updates-form" method="dialog">
     <h2 id="updates-title">Install security updates</h2>

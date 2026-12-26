@@ -204,6 +204,7 @@ services.AddSingleton(p => new ProbeCatalog(
 ]));
 
 services.AddSingleton(p => ActivatorUtilities.CreateInstance<IncidentDesk>(p, settings.Llm));
+services.AddSingleton(new Memory(Path.Combine(data, "memory.json")));
 services.AddSingleton<LatestSnapshot>().AddSingleton<LocalServer>();
 services.AddSingleton<LogNotifier>().AddSingleton<INotifier>(p => p.GetRequiredService<LogNotifier>()).AddSingleton<IAnnouncer>(p => p.GetRequiredService<LogNotifier>());
 services.AddHostedService<MonitorService>();

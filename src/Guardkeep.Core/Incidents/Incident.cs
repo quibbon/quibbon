@@ -49,7 +49,14 @@ public enum ProposalState
 }
 
 /// <summary>An action the LLM suggested and the harness accepted as allowed. It still has to be approved.</summary>
-public sealed record Proposal(string Id, string Action, IReadOnlyDictionary<string, string> Arguments, string Reason, string Preview, string Estimate, ProposalState State = ProposalState.Pending, string? Result = null);
+public sealed record Proposal(string Id, string Action, IReadOnlyDictionary<string, string> Arguments, string Reason, string Preview, string Estimate, ProposalState State = ProposalState.Pending, string? Result = null)
+{
+    /// <summary>Whether the problem was gone after it. Null: it did not run, or nobody can say.</summary>
+    public bool? Helped { get; init; }
+
+    /// <summary>It is offered because it helped before, and no LLM looked at the problem of now. So it never runs without a person.</summary>
+    public bool IsRemembered { get; init; }
+}
 
 public sealed record Diagnosis(string Summary, string Cause, string Severity)
 {
@@ -100,6 +107,9 @@ public sealed record Incident(string Id, string? RuleKey, string Title, DateTime
     public Incident With(Entry entry) => this with { Entries = Entries.Add(entry) };
 
     public Incident With(Proposal proposal) => this with { Proposals = Proposals.Replace(Proposals.First(p => p.Id == proposal.Id), proposal) };
+
+    /// <summary>Says of everything that ran, and was not judged yet, whether the problem was gone after it.</summary>
+    public Incident Judge(bool helped) => this with { Proposals = Proposals.Select(p => p is { State: ProposalState.Succeeded, Helped: null } ? p with { Helped = helped } : p).ToImmutableList() };
 
     public Incident ExpirePending() => this with { Proposals = Proposals.Select(p => p.State == ProposalState.Pending ? p with { State = ProposalState.Expired } : p).ToImmutableList() };
 }

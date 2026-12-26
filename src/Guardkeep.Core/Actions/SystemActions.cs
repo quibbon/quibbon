@@ -14,6 +14,7 @@ public sealed class InstallSecurityUpdatesAction(AptPackages packages, FreeRunne
 
     public string Name => ActionName;
     public string Description => "Installs the security updates that wait, and no others. Services of the updated packages restart.";
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [];
 
     public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
@@ -164,6 +165,7 @@ public sealed class RunBackupAction(Settings settings, FreeRunner runner, TimePr
 
     public string Name => "run_backup";
     public string Description => "Runs a backup now, and checks that it left new files.";
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [new("backup", "Which backup", Choices(settings).Select(b => b.Name).ToList())];
 
     public Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
@@ -192,6 +194,7 @@ public sealed class TrimContainerLogAction(Settings settings, DockerClient docke
     public string Description => "Frees disk space by emptying the log that Docker keeps of a container. What is in it is lost. The container keeps running.";
     public bool IsOffered => Choices(settings).Count > 0;
     public bool AlwaysAsks => true;
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [new("container", "The container", Choices(settings))];
 
     public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
@@ -222,6 +225,7 @@ public sealed class RenewCertificateAction(Settings settings, FreeRunner runner,
     public string Description => "Renews the certificate of a website with certbot, if it is due, and has the web server use it.";
     public bool IsOffered => Choices(settings).Count > 0;
     public bool AlwaysAsksFor(IReadOnlyDictionary<string, string> arguments) => settings.Monitor.IsAddedWebsite(arguments.GetValueOrDefault("website", ""));
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [new("website", "The website", Choices(settings).Select(w => w.Name).ToList())];
 
     public Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)

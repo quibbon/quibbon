@@ -381,9 +381,33 @@ function showOverview(card) {
 
 function showProblems(card) {
   const list = state.incidents.map(i => ({ ...i, of: card.name })), open = list.filter(isOpen), closed = list.filter(i => !isOpen(i));
-  show('content', [at, list, Math.floor(Date.now() / 60000)], () => [
+  show('content', [at, list, state.memory, mayChange(card), Math.floor(Date.now() / 60000)], () => [
     el('section', { class: 'card' }, el('h2', {}, 'Open'), open.length === 0 ? el('p', { class: 'quiet' }, 'Nothing is open. When a rule finds a problem, it appears here.') : problems(open, false)),
-    closed.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Done'), problems(closed, false))]);
+    closed.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Done'), problems(closed, false)),
+    state.memory ? remembered(card, state.memory) : null]);
+}
+
+function remembered(card, memory) {
+  const may = mayChange(card), forget = (id, question) => may ? el('button', { class: 'small', 'data-k': `forget ${id}`, onclick: e => { if (confirm(question)) act(e, card.name, `/memory/${encodeURIComponent(id)}/forget`); } }, 'Forget') : null;
+  const fixes = l => [...l.fixes.filter(f => f.helped > 0).map(f => el('p', { class: 'quiet' }, el('span', { class: 'good' }, 'Helped'), ` ${f.helped} of ${count(f.helped + f.failed, 'time')}: ${f.preview}`)),
+    ...l.fixes.filter(f => f.helped === 0).map(f => el('p', { class: 'quiet' }, el('span', { class: 'warn' }, 'Did not help'), `: ${f.preview}`)),
+    l.unaided > 0 ? el('p', { class: 'quiet' }, `Ended ${count(l.unaided, 'time')} without ${product}`) : null];
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, `What ${product} remembers`), may ? el('button', { class: 'small', 'data-k': 'note', onclick: () => addNote(card.name) }, 'Add a note') : null),
+    el('p', { class: 'quiet' }, 'The AI reads this before it looks at a problem. Your notes tell it what is normal here.'),
+    memory.notes.length === 0 ? null : el('ul', { class: 'items wrap' }, memory.notes.map(n => el('li', {}, el('div', {}, el('p', { class: 'note' }, n.text), el('p', { class: 'quiet' }, [n.title ? `about "${n.title}"` : null, n.by, time(n.at)].filter(Boolean).join(' · '))), forget(n.id, 'Delete this note?')))),
+    memory.lessons.length === 0 ? el('p', { class: 'quiet' }, 'When a problem ends, what helped appears here.')
+      : el('ul', { class: 'items wrap' }, memory.lessons.map(l => el('li', {}, el('div', {}, el('b', {}, l.title), el('span', { class: 'quiet' }, ` · ${count(l.times, 'time')}, last ${since(l.lastAt)}`), fixes(l)), forget(l.key, `Forget what helped against "${l.title}"?`)))));
+}
+
+let noteFor = { server: '', path: '' };
+
+/** @param {{id: string, title: string}} [incident] The problem that the note is about. */
+function addNote(server, incident) {
+  noteFor = { server, path: incident ? `/incidents/${encodeURIComponent(incident.id)}/notes` : '/notes' };
+  $('note-form').reset();
+  $('note-about').textContent = incident ? `The AI reads it whenever this problem comes back: ${incident.title}` : 'The AI reads it before it looks at any problem of this server.';
+  $('note-error').textContent = '';
+  $('note').showModal();
 }
 
 function showTasks(card) {
@@ -567,10 +591,12 @@ async function showPanel(mine) {
   $('reply').placeholder = busy ? 'The AI is working…' : 'Ask or give a hint';
   $('reply-form').querySelector('button').disabled = busy;
 
-  show('panel-head', [of, incident.title, incident.state, known?.isSilent, known?.canBeSilent, may], () => [
+  const canNote = may && !isPhone && incident.ruleKey && at.server === of && !!state?.memory;
+  show('panel-head', [of, incident.title, incident.state, known?.isSilent, known?.canBeSilent, may, canNote], () => [
     el('div', { class: 'title' }, el('h2', {}, incident.title), el('button', { class: 'plain', 'data-k': 'close', 'aria-label': 'Close', onclick: () => { location.hash = link(at.server, at.tab); } }, '✕')),
     el('div', { class: 'row' }, el('span', {}, el('span', { class: stateClass[incident.state] ?? 'quiet' }, stateText[incident.state]), el('span', { class: 'quiet' }, ` · ${of === 'fleet' ? 'all servers' : labelOf(cardOf(of))}`)),
-      may && !isPhone && known?.canBeSilent ? el('button', { class: 'small', 'data-k': 'silent', onclick: e => act(e, of, `/alerts/${id}`, known.isSilent ? 'on' : 'off') }, known.isSilent ? 'Send messages again' : 'No messages about this') : null)]);
+      may && !isPhone && known?.canBeSilent ? el('button', { class: 'small', 'data-k': 'silent', onclick: e => act(e, of, `/alerts/${id}`, known.isSilent ? 'on' : 'off') }, known.isSilent ? 'Send messages again' : 'No messages about this') : null,
+      canNote ? el('button', { class: 'small', 'data-k': 'note', onclick: () => addNote(of, incident) }, 'Add a note') : null)]);
 
   const body = $('panel-body'), wasAtEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
   const notBlocking = known?.isAttack && incident.state !== 'resolved' && at.server === of ? state?.blockingProblem : null;
@@ -592,7 +618,7 @@ function conversation(incident, of, may) {
   const last = incident.entries.findLastIndex(e => e.kind === 'diagnosis'), base = `/incidents/${encodeURIComponent(incident.id)}`;
   const cards = pending => incident.proposals.filter(p => p.state !== 'expired' && (p.state === 'pending') === pending).map(p => el('div', { class: `proposal ${p.state === 'pending' ? '' : 'done'}` },
     el('p', { class: 'preview' }, p.preview), p.estimate ? el('p', { class: 'quiet' }, p.estimate) : null, prose(p.reason),
-    p.state !== 'pending' ? el('p', { class: p.state === 'succeeded' ? 'good' : p.state === 'failed' ? 'bad' : 'quiet' }, proposalText[p.state] + (p.result ? `: ${p.result}` : ''))
+    p.state !== 'pending' ? el('p', { class: p.state === 'succeeded' ? 'good' : p.state === 'failed' ? 'bad' : 'quiet' }, proposalText[p.state] + (p.result ? `: ${p.result}` : ''), p.helped === true ? ' The problem was gone after it.' : p.helped === false ? el('span', { class: 'warn' }, ' The problem was still there after it.') : null)
       : !may ? el('p', { class: 'quiet' }, 'Waits for approval on the server itself.')
       : isPhone && p.action === 'run_command' ? el('p', { class: 'quiet' }, 'The AI wrote this command, so it can only be approved on a computer.')
       : el('div', { class: 'row' }, el('button', { class: 'primary', onclick: e => act(e, of, `${base}/proposals/${encodeURIComponent(p.id)}/approve`) }, 'Approve and run'), el('button', { onclick: e => act(e, of, `${base}/proposals/${encodeURIComponent(p.id)}/decline`) }, 'Decline'))));
@@ -610,7 +636,7 @@ function entry(e) {
   if (e.kind === 'check' || e.kind === 'action') return el('details', { class: 'step' }, el('summary', {}, when, `${names[e.kind]}: ${e.title}`), el('pre', {}, e.text));
   if (e.kind === 'diagnosis') return el('details', { class: 'step' }, el('summary', {}, when, names[e.kind]), prose(e.text));
   if (e.kind === 'rejected') return el('details', { class: 'step' }, el('summary', {}, when, names[e.kind]), el('pre', {}, e.text));
-  return el('div', { class: 'told' }, when, el('b', {}, names[e.kind] ?? e.kind), el('p', {}, e.text));
+  return el('div', { class: 'told' }, when, el('b', {}, e.title || (names[e.kind] ?? e.kind)), el('p', { class: 'note' }, e.text));
 }
 
 // Servers of the hub.
@@ -749,6 +775,14 @@ $('watch-form').addEventListener('submit', async e => {
   $('watch-error').textContent = wrong;
   if (wrong) return;
   $('watch').close();
+  refresh();
+});
+$('note-cancel').addEventListener('click', () => $('note').close());
+$('note-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const response = await call(on(noteFor.server, noteFor.path), { text: $('note-text').value }).catch(() => null);
+  if (!response?.ok) { $('note-error').textContent = response ? await message(response) : 'The server could not be asked. Try again.'; return; }
+  $('note').close();
   refresh();
 });
 $('add-cancel').addEventListener('click', () => $('add').close());

@@ -82,6 +82,18 @@ What you add there has fewer rights than what the settings file names. Guardkeep
 
 Disks, databases, backups, log files and the actions are in the settings file: `sudo guardkeep edit`.
 
+## What Guardkeep remembers
+
+When a problem ends, Guardkeep keeps which action ended it, which one did not help, and the cause that was found. When the same problem comes back, the
+AI starts from there, and says so when the same fix is needed again and again. If the AI cannot be reached, or there is none, Guardkeep offers what
+helped the last time. That always waits for your approval, also when the action is set to `auto`.
+
+You can add notes too: "Add a note" on a problem belongs to that problem, and the one under "Problems" to the whole server. For example: "The shop is slow
+every Monday morning because of the newsletter. That is normal." The AI reads them, so do not write passwords there. A note never allows an action.
+
+The page of the server shows everything under "Problems", where you can also take it out again. It is kept in `memory.json` in the data folder. Attacks and
+changes of accounts, keys and ports are not remembered: each of them is a new question.
+
 ## Watch for attacks
 
 `"attacks": { "enabled": true, "logs": ["nginx-access"] }` looks for password guessing over SSH (on Windows, in all failed logins), and in the

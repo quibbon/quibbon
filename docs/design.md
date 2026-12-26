@@ -74,6 +74,17 @@ a problem like any other: it opens an incident, and the LLM judges it and may su
 - Homunculus.Sec keeps its blocks in its own firewall chain, so the two do not undo each other's. Both would report the same attacks, so
   use one of them.
 
+## Memory
+
+`Memory` keeps for each rule which action ended the problem and which did not, and the notes of the people. An action helped if the rule closed the
+problem right after it. It is text for the LLM and nothing more:
+
+- What helped before stands between DATA markers, because its cause was written by an LLM that read logs. It is no evidence, so an address from last time
+  cannot be blocked now.
+- Without a diagnosis, the desk offers the last fix, if the action says that it means the same another day (`IsRepeatable`). The harness plans it again,
+  and it never runs without a person.
+- Attacks and changes of the access are left out, so nobody can teach Guardkeep that they are harmless.
+
 ## Two processes
 
 An installed Guardkeep is two processes of the same program:

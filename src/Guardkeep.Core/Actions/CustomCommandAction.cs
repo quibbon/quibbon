@@ -11,6 +11,7 @@ public sealed partial class CustomCommandAction(CustomAction action, IProcessRun
 
     public string Name => action.Name;
     public string Description => action.Description;
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters { get; } = action.Parameters.Select(p => new Parameter(p.Name, $"{p.Description} (allowed: {p.Allowed})")).ToList();
 
     internal static string Describe(IEnumerable<string> command) => string.Join(' ', command.Select(p => p.Contains(' ') || p.Length == 0 ? $"\"{p}\"" : p));

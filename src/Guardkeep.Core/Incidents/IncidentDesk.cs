@@ -26,7 +26,8 @@ public interface INotifier
 /// rules whether it helped. Investigations run one at a time, which suits a local model.
 /// </summary>
 /// <param name="subject">Tells the LLM what is looked after, when it is not just this server.</param>
-public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null)
+/// <param name="memory">Without one, every problem is new.</param>
+public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null)
 {
     private static readonly TimeSpan VerifyFor = TimeSpan.FromMinutes(3);
 
@@ -46,7 +47,10 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     {
         foreach (var key in changes.ClosedKeys)
             if (store.FindOpen(key) is { } gone && Resolve(gone.Id, "The problem is gone.") is { } resolved)
+            {
+                memory?.Learn(resolved, clock.GetUtcNow());
                 Notify(resolved, "Resolved");
+            }
 
         foreach (var problem in changes.Opened)
         {
@@ -61,12 +65,12 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         }
 
         foreach (var waiting in store.All.Where(i => i is { State: IncidentState.Verifying, RuleKey: not null } && clock.GetUtcNow() - i.ActedAt > VerifyFor && rules.IsOpen(i.RuleKey)))
-            if (store.TryUpdate(waiting.Id, i => i.State != IncidentState.Verifying ? null : (i with { State = IncidentState.NeedsYou }).With(Note("The action ran, but the problem is still there."))) is { } failed)
+            if (store.TryUpdate(waiting.Id, i => i.State != IncidentState.Verifying ? null : (i.Judge(helped: false) with { State = IncidentState.NeedsYou }).With(Note("The action ran, but the problem is still there."))) is { } failed)
                 Notify(failed, "Still not fixed");
 
         if (clock.GetUtcNow() - model.AwaySince > LlmAwayException.Patience)
             foreach (var queued in store.All.Where(i => i.State == IncidentState.Queued))
-                if (IsRoutineWithoutReport(queued)) _plain.Writer.TryWrite(queued.Id);
+                if (IsRoutineWithoutReport(queued) || RememberedFor(queued).Count > 0) _plain.Writer.TryWrite(queued.Id);
                 else if (store.TryUpdate(queued.Id, i => i.State != IncidentState.Queued ? null : (i with { State = IncidentState.NeedsYou, WaitsForLlm = true }).With(Note(LlmAwayException.Explanation))) is { } stuck)
                     Notify(stuck, LlmAwayException.Explanation);
     }
@@ -164,7 +168,10 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     }
 
     public Incident? Resolve(string id, string note) => store.TryUpdate(id, i => i.State == IncidentState.Resolved ? null
-        : (i.ExpirePending() with { State = IncidentState.Resolved, ResolvedAt = clock.GetUtcNow() }).With(Note(note)));
+        : (WasFixed(i) ? i.Judge(helped: true) : i).ExpirePending() with { State = IncidentState.Resolved, ResolvedAt = clock.GetUtcNow(), Entries = i.Entries.Add(Note(note)) });
+
+    /// <summary>It ended so soon after an action that this was the reason.</summary>
+    private bool WasFixed(Incident incident) => incident.ActedAt is { } at && (incident.State == IncidentState.Verifying || clock.GetUtcNow() - at <= VerifyFor);
 
     // ---- The investigation ----
 
@@ -217,11 +224,12 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         }
 
         if (incident is not null) incident = await OfferToAcceptAsync(incident, cancellation);
+        if (incident is { Diagnosis: null }) incident = await OfferRememberedAsync(incident, cancellation);
         if (incident is null) return; // Resolved in the meantime.
 
         // Only a rule, or an automation that is allowed to, may lead to an action without a person. The answer to a question waits.
         var pending = new Queue<Proposal>(incident.Proposals.Where(p => p.State == ProposalState.Pending));
-        var automatic = incident.MayActAlone && model.MayStartActions && pending.TryPeek(out var first) && harness.TryTakeAutomaticRun(first.Action, first.Arguments);
+        var automatic = incident.MayActAlone && model.MayStartActions && pending.TryPeek(out var first) && !first.IsRemembered && harness.TryTakeAutomaticRun(first.Action, first.Arguments);
         if (incident.IsQuiet)
         {
             if (incident.Reports) Notify(incident, "Report");
@@ -231,7 +239,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         while (automatic)
         {
             var result = await ApproveAsync(id, pending.Dequeue().Id, "automatic mode", cancellation);
-            automatic = result is { Succeeded: true } && pending.TryPeek(out var next) && harness.TryTakeAutomaticRun(next.Action, next.Arguments);
+            automatic = result is { Succeeded: true } && pending.TryPeek(out var next) && !next.IsRemembered && harness.TryTakeAutomaticRun(next.Action, next.Arguments);
         }
 
         if (pending.Count > 0 && store.Find(id) is { State: IncidentState.WaitingForApproval } left && left.Proposals.All(p => p.State != ProposalState.Running) && left.Entries.Count > incident.Entries.Count)
@@ -254,6 +262,42 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         });
     }
 
+    /// <summary>What ended this problem before and can be done again just like that.</summary>
+    private List<TriedFix> RememberedFor(Incident incident)
+    {
+        if (memory is null || incident.RuleKey is null) return [];
+        var repeatable = harness.Available.Where(a => a.IsRepeatable).Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
+        var tried = incident.Proposals.Where(p => p.Helped == false || p.State is ProposalState.Failed or ProposalState.Declined).ToList();
+        return memory.LastFixes(incident.RuleKey).Where(f => repeatable.Contains(f.Action) && !tried.Exists(f.IsSame)).ToList();
+    }
+
+    /// <summary>Without a diagnosis, what helped the last time is still better than nothing. A person decides whether it fits.</summary>
+    private async Task<Incident?> OfferRememberedAsync(Incident incident, CancellationToken cancellation)
+    {
+        var fixes = RememberedFor(incident);
+        if (fixes.Count == 0) return incident;
+        var suggestions = fixes.Select(f => new SuggestedAction(f.Action, f.Arguments, $"The last time, this problem was gone after it. In all, it helped {f.Helped} of {f.Helped + f.Failed} times. No AI has looked at the problem of now, so check whether it fits.")).ToList();
+        var offered = (await PlanAsync(suggestions, ContextOf(incident), cancellation)).Proposals;
+        if (offered.Count == 0) return incident;
+        return store.TryUpdate(incident.Id, i =>
+        {
+            if (i.State is IncidentState.Resolved or IncidentState.Queued or IncidentState.Investigating) return null;
+            var added = offered.Where(o => !i.Proposals.Any(p => p.State == ProposalState.Pending && p.Preview == o.Preview)).Select(o => o with { IsRemembered = true });
+            var with = i with { Proposals = i.Proposals.AddRange(added) };
+            return IsStuck(with) ? with : Settle(with);
+        });
+    }
+
+    /// <summary>Puts what is known from before at the beginning of an investigation, once.</summary>
+    private void Remember(string id)
+    {
+        if (memory is null || store.Find(id) is not { } incident) return;
+        if (!incident.Entries.Any(e => e.Title == Memory.NotesTitle) && memory.NotesFor(incident.RuleKey) is { Length: > 0 } notes)
+            Append(id, new Entry(clock.GetUtcNow(), EntryKind.Note, Memory.NotesTitle, notes));
+        if (!incident.Entries.Any(e => e.Title == Memory.LessonsTitle) && memory.LessonFor(incident.RuleKey) is { Length: > 0 } lesson)
+            Append(id, new Entry(clock.GetUtcNow(), EntryKind.Check, Memory.LessonsTitle, lesson));
+    }
+
     private async Task<Incident?> DiagnoseAsync(string id, bool askLlm, CancellationToken cancellation)
     {
         var (checks, actions) = (probes.All, harness.Available);
@@ -261,6 +305,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         // The server's state is a moment old at most, so the same check again would only cost time. Small models like to go in circles.
         var done = new HashSet<string>();
         var circling = false;
+        Remember(id);
         if (store.Find(id) is { Diagnosis: null, RuleKey: { } rule })
             foreach (var (check, arguments) in firstChecks.For(rule))
             {
@@ -305,7 +350,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
 
             var diagnosis = new Diagnosis(step.Summary, step.Cause, step.Severity) { Steps = step.Steps };
             return store.TryUpdate(id, i => i.State != IncidentState.Investigating ? null
-                : Settle((i with { Diagnosis = diagnosis, Proposals = i.Proposals.AddRange(proposals) })
+                : Settle((i with { Diagnosis = diagnosis, Proposals = Overtaken(i.Proposals).AddRange(proposals) })
                     .With(new Entry(clock.GetUtcNow(), EntryKind.Diagnosis, "", diagnosis.Describe()))));
         }
 
@@ -398,11 +443,16 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             : IncidentState.NeedsYou,
     };
 
+    /// <summary>What was only offered from memory gives way to what the LLM says now.</summary>
+    private static ImmutableList<Proposal> Overtaken(ImmutableList<Proposal> proposals) =>
+        proposals.Select(p => p is { State: ProposalState.Pending, IsRemembered: true } ? p with { State = ProposalState.Expired } : p).ToImmutableList();
+
+    /// <summary>Only what the checks show now is evidence, not what was so the last time.</summary>
     private static ActionContext ContextOf(Incident incident) => new(
     [
         // The title of an attack names the attacker, and nothing in it was written by a stranger.
         .. incident.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true ? [incident.Title] : Array.Empty<string>(),
-        .. incident.Entries.Where(e => e.Kind == EntryKind.Check).Select(e => e.Text),
+        .. incident.Entries.Where(e => e.Kind == EntryKind.Check && e.Title != Memory.LessonsTitle).Select(e => e.Text),
     ]);
 
     private void Append(string id, Entry entry) => store.TryUpdate(id, i => i.With(entry));

@@ -20,6 +20,9 @@ public interface IServerAction
     /// <summary>The same for some targets only: what was added on the dashboard never runs on its own.</summary>
     bool AlwaysAsksFor(IReadOnlyDictionary<string, string> arguments) => AlwaysAsks;
 
+    /// <summary>With the same arguments it means the same another day, so it can be offered again because it helped before.</summary>
+    bool IsRepeatable => false;
+
     /// <summary>It only changes what Guardkeep remembers, so it also works in a dry run.</summary>
     bool OnlyRemembers => false;
 

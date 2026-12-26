@@ -38,6 +38,12 @@ public enum ServerOperation
 
     /// <summary>The text is a <see cref="WatchedChange"/>.</summary>
     ChangeWatched,
+
+    /// <summary>The text is for the AI. With the name of an incident, it is about that problem.</summary>
+    AddNote,
+
+    /// <summary>A note or a lesson of <see cref="Memory"/>.</summary>
+    Forget,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -165,7 +171,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -225,6 +231,17 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return await hubModel.NextAsync(request.Text, QuestionPatience, cancellation) is { } question ? ServerResponse.Of(question) : ServerResponse.Done;
                 case ServerOperation.Answer:
                     return hubModel.Give(request.Name, request.Text, request.Failed) ? ServerResponse.Done : ServerResponse.NotFound;
+                case ServerOperation.AddNote or ServerOperation.Forget when memory is null:
+                    return ServerResponse.BadRequest;
+                case ServerOperation.AddNote:
+                    if (request.Name.Length > 0 && store.Find(request.Name) is null) return ServerResponse.NotFound;
+                    var note = memory.AddNote(request.Text, store.Find(request.Name), request.By, DateTimeOffset.UtcNow);
+                    foreach (var announcer in announcers ?? []) announcer.Announce($"🟢 New note for the AI, by {request.By}: {note.Text}", quiet: true);
+                    return ServerResponse.Done;
+                case ServerOperation.Forget:
+                    if (memory.Forget(request.Name) is not { } forgotten) return ServerResponse.NotFound;
+                    foreach (var announcer in announcers ?? []) announcer.Announce($"🟠 Taken out of the memory, by {request.By}: {Text.OneLine(forgotten, 200)}", quiet: true);
+                    return ServerResponse.Done;
                 case ServerOperation.LookAround or ServerOperation.ChangeWatched when watched is null || websites is null:
                     return ServerResponse.BadRequest;
                 case ServerOperation.LookAround:
@@ -417,6 +434,11 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 settings.AlertsItself,
             },
             Watched = Watched(),
+            Memory = memory is null ? null : new
+            {
+                memory.Notes,
+                Lessons = memory.Lessons.Take(50).Select(l => new { l.Key, l.Title, l.Times, l.Unaided, l.LastAt, Fixes = l.Fixes.Reverse().Select(f => new { f.Preview, f.Helped, f.Failed }) }),
+            },
             Incidents = DeskOperations.List(store, _switches),
             Actions = harness.Available.Select(a => new { a.Name, a.Description, Mode = harness.Mode(a.Name) }),
             Blocks = active,

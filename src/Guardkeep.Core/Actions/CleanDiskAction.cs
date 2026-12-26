@@ -7,6 +7,7 @@ public sealed class CleanDiskAction(HarnessSettings settings, TimeProvider clock
 {
     public string Name => "clean_disk";
     public string Description => "Frees disk space by deleting old files from one of the cleanup targets. The files cannot be restored.";
+    public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [new("target", $"What to clean: {string.Join("; ", settings.Cleanup.Select(Describe))}", settings.Cleanup.Select(c => c.Name).ToList())];
 
     public Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
