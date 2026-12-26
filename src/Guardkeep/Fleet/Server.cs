@@ -4,6 +4,7 @@ using Guardkeep.Actions;
 using Guardkeep.Attacks;
 using Guardkeep.Incidents;
 using Guardkeep.Kits;
+using Guardkeep.Llm;
 using Guardkeep.Metrics;
 using Guardkeep.Platform;
 using Guardkeep.Probes;
@@ -220,6 +221,16 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
     /// <summary>With <see cref="ServerOperation.NextQuestion"/>: what the hub's LLM can hold. Older hubs do not send it.</summary>
     internal const string ContextTokens = "contextTokens";
 
+    /// <summary>With <see cref="ServerOperation.Answer"/>: what the answer cost. Older hubs do not send it.</summary>
+    private const string InputTokens = "inputTokens", OutputTokens = "outputTokens";
+
+    internal static Dictionary<string, string> Write(TokenUse? use) => use is null ? []
+        : new() { [InputTokens] = use.Input.ToString(CultureInfo.InvariantCulture), [OutputTokens] = use.Output.ToString(CultureInfo.InvariantCulture) };
+
+    private static TokenUse? ReadUse(Dictionary<string, string> arguments) => Number(arguments, InputTokens) is var input and > 0 ? new TokenUse(input, Number(arguments, OutputTokens)) : null;
+
+    private static int Number(Dictionary<string, string> arguments, string name) => int.TryParse(arguments.GetValueOrDefault(name), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
+
     // Less than a hub waits for an answer.
     private static readonly TimeSpan QuestionPatience = TimeSpan.FromSeconds(25);
 
@@ -260,9 +271,9 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 case ServerOperation.NextQuestion or ServerOperation.Answer when hubModel is null:
                     return ServerResponse.BadRequest with { Message = "This server does not use the LLM of the hub." };
                 case ServerOperation.NextQuestion:
-                    return await hubModel.NextAsync(request.Text, int.TryParse(request.Arguments.GetValueOrDefault(ContextTokens), NumberStyles.None, CultureInfo.InvariantCulture, out var tokens) ? tokens : 0, QuestionPatience, cancellation) is { } question ? ServerResponse.Of(question) : ServerResponse.Done;
+                    return await hubModel.NextAsync(request.Text, Number(request.Arguments, ContextTokens), QuestionPatience, cancellation) is { } question ? ServerResponse.Of(question) : ServerResponse.Done;
                 case ServerOperation.Answer:
-                    return hubModel.Give(request.Name, request.Text, request.Failed) ? ServerResponse.Done : ServerResponse.NotFound;
+                    return hubModel.Give(request.Name, request.Text, request.Failed, ReadUse(request.Arguments)) ? ServerResponse.Done : ServerResponse.NotFound;
                 case ServerOperation.AddNote or ServerOperation.Forget or ServerOperation.SearchMemory or ServerOperation.CleanMemory or ServerOperation.ExportMemory or ServerOperation.ImportMemory or ServerOperation.SwitchMemory when memory is null:
                     return ServerResponse.BadRequest;
                 case ServerOperation.AddNote:

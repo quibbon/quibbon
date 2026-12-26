@@ -321,12 +321,14 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             if (store.Find(id) is not { State: IncidentState.Investigating } incident) return null;
             var mustConclude = left == 1 || circling;
             var schema = NextStep.Schema(checks, actions, mustConclude);
-            var answer = await model.AnswerAsync(new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(model.ContextTokens, system, schema)), schema), cancellation);
+            var request = new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(model.ContextTokens, system, schema)), schema);
+            var answer = await model.AnswerAsync(request, cancellation);
+            store.TryUpdate(id, i => i with { Tokens = (i.Tokens ?? new TokenCount()).Add(request, answer) });
 
             NextStep step;
             try
             {
-                step = NextStep.Parse(answer);
+                step = NextStep.Parse(answer.Text);
             }
             catch (FormatException e)
             {

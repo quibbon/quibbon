@@ -823,7 +823,14 @@ function conversation(incident, of, may) {
   return [
     ...incident.entries.flatMap((e, i) => i === last && incident.diagnosis ? [el('div', { class: 'latest' }, diagnosis(incident.diagnosis, cards(true))), ...cards(false)] : [entry(e)]),
     ...(last >= 0 && incident.diagnosis ? [] : [incident.diagnosis ? el('div', { class: 'latest' }, diagnosis(incident.diagnosis, [])) : null, ...cards(true), ...cards(false)]),
-    busy ? el('p', { class: 'quiet', role: 'status' }, stateText[incident.state]) : null];
+    busy ? el('p', { class: 'quiet', role: 'status' }, stateText[incident.state]) : null,
+    tokens(incident.tokens)];
+}
+
+function tokens(t) {
+  if (!t) return null;
+  const about = n => (n < 1000 ? n : Number(n.toPrecision(3))).toLocaleString('en');
+  return el('p', { class: 'quiet' }, `The AI used ${t.isEstimated ? 'about ' : ''}${about(t.input + t.output)} tokens here: ${about(t.input)} read and ${about(t.output)} written, in ${count(t.answers, 'step')}.${t.isEstimated ? ' This is an estimate, because the model does not say.' : ''}`);
 }
 
 function entry(e) {

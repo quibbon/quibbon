@@ -12,7 +12,7 @@ public sealed class OpenAiCompatibleModel(HttpClient http, LlmSettings settings)
 
     public int ContextTokens => settings.ContextTokens;
 
-    public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
+    public async Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         var (status, json) = await SendAsync(request, _schemaSupported, cancellation);
         if (_schemaSupported && status is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
@@ -27,7 +27,7 @@ public sealed class OpenAiCompatibleModel(HttpClient http, LlmSettings settings)
         }
 
         if (status != HttpStatusCode.OK) throw new LlmException($"The model server answered with status {(int)status}: {HttpModel.ErrorOf(json)}");
-        return json?["choices"]?[0]?["message"]?["content"]?.ToString() is { Length: > 0 } content ? content : throw new LlmException("The model gave an empty answer.");
+        return json?["choices"]?[0]?["message"]?["content"]?.ToString() is { Length: > 0 } content ? new LlmAnswer(content, HttpModel.UseOf(json["usage"])) : throw new LlmException("The model gave an empty answer.");
     }
 
     private Task<(HttpStatusCode Status, JsonNode? Json)> SendAsync(LlmRequest request, bool withSchema, CancellationToken cancellation)
@@ -60,7 +60,7 @@ public sealed class ClaudeModel(HttpClient http, LlmSettings settings) : ILangua
 
     public int ContextTokens => settings.ContextTokens;
 
-    public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
+    public async Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         var body = new JsonObject
         {
@@ -78,7 +78,7 @@ public sealed class ClaudeModel(HttpClient http, LlmSettings settings) : ILangua
         if (status != HttpStatusCode.OK) throw new LlmException($"The Claude API answered with status {(int)status}: {HttpModel.ErrorOf(json)}");
         if (json?["stop_reason"]?.ToString() is not "end_turn" and var reason) throw new LlmException($"Claude stopped without a complete answer ({reason}).");
         var text = string.Concat((json["content"] as JsonArray ?? []).Where(b => b?["type"]?.ToString() == "text").Select(b => b!["text"]!.ToString()));
-        return text.Length > 0 ? text : throw new LlmException("Claude gave an empty answer.");
+        return text.Length > 0 ? new LlmAnswer(text, HttpModel.UseOf(json["usage"])) : throw new LlmException("Claude gave an empty answer.");
     }
 }
 
@@ -116,6 +116,14 @@ internal static class HttpModel
         {
             throw new LlmException($"The model did not answer within {timeoutSeconds} seconds.");
         }
+    }
+
+    /// <summary>OpenAI and Anthropic use different names, and Anthropic counts what came from its cache apart.</summary>
+    public static TokenUse? UseOf(JsonNode? usage)
+    {
+        long Sum(params string[] names) => names.Sum(n => usage is JsonObject o && o[n] is JsonValue v && v.TryGetValue(out long tokens) ? Math.Clamp(tokens, 0, int.MaxValue) : 0);
+        var use = new TokenUse(Sum("prompt_tokens", "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"), Sum("completion_tokens", "output_tokens"));
+        return use.Input > 0 ? use : null;
     }
 
     public static string ErrorOf(JsonNode? json)

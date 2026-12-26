@@ -67,6 +67,8 @@ Without a provider, a server that has joined a hub uses `hub`, and any other ser
 - Set `contextTokens` to what the model can hold, for example `16384`. Guardkeep then shortens logs to fit, oldest results first. Without it, a question can
   have about 20,000 tokens, and a smaller model may lose its beginning without telling. A lower number also saves tokens with a paid model. This does not change
   the setting of the model server. Servers that use the LLM of a hub get the number from the hub.
+- Every problem and question shows at its end how many tokens the AI read and wrote for it. Each step reads everything again, so many steps cost more than a
+  long answer. A paid model may charge less for what it takes from its cache. For Codex, the number is an estimate.
 - With any other provider, the results of the checks are sent to it, including log lines with visitors' addresses. Common secret formats
   are masked first, but that is a safety net and not a guarantee.
 - A CLI must be installed for all users and signed in under the account of the service. On Linux that is `guardkeep`, for example

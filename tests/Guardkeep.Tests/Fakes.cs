@@ -65,10 +65,12 @@ internal sealed class ScriptedModel(params string[] answers) : ILanguageModel
     public List<LlmRequest> Requests { get; } = [];
     public int ContextTokens { get; init; }
 
-    public Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
+    public TokenUse? Use { get; init; }
+
+    public Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         Requests.Add(request);
-        return _answers.TryDequeue(out var answer) ? Task.FromResult(answer) : throw new LlmException("The script is over.");
+        return _answers.TryDequeue(out var answer) ? Task.FromResult(new LlmAnswer(answer, Use)) : throw new LlmException("The script is over.");
     }
 }
 

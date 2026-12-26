@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Guardkeep.Llm;
 
 namespace Guardkeep.Incidents;
 
@@ -58,6 +59,20 @@ public sealed record Proposal(string Id, string Action, IReadOnlyDictionary<stri
     public bool IsRemembered { get; init; }
 }
 
+/// <summary>What the LLM used for an incident, over all its answers.</summary>
+/// <param name="IsEstimated">A model server that did not say what it used was among them.</param>
+public sealed record TokenCount(int Answers = 0, long Input = 0, long Output = 0, bool IsEstimated = false)
+{
+    // English has about four. Only for showing, so it need not be on the safe side.
+    private const int CharactersPerToken = 4;
+
+    public TokenCount Add(LlmRequest request, LlmAnswer answer)
+    {
+        var use = answer.Use ?? new TokenUse((request.System.Length + request.Prompt.Length + request.Schema.ToJsonString().Length) / CharactersPerToken, answer.Text.Length / CharactersPerToken);
+        return new TokenCount(Answers + 1, Input + use.Input, Output + use.Output, IsEstimated || answer.Use is null);
+    }
+}
+
 public sealed record Diagnosis(string Summary, string Cause, string Severity)
 {
     /// <summary>What a person has to do, because no action of the harness does it.</summary>
@@ -101,6 +116,9 @@ public sealed record Incident(string Id, string? RuleKey, string Title, DateTime
     public DateTimeOffset? ResolvedAt { get; init; }
     public DateTimeOffset? ActedAt { get; init; }
     public Diagnosis? Diagnosis { get; init; }
+
+    /// <summary>Null: no LLM worked on it, or a version before 0.28.0 did.</summary>
+    public TokenCount? Tokens { get; init; }
     public ImmutableList<Entry> Entries { get; init; } = [];
     public ImmutableList<Proposal> Proposals { get; init; } = [];
 

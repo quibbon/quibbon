@@ -57,8 +57,8 @@ public sealed class SharedLlm(Hub hub, HubSettings settings, string description,
                 if (!next.IsOk) return;
                 if (next.Json.Length == 0) continue;
                 var question = next.Read<Question>();
-                var (answer, failed) = await ThinkAsync(member.Name, guest, question.Request, either.Token);
-                await member.Server.CallAsync(new ServerRequest(ServerOperation.Answer, question.Id) { Text = answer, Failed = failed }, either.Token);
+                var (answer, use, failed) = await ThinkAsync(member.Name, guest, question.Request, either.Token);
+                await member.Server.CallAsync(new ServerRequest(ServerOperation.Answer, question.Id) { Text = answer, Failed = failed, Arguments = LocalServer.Write(use) }, either.Token);
                 // A server that only causes errors must not keep the hub busy.
                 if (failed) await Task.Delay(TimeSpan.FromSeconds(1), either.Token);
             }
@@ -73,27 +73,28 @@ public sealed class SharedLlm(Hub hub, HubSettings settings, string description,
         }
     }
 
-    private async Task<(string Answer, bool Failed)> ThinkAsync(string server, Guest guest, LlmRequest? request, CancellationToken cancellation)
+    private async Task<(string Answer, TokenUse? Use, bool Failed)> ThinkAsync(string server, Guest guest, LlmRequest? request, CancellationToken cancellation)
     {
-        if (guest.Model is null) return ("The hub has no LLM. Choose one in the settings of the hub, or one for this server.", true);
+        if (guest.Model is null) return ("The hub has no LLM. Choose one in the settings of the hub, or one for this server.", null, true);
         // Only the questions of Guardkeep, not a free LLM for whoever took over a server. Whoever tries can still get around this, up to the limit.
         if (request is not { System: not null, Prompt: { Length: <= MaxPrompt }, Schema: not null } || !(request.System.StartsWith(Prompt.Opening, StringComparison.Ordinal) || request.System.StartsWith(Prompt.FormerOpening, StringComparison.Ordinal))
-            || request.System.Length > MaxArgument || request.Schema.ToJsonString().Length > MaxArgument) return ("The hub does not accept this question.", true);
+            || request.System.Length > MaxArgument || request.Schema.ToJsonString().Length > MaxArgument) return ("The hub does not accept this question.", null, true);
 
         var now = clock.GetUtcNow();
         while (guest.Answers.TryPeek(out var oldest) && now - oldest >= TimeSpan.FromHours(1)) guest.Answers.Dequeue();
-        if (guest.Answers.Count >= settings.MaxAnswersPerHour) return ($"The hub's LLM gives this server at most {settings.MaxAnswersPerHour} answers per hour (hub.maxAnswersPerHour).", true);
+        if (guest.Answers.Count >= settings.MaxAnswersPerHour) return ($"The hub's LLM gives this server at most {settings.MaxAnswersPerHour} answers per hour (hub.maxAnswersPerHour).", null, true);
         guest.Answers.Enqueue(now);
 
         try
         {
-            return (await guest.Model.AnswerAsync(request, cancellation), false);
+            var answer = await guest.Model.AnswerAsync(request, cancellation);
+            return (answer.Text, answer.Use, false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // The reason can contain addresses in the network of the hub, which are none of the server's business.
             logger.LogWarning("The LLM gave {Server} no answer: {Error}", server, e.Message);
-            return ("The hub's LLM gave no answer. The log of the hub has the reason.", true);
+            return ("The hub's LLM gave no answer. The log of the hub has the reason.", null, true);
         }
     }
 }

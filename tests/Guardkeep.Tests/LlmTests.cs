@@ -31,8 +31,8 @@ public class LlmTests
         var server = new FakeServer((400, """{"error":{"message":"response_format"}}"""), (200, """{"choices":[{"message":{"content":"hi"}}]}"""), (200, """{"choices":[{"message":{"content":"again"}}]}"""));
         var model = new OpenAiCompatibleModel(new HttpClient(server), new LlmSettings { BaseUrl = "http://llm.local:8080/v1/", Model = "m", ApiKey = "k" });
 
-        Assert.That(await model.AnswerAsync(Request, default), Is.EqualTo("hi"));
-        Assert.That(await model.AnswerAsync(Request, default), Is.EqualTo("again"));
+        Assert.That((await model.AnswerAsync(Request, default)).Text, Is.EqualTo("hi"));
+        Assert.That((await model.AnswerAsync(Request, default)).Text, Is.EqualTo("again"));
 
         Assert.That(server.Requests[0].Message.RequestUri!.ToString(), Is.EqualTo("http://llm.local:8080/v1/chat/completions"));
         Assert.That(server.Requests.Select(r => r.Body["response_format"] is not null), Is.EqualTo(new[] { true, false, false }), "it remembers");
@@ -45,7 +45,7 @@ public class LlmTests
         var server = new FakeServer((200, """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":""},{"type":"text","text":"{}"}]}"""), (200, """{"stop_reason":"max_tokens","content":[]}"""), (401, """{"error":{"message":"bad key"}}"""));
         var model = new ClaudeModel(new HttpClient(server), new LlmSettings { Model = "claude-opus-5-6", ApiKey = "k" });
 
-        Assert.That(await model.AnswerAsync(Request, default), Is.EqualTo("{}"));
+        Assert.That((await model.AnswerAsync(Request, default)).Text, Is.EqualTo("{}"));
         Assert.That(server.Requests[0].Body["output_config"]!["format"]!["type"]!.ToString(), Is.EqualTo("json_schema"));
         Assert.That(server.Requests[0].Body["tools"], Is.Null);
         Assert.That(server.Requests[0].Message.Headers.GetValues("x-api-key"), Is.EqualTo(new[] { "k" }));
@@ -57,7 +57,7 @@ public class LlmTests
     public async Task The_command_line_programs_run_without_their_tools()
     {
         var claude = new FakeRunner((_, _) => new ProcessResult(0, """{"is_error":false,"result":"x","structured_output":{"step":"diagnosis"}}""", ""));
-        Assert.That(await new ClaudeCliModel(claude, new LlmSettings()).AnswerAsync(Request, default), Does.Contain("diagnosis"));
+        Assert.That((await new ClaudeCliModel(claude, new LlmSettings()).AnswerAsync(Request, default)).Text, Does.Contain("diagnosis"));
         var arguments = claude.Calls.Single().Arguments.ToList();
         Assert.That(arguments[arguments.IndexOf("--tools") + 1], Is.Empty);
         Assert.That(claude.Calls.Single().Input, Is.EqualTo("prompt"));
@@ -67,7 +67,7 @@ public class LlmTests
             File.WriteAllText(a[a.ToList().IndexOf("--output-last-message") + 1], "{}");
             return new ProcessResult(0, "", "");
         });
-        Assert.That(await new CodexCliModel(codex, new LlmSettings()).AnswerAsync(Request, default), Is.EqualTo("{}"));
+        Assert.That((await new CodexCliModel(codex, new LlmSettings()).AnswerAsync(Request, default)).Text, Is.EqualTo("{}"));
         Assert.That(string.Join(' ', codex.Calls.Single().Arguments), Does.StartWith("exec --sandbox read-only --disable shell_tool"));
     }
 
@@ -134,6 +134,31 @@ public class LlmTests
         Assert.That(Prompt.RoomFor(1_000_000, "x", schema), Is.EqualTo(60_000), "more is only expensive");
         Assert.That(Prompt.RoomFor(8000, new string('x', 6000), schema), Is.EqualTo(6000 * 3 - 6002));
         Assert.That(() => Prompt.RoomFor(4000, new string('x', 6000), schema), Throws.TypeOf<LlmException>().With.Message.Contains("llm.contextTokens"));
+    }
+
+    [Test]
+    public async Task What_an_answer_cost_is_read_from_every_kind_of_server()
+    {
+        var openai = new FakeServer((200, """{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":120,"completion_tokens":7,"total_tokens":127}}"""), (200, """{"choices":[{"message":{"content":"hi"}}]}"""), (200, """{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":"many"}}"""));
+        var model = new OpenAiCompatibleModel(new HttpClient(openai), new LlmSettings { Model = "m" });
+        Assert.That((await model.AnswerAsync(Request, default)).Use, Is.EqualTo(new TokenUse(120, 7)));
+        Assert.That((await model.AnswerAsync(Request, default)).Use, Is.Null, "it does not say");
+        Assert.That((await model.AnswerAsync(Request, default)).Use, Is.Null, "nonsense");
+
+        const string usage = """{"input_tokens":10,"cache_creation_input_tokens":200,"cache_read_input_tokens":3000,"output_tokens":50}""";
+        var claude = new FakeServer((200, $$"""{"stop_reason":"end_turn","content":[{"type":"text","text":"{}"}],"usage":{{usage}}}"""));
+        Assert.That((await new ClaudeModel(new HttpClient(claude), new LlmSettings { Model = "m", ApiKey = "k" }).AnswerAsync(Request, default)).Use, Is.EqualTo(new TokenUse(3210, 50)));
+        var cli = new FakeRunner((_, _) => new ProcessResult(0, $$"""{"is_error":false,"structured_output":{"step":"diagnosis"},"usage":{{usage}}}""", ""));
+        Assert.That((await new ClaudeCliModel(cli, new LlmSettings()).AnswerAsync(Request, default)).Use, Is.EqualTo(new TokenUse(3210, 50)));
+    }
+
+    [Test]
+    public void The_cost_adds_up_and_is_estimated_when_nobody_says()
+    {
+        var count = new TokenCount().Add(Request, new LlmAnswer("x", new TokenUse(100, 10))).Add(Request, new LlmAnswer("x", new TokenUse(150, 20)));
+        Assert.That(count, Is.EqualTo(new TokenCount(2, 250, 30)));
+        var estimated = count.Add(new LlmRequest(new string('s', 400), new string('p', 398), []), new LlmAnswer(new string('a', 40)));
+        Assert.That(estimated, Is.EqualTo(new TokenCount(3, 450, 40, IsEstimated: true)));
     }
 
     [Test]

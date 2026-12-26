@@ -15,7 +15,7 @@ public sealed class HubModel(bool manage, TimeProvider clock) : ILanguageModel
 {
     private static readonly TimeSpan LongestAnswer = TimeSpan.FromHours(1);
 
-    private sealed record Waiting(Question Question, TaskCompletionSource<string> Answer);
+    private sealed record Waiting(Question Question, TaskCompletionSource<LlmAnswer> Answer);
 
     private readonly Lock _lock = new();
     private readonly List<Waiting> _waiting = [];
@@ -51,7 +51,7 @@ public sealed class HubModel(bool manage, TimeProvider clock) : ILanguageModel
         lock (_lock) return _here.Task.WaitAsync(cancellation);
     }
 
-    public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
+    public async Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         var waiting = new Waiting(new Question(RandomNumberGenerator.GetHexString(16, lowercase: true), request), new(TaskCreationOptions.RunContinuationsAsynchronously));
         lock (_lock)
@@ -108,12 +108,12 @@ public sealed class HubModel(bool manage, TimeProvider clock) : ILanguageModel
     }
 
     /// <returns>False when nobody waits for this answer any more.</returns>
-    public bool Give(string id, string answer, bool failed)
+    public bool Give(string id, string answer, bool failed, TokenUse? use = null)
     {
         lock (_lock)
         {
             if (_waiting.Find(w => w.Question.Id == id) is not { } waiting) return false;
-            return failed ? waiting.Answer.TrySetException(new LlmException(Text.OneLine(answer, 300))) : waiting.Answer.TrySetResult(answer);
+            return failed ? waiting.Answer.TrySetException(new LlmException(Text.OneLine(answer, 300))) : waiting.Answer.TrySetResult(new LlmAnswer(answer, use));
         }
     }
 

@@ -5,6 +5,13 @@ namespace Guardkeep.Llm;
 /// <param name="Schema">The JSON schema of the answer.</param>
 public sealed record LlmRequest(string System, string Prompt, JsonObject Schema);
 
+/// <param name="Input">All that the model read, including what it took from a cache.</param>
+/// <param name="Output">All that it wrote, including its thinking.</param>
+public sealed record TokenUse(long Input, long Output);
+
+/// <param name="Use">What the model server says. Null: it does not say.</param>
+public sealed record LlmAnswer(string Text, TokenUse? Use = null);
+
 /// <summary>The model could not be reached or gave no usable answer.</summary>
 public class LlmException(string message) : Exception(message);
 
@@ -24,7 +31,7 @@ public sealed class LlmAwayException() : LlmException(Explanation)
 public interface ILanguageModel
 {
     /// <exception cref="LlmException">There is no answer.</exception>
-    Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation);
+    Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation);
 
     /// <summary>How many tokens the model can hold, question and answer together. 0: nobody said.</summary>
     int ContextTokens => 0;
@@ -43,7 +50,7 @@ public sealed class TakingTurns(ILanguageModel model, SemaphoreSlim turn) : ILan
 {
     public int ContextTokens => model.ContextTokens;
 
-    public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
+    public async Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         await turn.WaitAsync(cancellation);
         try

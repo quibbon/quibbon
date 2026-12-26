@@ -14,7 +14,7 @@ public abstract class CliModel(IProcessRunner runner, LlmSettings settings, stri
 
     public int ContextTokens => settings.ContextTokens;
 
-    public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
+    public async Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         var directory = Directory.CreateTempSubdirectory("guardkeep-llm-");
         try
@@ -38,7 +38,7 @@ public abstract class CliModel(IProcessRunner runner, LlmSettings settings, stri
         }
     }
 
-    protected abstract Task<string> RunAsync(LlmRequest request, string directory, CancellationToken cancellation);
+    protected abstract Task<LlmAnswer> RunAsync(LlmRequest request, string directory, CancellationToken cancellation);
 
     protected Task<ProcessResult> StartAsync(IReadOnlyList<string> arguments, string input, string directory, CancellationToken cancellation) =>
         runner.RunAsync(settings.CliPath.Length > 0 ? settings.CliPath : program, arguments, TimeSpan.FromSeconds(settings.TimeoutSeconds), cancellation, input, directory);
@@ -47,7 +47,7 @@ public abstract class CliModel(IProcessRunner runner, LlmSettings settings, stri
 /// <summary>Claude Code in print mode, without tools, MCP servers, plugins or the operator's own settings.</summary>
 public sealed class ClaudeCliModel(IProcessRunner runner, LlmSettings settings) : CliModel(runner, settings, "claude")
 {
-    protected override async Task<string> RunAsync(LlmRequest request, string directory, CancellationToken cancellation)
+    protected override async Task<LlmAnswer> RunAsync(LlmRequest request, string directory, CancellationToken cancellation)
     {
         List<string> arguments =
         [
@@ -60,14 +60,15 @@ public sealed class ClaudeCliModel(IProcessRunner runner, LlmSettings settings) 
         if (!result.Output.StartsWith('{')) throw new LlmException($"claude ended with exit code {result.ExitCode}: {Text.OneLine(result.Combined, 300)}");
         var json = JsonNode.Parse(result.Output)!;
         if (json["is_error"]?.GetValue<bool>() == true) throw new LlmException($"claude reported an error: {Text.OneLine(json["result"]?.ToString() ?? "no details", 300)}");
-        return json["structured_output"]?.ToJsonString() ?? json["result"]?.ToString() ?? throw new LlmException("claude gave an empty answer.");
+        var text = json["structured_output"]?.ToJsonString() ?? json["result"]?.ToString() ?? throw new LlmException("claude gave an empty answer.");
+        return new LlmAnswer(text, HttpModel.UseOf(json["usage"]));
     }
 }
 
 /// <summary>Codex in exec mode: its shell tool off, its sandbox read-only, and the operator's own settings ignored.</summary>
 public sealed class CodexCliModel(IProcessRunner runner, LlmSettings settings) : CliModel(runner, settings, "codex")
 {
-    protected override async Task<string> RunAsync(LlmRequest request, string directory, CancellationToken cancellation)
+    protected override async Task<LlmAnswer> RunAsync(LlmRequest request, string directory, CancellationToken cancellation)
     {
         var schema = Path.Combine(directory, "schema.json");
         var answer = Path.Combine(directory, "answer.json");
@@ -83,12 +84,12 @@ public sealed class CodexCliModel(IProcessRunner runner, LlmSettings settings) :
 
         var result = await StartAsync(arguments, request.System + "\n\n" + request.Prompt, directory, cancellation);
         if (result.ExitCode != 0) throw new LlmException($"codex ended with exit code {result.ExitCode}: {Text.OneLine(result.Error, 300)}");
-        return File.Exists(answer) ? await File.ReadAllTextAsync(answer, cancellation) : throw new LlmException("codex gave no answer.");
+        return File.Exists(answer) ? new LlmAnswer(await File.ReadAllTextAsync(answer, cancellation)) : throw new LlmException("codex gave no answer.");
     }
 }
 
 /// <summary>For running without an LLM: monitoring and alerts still work.</summary>
 public sealed class NoModel : ILanguageModel
 {
-    public Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation) => throw new LlmException("No LLM is configured.");
+    public Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation) => throw new LlmException("No LLM is configured.");
 }

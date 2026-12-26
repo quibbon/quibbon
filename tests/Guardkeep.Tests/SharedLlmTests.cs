@@ -29,10 +29,10 @@ public class SharedLlmTests
         public ConcurrentQueue<LlmRequest> Requests { get; } = [];
         public int ContextTokens { get; init; }
 
-        public Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
+        public async Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
         {
             Requests.Enqueue(request);
-            return answer(request, cancellation);
+            return new LlmAnswer(await answer(request, cancellation), new TokenUse(1000, 20));
         }
     }
 
@@ -151,6 +151,7 @@ public class SharedLlmTests
         await UntilAsync(() => web.State(id) == IncidentState.WaitingForApproval);
         Assert.That(model.Requests, Has.Count.EqualTo(2));
         Assert.That(web.Model.Description, Is.EqualTo("the hub's (claude · big)"));
+        Assert.That(web.Store.Find(id)!.Tokens, Is.EqualTo(new TokenCount(2, 2000, 40)), "the hub says what its LLM used");
         Assert.That(web.Model.ContextTokens, Is.EqualTo(32_000), "the server shortens its logs for the model of the hub");
         Assert.That(web.Notifier.Sent[^1], Is.EqualTo(("Waiting for your approval", true)));
         await Task.Delay(300);
