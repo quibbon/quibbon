@@ -401,6 +401,12 @@ public sealed class ContainerSettings
     /// <summary>Of the memory that the container may use, if it has a limit.</summary>
     public double MemoryPercent { get; set; } = 90;
     public int LogMb { get; set; } = 1024;
+
+    /// <summary>How long a newer image may wait before Guardkeep proposes the update. The first days show whether it has mistakes.</summary>
+    public double ImageDays { get; set; } = 7;
+
+    /// <summary>Containers whose images somebody else keeps up to date.</summary>
+    public List<string> IgnoreImages { get; set; } = [];
 }
 
 /// <summary>One application, and where it runs.</summary>

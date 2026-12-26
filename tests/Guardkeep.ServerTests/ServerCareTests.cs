@@ -208,6 +208,56 @@ public class ServerCareTests
         Assert.That(await ShellAsync("journalctl -u guardkeep-helper --no-pager -o cat | grep 'changes on this server' || true"), Is.Empty);
     }
 
+    [Test, Order(90)]
+    public async Task A_container_gets_a_newer_image_and_the_old_one_comes_back()
+    {
+        // A publisher on this server, so that there is something newer whenever the test wants it.
+        await ShellAsync("""
+            for wait in 5 15 30 0; do docker pull --quiet registry:2 && break; sleep $wait; done
+            docker run --quiet --detach --name registry -p 127.0.0.1:5000:5000 registry:2 && sleep 3
+            docker tag redis:8-alpine localhost:5000/cache:8 && docker push --quiet localhost:5000/cache:8 && docker pull --quiet localhost:5000/cache:8
+            docker network create shop && docker network create other && docker rm --force --volumes shop-cache
+            docker run --detach --name shop-cache --restart unless-stopped --network shop --network-alias cache -p 8092:6379 -v /data -e REDIS_PASSWORD=only-for-this-test -e MODE=mine --label com.docker.compose.image=sha256:0 localhost:5000/cache:8 redis-server --requirepass only-for-this-test
+            docker network connect --alias second other shop-cache && docker run --quiet --detach --name asks --network shop redis:8-alpine && docker network connect other asks && sleep 2
+            docker exec -e REDISCLI_AUTH=only-for-this-test shop-cache redis-cli set flower rose
+            """);
+        const string Update = "RUN update_container {\"container\":\"shop-cache\"}";
+        const string Seen = """
+            for name in cache second; do docker exec -e REDISCLI_AUTH=only-for-this-test asks timeout 5 redis-cli -h $name get flower; done
+            docker exec shop-cache sh -c 'echo $MODE $NEW $REDIS_PASSWORD'
+            docker inspect -f '{{.HostConfig.RestartPolicy.Name}} {{(index (index .HostConfig.PortBindings "6379/tcp") 0).HostPort}} {{.Config.Image}} {{len .Mounts}} {{eq .Image (index .Config.Labels "com.docker.compose.image")}}' shop-cache
+            docker ps --all --format '{{.Names}}' | grep -c shop-cache
+            """;
+        const string Before = "rose\nrose\nmine only-for-this-test\nunless-stopped 8092 localhost:5000/cache:8 1 ";
+        async Task PublishAsync(string change) => await ShellAsync($"docker tag localhost:5000/cache:8 kept && printf 'FROM redis:8-alpine\n{change}\n' | docker build --quiet -t localhost:5000/cache:8 - && docker push --quiet localhost:5000/cache:8 && docker tag kept localhost:5000/cache:8");
+        Assert.That(await ShellAsync(Seen), Is.EqualTo(Before + "false\n1"));
+        Assert.That(await RefusedAsync(Update), Does.Contain("already has the newest image"));
+
+        await PublishAsync("ENV NEW=yes MODE=theirs\\nLABEL org.opencontainers.image.version=8.99");
+        Assert.That(await ActAsync(Update), Does.Contain("version 8.99"));
+        Assert.That(await ShellAsync(Seen), Is.EqualTo("rose\nrose\nmine yes only-for-this-test\nunless-stopped 8092 localhost:5000/cache:8 1 true\n1"));
+
+        // The settings of the container have secrets, and those stay with the helper.
+        Assert.That((await StateAsync())["changes"]!.ToJsonString(), Does.Contain("shop-cache").And.Not.Contain("only-for-this-test"));
+        await ShellAsync("docker image prune --force; python3 /root/drive.py undo");
+        Assert.That(await ShellAsync(Seen), Is.EqualTo(Before + "true\n1"));
+        Assert.That((await StateAsync())["changes"]!.AsArray(), Is.Empty);
+        Assert.That(await ShellAsync("docker images --quiet guardkeep-before"), Is.Empty);
+        Assert.That(await RefusedAsync(Update), Does.Contain("already has the newest image"), "nobody wants to hear again of the one that was undone");
+
+        // One that does not run at all: the old container itself comes back.
+        await PublishAsync("ENTRYPOINT [\"sh\", \"-c\", \"echo it is broken; exit 3\"]");
+        var id = await ShellAsync("docker inspect -f '{{.Id}}' shop-cache");
+        Assert.That(await ActAsync(Update, succeeds: false), Does.Contain("does not keep running").And.Contain("it is broken"));
+        Assert.That(await ShellAsync("docker inspect -f '{{.Id}}' shop-cache"), Is.EqualTo(id));
+        Assert.That(await ShellAsync(Seen), Is.EqualTo(Before + "true\n1"));
+        Assert.That((await StateAsync())["changes"]!.AsArray(), Is.Empty);
+
+        await ShellAsync("docker exec shop-cache sh -c 'echo orders > /srv/shop.db'");
+        Assert.That(await RefusedAsync(Update), Does.Contain("/srv/shop.db"));
+        await ShellAsync("docker rm --force --volumes asks registry");
+    }
+
     [Test, Order(100)]
     public async Task Security_updates_are_installed()
     {

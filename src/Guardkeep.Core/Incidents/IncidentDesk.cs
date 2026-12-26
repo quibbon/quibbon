@@ -54,14 +54,14 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
 
         foreach (var problem in changes.Opened)
         {
-            var allowed = TakeInvestigation();
+            var allowed = NeedsNoLlm(problem.Key) || TakeInvestigation();
             var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone };
             if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when the problem was found", overview));
             if (!allowed)
                 incident = (incident with { State = IncidentState.NeedsYou }).With(Note($"Not investigated: the limit of {settings.MaxInvestigationsPerHour} automatic investigations per hour is reached."));
             store.Add(incident);
             Notify(incident, "New problem");
-            if (allowed) _queue.Writer.TryWrite(incident.Id);
+            if (allowed) (NeedsNoLlm(problem.Key) ? _plain : _queue).Writer.TryWrite(incident.Id);
         }
 
         foreach (var waiting in store.All.Where(i => i is { State: IncidentState.Verifying, RuleKey: not null } && clock.GetUtcNow() - i.ActedAt > VerifyFor && rules.IsOpen(i.RuleKey)))
@@ -262,6 +262,24 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         });
     }
 
+    /// <summary>The key of problems about newer images begins like this.</summary>
+    internal const string NewerImage = $"{WatchResult.KeyPrefix}{ImageWatch.Name}:";
+
+    /// <summary>There is nothing to find out about a newer image, so it costs no tokens. Questions of a person still go to the LLM.</summary>
+    private static bool NeedsNoLlm(string ruleKey) => ruleKey.StartsWith(NewerImage, StringComparison.Ordinal);
+
+    private async Task<Incident?> OfferUpdateAsync(Incident incident, string key, CancellationToken cancellation)
+    {
+        var container = key[NewerImage.Length..];
+        var (proposals, rejections) = await PlanAsync([new SuggestedAction(UpdateContainerAction.ActionName, new Dictionary<string, string> { [UpdateContainerAction.Container] = container }, "The publisher offers a newer image.")], ContextOf(incident), cancellation);
+        var diagnosis = new Diagnosis(incident.Entries.First(e => e.Kind == EntryKind.Problem).Text, "", "low")
+        {
+            Steps = rejections.Count == 0 ? [] : [new ManualStep($"Guardkeep cannot update it. {string.Join(' ', rejections)} To hear no more about its image, add {container} to monitor.containers.ignoreImages in the settings.", "")],
+        };
+        return store.TryUpdate(incident.Id, i => i.State != IncidentState.Investigating ? null
+            : Settle((i with { Diagnosis = diagnosis, Proposals = i.Proposals.AddRange(proposals) }).With(new Entry(clock.GetUtcNow(), EntryKind.Diagnosis, "", diagnosis.Describe()))));
+    }
+
     /// <summary>What ended this problem before and can be done again just like that.</summary>
     private List<TriedFix> RememberedFor(Incident incident)
     {
@@ -313,6 +331,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                 Append(id, await CheckAsync(check, arguments, "", cancellation));
             }
 
+        if (store.Find(id) is { RuleKey: { } key, Diagnosis: null } newer && NeedsNoLlm(key) && !newer.Entries.Any(e => e.Kind == EntryKind.Person)) return await OfferUpdateAsync(newer, key, cancellation);
         if (store.Find(id) is { } routine && IsRoutineWithoutReport(routine)) await CollectAsync(routine, done, cancellation);
         if (!askLlm) throw new LlmAwayException();
 

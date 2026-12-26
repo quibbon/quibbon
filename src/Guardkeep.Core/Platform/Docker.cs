@@ -96,11 +96,12 @@ public sealed class DockerClient(HttpClient http)
     /// <exception cref="ProcessFailedException">Docker refused.</exception>
     public Task StartAsync(string container, CancellationToken cancellation) => PostAsync(container, "start", cancellation);
 
-    /// <summary>Removes a container, running or not, with what it wrote.</summary>
+    /// <summary>Removes a container, running or not, with what it wrote. It does no harm when there is none.</summary>
+    /// <param name="volumes">Also its volumes that have no name.</param>
     /// <exception cref="ProcessFailedException">Docker refused.</exception>
-    public async Task RemoveAsync(string container, CancellationToken cancellation)
+    public async Task RemoveAsync(string container, CancellationToken cancellation, bool volumes = true)
     {
-        var (status, body) = await SendAsync(HttpMethod.Delete, $"containers/{Uri.EscapeDataString(container)}?force=true&v=true", Slow, cancellation);
+        var (status, body) = await SendAsync(HttpMethod.Delete, $"containers/{Uri.EscapeDataString(container)}?force=true&v={(volumes ? "true" : "false")}", Slow, cancellation);
         if (status != HttpStatusCode.NotFound) Successful(status, body);
     }
 
@@ -118,6 +119,90 @@ public sealed class DockerClient(HttpClient http)
     {
         var (status, body) = await SendAsync(HttpMethod.Get, $"images/{Uri.EscapeDataString(image)}/json", Quick, cancellation);
         return status == HttpStatusCode.NotFound ? null : JsonNode.Parse(Successful(status, body))?["Id"]?.ToString();
+    }
+
+    // ---- Newer images ----
+
+    /// <returns>What Docker says about an image on this server, or null.</returns>
+    /// <exception cref="ProcessFailedException">Docker does not answer.</exception>
+    public async Task<JsonNode?> ImageInfoAsync(string image, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Get, $"images/{Uri.EscapeDataString(image)}/json", Quick, cancellation);
+        return status == HttpStatusCode.NotFound ? null : JsonNode.Parse(Successful(status, body));
+    }
+
+    /// <summary>Docker asks the publisher which image the name means now. Nothing is downloaded.</summary>
+    /// <exception cref="ProcessFailedException">The publisher cannot be reached, does not know the image, or wants a login.</exception>
+    public async Task<string> OfferedAsync(ImageName image, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Get, $"distribution/{Uri.EscapeDataString(image.ToString())}/json", TimeSpan.FromSeconds(30), cancellation);
+        return JsonNode.Parse(Successful(status, body))?["Descriptor"]?["digest"]?.ToString() ?? throw new ProcessFailedException($"The publisher of {image} did not say which image that is.");
+    }
+
+    /// <summary>Downloads an image.</summary>
+    /// <param name="tag">Or the digest of one exact image.</param>
+    /// <exception cref="ProcessFailedException">That did not work.</exception>
+    public async Task PullAsync(string repository, string tag, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Post, $"images/create?fromImage={Uri.EscapeDataString(repository)}&tag={Uri.EscapeDataString(tag)}", TimeSpan.FromMinutes(30), cancellation, keepsEnd: true);
+        // Docker says "ok" before it begins, and what goes wrong afterwards is in the last line.
+        var last = Encoding.UTF8.GetString(Successful(status, body)).Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault(l => l.Contains("\"error\"", StringComparison.Ordinal));
+        if (last is null) return;
+        string? error = null;
+        try
+        {
+            error = JsonNode.Parse(last)?["error"]?.ToString();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // The line has to do.
+        }
+
+        throw new ProcessFailedException($"The image could not be downloaded: {Text.OneLine(error ?? last, 300)}");
+    }
+
+    /// <summary>Gives an image another name.</summary>
+    /// <exception cref="ProcessFailedException">Docker refused.</exception>
+    public async Task TagAsync(string image, ImageName name, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Post, $"images/{Uri.EscapeDataString(image)}/tag?repo={Uri.EscapeDataString(name.Repository)}&tag={Uri.EscapeDataString(name.Tag)}", Quick, cancellation);
+        Successful(status, body);
+    }
+
+    /// <summary>Takes this name off an image. An image without names that nothing uses is removed. It does no harm when there is none.</summary>
+    /// <exception cref="ProcessFailedException">Docker refused.</exception>
+    public async Task RemoveImageAsync(string image, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Delete, $"images/{Uri.EscapeDataString(image)}", Slow, cancellation);
+        if (status != HttpStatusCode.NotFound) Successful(status, body);
+    }
+
+    /// <exception cref="ProcessFailedException">Docker refused.</exception>
+    public Task RenameAsync(string container, string name, CancellationToken cancellation) => PostAsync(container, $"rename?name={Uri.EscapeDataString(name)}", cancellation);
+
+    /// <summary>When Docker starts the container again by itself.</summary>
+    /// <exception cref="ProcessFailedException">Docker refused.</exception>
+    public async Task SetRestartAsync(string container, JsonNode policy, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Post, $"containers/{Uri.EscapeDataString(container)}/update", Quick, cancellation, new JsonObject { ["RestartPolicy"] = policy.DeepClone() });
+        Successful(status, body);
+    }
+
+    /// <returns>How much the container wrote outside its volumes, in bytes.</returns>
+    /// <exception cref="ProcessFailedException">Docker does not answer.</exception>
+    public async Task<long> OwnSizeAsync(string container, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Get, $"containers/{Uri.EscapeDataString(container)}/json?size=true", TimeSpan.FromMinutes(1), cancellation);
+        return JsonNode.Parse(Successful(status, body))?["SizeRw"]?.GetValue<long>() ?? 0;
+    }
+
+    /// <returns>The files and folders outside its volumes that the container made or changed.</returns>
+    /// <exception cref="ProcessFailedException">Docker does not answer.</exception>
+    public async Task<IReadOnlyList<string>> ChangedFilesAsync(string container, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Get, $"containers/{Uri.EscapeDataString(container)}/changes", TimeSpan.FromMinutes(1), cancellation);
+        // 2 is a file that was deleted.
+        return (JsonNode.Parse(Successful(status, body)) as JsonArray ?? []).Where(c => c?["Kind"]?.GetValue<int>() != 2).Select(c => c?["Path"]?.ToString()).OfType<string>().ToList();
     }
 
     /// <returns>The folder in which Docker keeps everything.</returns>
@@ -218,7 +303,7 @@ public sealed class DockerClient(HttpClient http)
         throw new ProcessFailedException($"Docker answered with status {(int)status}: {message}");
     }
 
-    private async Task<(HttpStatusCode Status, byte[] Body)> SendAsync(HttpMethod method, string path, TimeSpan timeout, CancellationToken cancellation, JsonObject? content = null)
+    private async Task<(HttpStatusCode Status, byte[] Body)> SendAsync(HttpMethod method, string path, TimeSpan timeout, CancellationToken cancellation, JsonObject? content = null, bool keepsEnd = false)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(timeout);
@@ -231,7 +316,13 @@ public sealed class DockerClient(HttpClient http)
             using var body = new MemoryStream();
             var buffer = new byte[64 * 1024];
             int read;
-            while (body.Length < MaxLog && (read = await stream.ReadAsync(buffer, limit.Token)) > 0) body.Write(buffer, 0, read);
+            while ((keepsEnd || body.Length < MaxLog) && (read = await stream.ReadAsync(buffer, limit.Token)) > 0)
+            {
+                // Only the end of a long report matters, but it has to be read until then.
+                if (body.Length >= MaxLog) body.SetLength(0);
+                body.Write(buffer, 0, read);
+            }
+
             return (response.StatusCode, body.ToArray());
         }
         catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException)

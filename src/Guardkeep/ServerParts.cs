@@ -66,12 +66,13 @@ internal static class ServerParts
     }
 
     /// <summary>The same, for what the dashboard can add and remove.</summary>
-    private static IEnumerable<IWatch> MovingWatches(IServiceProvider services, Settings settings)
+    private static IEnumerable<IWatch> MovingWatches(IServiceProvider services, Settings settings, string data)
     {
         foreach (var backup in settings.Monitor.Backups) yield return ActivatorUtilities.CreateInstance<BackupWatch>(services, backup);
         foreach (var backup in settings.Monitor.Backups.Where(b => b.Test is not null)) yield return ActivatorUtilities.CreateInstance<RestoreWatch>(services, backup);
         foreach (var watch in KitParts.Watches(settings.AddedKitPlaces(), services.GetRequiredService<KitRunner>())) yield return watch;
         if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerWatch>(services);
+        if (settings.Monitor.Containers.ImageDays > 0 && settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return ActivatorUtilities.CreateInstance<ImageWatch>(services, Path.Combine(data, "images.json"));
         if (settings.Monitor.WebConfiguration)
             foreach (var service in ReloadServiceAction.Choices(settings)) yield return ActivatorUtilities.CreateInstance<WebConfigurationWatch>(services, service);
     }
@@ -148,13 +149,14 @@ internal static class ServerParts
         services.AddSingleton<Harness>().AddSingleton<AttackReader>();
         services.AddSingleton(p => new Timeline(EventSources(p, settings), Directory.CreateDirectory(Path.Combine(data, "timeline")).FullName, TimeProvider.System,
             m => p.GetRequiredService<ILogger<Timeline>>().LogWarning("Some changes on this server are not known. {Problem}", m)));
-        services.AddSingleton(p => Board(p, Watches(p, settings, data), () => MovingWatches(p, settings), () => p.GetRequiredService<StoppedServices>().Names));
+        services.AddSingleton(p => Board(p, Watches(p, settings, data), () => MovingWatches(p, settings, data), () => p.GetRequiredService<StoppedServices>().Names));
     }
 
     /// <summary>Both the service and the helper decide this by the same settings and the same programs, so that they know the same actions.</summary>
     private static void AddMoreActions(IServiceCollection services, Settings settings)
     {
         services.AddSingleton(settings.Harness.Reboot).AddSingleton(settings.Harness.AnyCommand);
+        services.AddSingleton<IServerAction, UpdateContainerAction>();
         services.AddSingleton<IServerAction, StartServiceAction>().AddSingleton<IServerAction, StopServiceAction>().AddSingleton<IServerAction, ReloadServiceAction>();
         if (WatchesUnits(settings)) services.AddSingleton<IServerAction, RestartFailedUnitAction>();
         if (AptPackages.IsUsed) services.AddSingleton<IServerAction, InstallSecurityUpdatesAction>();
@@ -197,6 +199,7 @@ public sealed class BlockService(BlockList blocks, StoppedServices stopped, Serv
             {
                 await blocks.RemoveExpiredAsync(stoppingToken);
                 await stopped.CheckAsync(stoppingToken);
+                await changes.ForgetOldAsync(stoppingToken);
             }
             catch (IOException e)
             {

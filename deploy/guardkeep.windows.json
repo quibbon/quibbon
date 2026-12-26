@@ -24,7 +24,8 @@
     // Numbers from status pages or Prometheus values: the line starts with "find". With "of", the value is a percentage.
     "values": [{ "name": "nginx connections", "url": "http://127.0.0.1:8081/status", "find": "Active connections:", "above": 800, "minutes": 5 }],
     // For the containers in "services". 0 turns a limit off.
-    "containers": { "restartsPerHour": 3, "memoryPercent": 90, "logMb": 1024 },
+    // "imageDays": how long a newer image may wait before its update is proposed. "ignoreImages": names of containers that something else updates.
+    "containers": { "restartsPerHour": 3, "memoryPercent": 90, "logMb": 1024, "imageDays": 7, "ignoreImages": [] },
     // Disks with limits of their own, by where they are mounted. "freeGb" suits large disks: a problem when less is free. "required": also
     // a problem when the disk is not there. "enabled": false: its space is not watched.
     "disks": [{ "path": "D:\\", "freeGb": 50, "required": false }]

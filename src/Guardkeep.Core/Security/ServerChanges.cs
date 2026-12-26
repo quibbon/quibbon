@@ -12,6 +12,7 @@ public enum ChangeKind
     DisabledKey,
     ClosedPort,
     IsolatedContainer,
+    UpdatedContainer,
 }
 
 /// <summary>Something that Guardkeep switched off and can switch on again.</summary>
@@ -37,7 +38,11 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
     private const string AnyKeyMark = @"^#\(guardkeep\|mysre\)-disabled ";
     private static readonly TimeSpan Quick = TimeSpan.FromSeconds(30);
 
+    /// <summary>The old image needs space, and after some time nobody wants to go back to it.</summary>
+    public static readonly TimeSpan KeepUpdatesFor = TimeSpan.FromDays(14);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ContainerUpdates _updates = new(docker);
     private volatile IReadOnlyList<ServerChange> _all = File.Exists(path) ? JsonSerializer.Deserialize<List<ServerChange>>(File.ReadAllText(path)) ?? [] : [];
 
     /// <summary>One was taken back.</summary>
@@ -76,6 +81,9 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
                 Save([.. _all.Where(c => c.Id != change.Id)]);
                 throw;
             }
+
+            // There is one way back, to the image before this one.
+            if (kind == ChangeKind.UpdatedContainer) await ForgetAsync(_all.Where(c => c.Kind == kind && c.Subject == subject && c.Id != change.Id).ToList(), CancellationToken.None);
         }
         finally
         {
@@ -102,9 +110,64 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
         return true;
     }
 
-    /// <summary>Closes the ports again after a start, because plain iptables rules do not survive a reboot.</summary>
+    /// <summary>Ends the way back of updates that are long ago.</summary>
+    public async Task ForgetOldAsync(CancellationToken cancellation)
+    {
+        bool IsOld(ServerChange change) => change.Kind == ChangeKind.UpdatedContainer && clock.GetUtcNow() - change.At > KeepUpdatesFor;
+        if (!_all.Any(IsOld)) return;
+        await _gate.WaitAsync(cancellation);
+        try
+        {
+            await ForgetAsync(_all.Where(IsOld).ToList(), cancellation);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task ForgetAsync(List<ServerChange> changes, CancellationToken cancellation)
+    {
+        foreach (var change in changes)
+        {
+            Save([.. _all.Where(c => c.Id != change.Id)]);
+            try
+            {
+                await _updates.ForgetAsync(change.Id, cancellation);
+            }
+            catch (ProcessFailedException e)
+            {
+                // The image only needs space.
+                audit.Write("old_image_left", new { change.Subject, e.Message });
+            }
+        }
+    }
+
+    /// <summary>When the server went down in the middle of an update, the container may be missing.</summary>
+    private async Task FinishUpdatesAsync(CancellationToken cancellation)
+    {
+        foreach (var change in _all.Where(c => c.Kind == ChangeKind.UpdatedContainer))
+        {
+            try
+            {
+                if (!await _updates.IsHalfDoneAsync(change.Subject, change.Id, cancellation)) continue;
+                await _updates.PutBackAsync(change.Subject, change.Id, change.Data, cancellation);
+                audit.Write("update_put_back", new { change.Subject });
+                if (await _updates.IsMadeByAsync(change.Subject, change.Id, cancellation)) continue;
+                await _updates.PutBackUpdateAsync(change.Subject, change.Id, change.Data, cancellation);
+                Save([.. _all.Where(c => c.Id != change.Id)]);
+            }
+            catch (ProcessFailedException e)
+            {
+                audit.Write("change_restore_failed", new { change.Title, e.Message });
+            }
+        }
+    }
+
+    /// <summary>Closes the ports again after a start, because plain iptables rules do not survive a reboot. It also ends what a stop interrupted.</summary>
     public async Task RestoreAsync(CancellationToken cancellation)
     {
+        await FinishUpdatesAsync(cancellation);
         foreach (var change in _all.Where(c => c.Kind == ChangeKind.ClosedPort))
         {
             try
@@ -137,6 +200,9 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
             case ChangeKind.IsolatedContainer:
                 foreach (var network in change.Data.Keys) await docker.DisconnectAsync(network, change.Subject, cancellation);
                 break;
+            case ChangeKind.UpdatedContainer:
+                await _updates.UpdateAsync(change.Subject, change.Id, change.Data, cancellation);
+                break;
         }
     }
 
@@ -159,6 +225,14 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
                 var there = container["NetworkSettings"]?["Networks"]?.AsObject();
                 foreach (var (network, endpoint) in change.Data)
                     if (there?.ContainsKey(network) != true) await docker.ConnectAsync(network, change.Subject, JsonNode.Parse(endpoint), cancellation);
+                break;
+            case ChangeKind.UpdatedContainer:
+                if (await _updates.IsMadeByAsync(change.Subject, change.Id, cancellation) && !await _updates.IsHalfDoneAsync(change.Subject, change.Id, cancellation))
+                    await _updates.UndoAsync(change.Subject, change.Id, change.Data, cancellation);
+                else if (await _updates.IsHalfDoneAsync(change.Subject, change.Id, cancellation) || (await docker.InspectAsync(change.Subject, cancellation))?["Id"]?.ToString() == change.Data["old"])
+                    await _updates.PutBackUpdateAsync(change.Subject, change.Id, change.Data, cancellation);
+                else
+                    throw new ActionFailedException($"Somebody has replaced or removed the container {change.Subject} since that update, so it stays as it is.");
                 break;
         }
     }

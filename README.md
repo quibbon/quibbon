@@ -269,11 +269,12 @@ there it stays off until you add the line.
 | `run_backup` | `run` and `runAs` of a backup in `monitor.backups` |
 | `end_process` | nothing: only a process that a check showed, and none that the server needs |
 | `trim_container_log` | the containers in `monitor.services` |
+| `update_container` | the same containers, see [Newer container images](#newer-container-images) |
 | `accept_change`, `lock_account`, `disable_ssh_key`, `end_session`, `isolate_container`, `close_port` | see [New ways into the server](#new-ways-into-the-server) |
 | those of a kit | `kits`, see [docs/kits.md](docs/kits.md) |
 | your own | `harness.custom`: a fixed program with checked values in marked places |
 
-`harness.modes` sets each one to `ask` (the default), `auto` or `off`. `stop_service`, `reboot_server`, `end_process`, `trim_container_log`, those for new ways into the server, and
+`harness.modes` sets each one to `ask` (the default), `auto` or `off`. `stop_service`, `reboot_server`, `end_process`, `trim_container_log`, `update_container`, those for new ways into the server, and
 the risky actions of kits always ask. After every action, Guardkeep measures again and tells you whether it helped. The files in
 [deploy](deploy) show every setting. For an action that needs more than one command, implement `IServerAction` and register it in
 `ServerParts.cs`.
@@ -324,6 +325,7 @@ Guardkeep also watches what usually goes wrong unnoticed. Most of it needs no se
 | Websites | down, slow, or without the text in `contains` | `monitor.websites` |
 | Growth of the disks | full within 7 days | `monitor.history.diskFullDays`, see [above](#the-last-30-days-and-when-a-disk-is-full) |
 | Containers | restarts again and again, runs out of memory, has a huge log | `monitor.containers` |
+| Images of the containers | a newer one of the same name waits for 7 days | `monitor.containers.imageDays`, see [below](#newer-container-images) |
 | Backups | a new file is missing, empty, or much smaller than the last; on request: it cannot be restored | `monitor.backups`, see [below](#test-whether-a-backup-can-be-restored) |
 | Requests to a web server | more than 10% failed within 5 minutes, and at least 10 | `monitor.webErrors`; it reads the access logs in `diagnostics.logs` |
 | Configuration of nginx, Apache and Caddy | it has mistakes, so the server would not start again | `monitor.webConfiguration` |
@@ -346,6 +348,21 @@ Backups are a list, one entry for each job:
 
 Each pattern in `files` needs a fresh file of its own, so a missing dump of one database is not hidden by the others. Guardkeep reads only names,
 sizes and dates, unless you ask for a test (next section). With `run`, the action `run_backup` can start it.
+
+### Newer container images
+
+Twice a day, Guardkeep asks the publisher of each image whether the name that your container uses, such as `postgres:17`, means a newer image now. When
+one waits for 7 days, it proposes the update, without an AI and without tokens. Nothing is downloaded before you approve it.
+
+The new container gets the same settings, networks and volumes, also when Docker Compose made it. It has to keep running and pass its health check. If it does not, the old
+one comes back by itself. For 14 days, "Undo" on the page "Safety" brings back the old image, and Guardkeep does not propose that one again.
+
+- **The way back does not bring back old data.** A newer database may change its files so that the old one cannot read them. Have a fresh backup first.
+- Guardkeep refuses when an update would lose data that the container keeps inside itself instead of in a volume, or when another container uses its network.
+- It keeps to the name that you chose. From `postgres:17` it never goes to 18, and a name with an exact version, such as `redis:8.0.3`, rarely gets anything newer.
+- Images that you build on the server, that need a login, or that belong to a cluster are not covered.
+
+`"imageDays": 0` switches this off. Containers that something else updates, such as Watchtower, belong in `ignoreImages`.
 
 ### Test whether a backup can be restored
 

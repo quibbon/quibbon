@@ -34,7 +34,8 @@
     // New accounts, administrators, SSH keys, sudo rules and open ports.
     "security": { "enabled": true, "ignorePorts": [] },
     // For the containers in "services". 0 turns a limit off.
-    "containers": { "restartsPerHour": 3, "memoryPercent": 90, "logMb": 1024 },
+    // "imageDays": how long a newer image may wait before its update is proposed. "ignoreImages": names of containers that something else updates.
+    "containers": { "restartsPerHour": 3, "memoryPercent": 90, "logMb": 1024, "imageDays": 7, "ignoreImages": [] },
     // Disks with limits of their own, by where they are mounted. "freeGb" suits large disks: a problem when less is free. "required": also
     // a problem when the disk is not there. "enabled": false: its space is not watched.
     "disks": [{ "path": "/media/backup", "freeGb": 50, "required": false }]

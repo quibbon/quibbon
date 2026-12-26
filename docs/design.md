@@ -45,6 +45,7 @@ The LLM gets one prompt and returns one JSON object. No provider gets tools. Thi
 | The wrong address gets blocked | It must be public, not on the never-block list, and must appear in a check of that incident. Every block ends. |
 | Cleanup deletes too much | Only the configured folder, pattern and age. Links are not followed. |
 | A bad configuration change | One value per setting, a backup, your check command, and the old file returns if a step fails. |
+| A container update breaks an application or loses data | Always asks. The old container is only removed when the new one runs and passes its health check. Data outside volumes is a reason to refuse. The old image is kept for 14 days. |
 | The server changes after approval | The action is planned again, and does not run if it would now do something else. |
 | Somebody breaks into the part with the dashboard and the LLM | It runs under an account of its own without rights. See [Two processes](#two-processes). |
 | Automation runs in circles | At most `maxAutoPerHour` actions and `maxInvestigationsPerHour` investigations. |
@@ -109,6 +110,21 @@ because a forecast goes up and down a little.
 `Week.Of` makes the lines of one server from what is kept anyway: incidents, the timeline and the history. `Weekly` asks all servers of the hub at once, sorts what needs a
 person to the top, and gives the text to every `IAnnouncer`. The LLM has no part in it. The hub asks only servers from 0.31.0 on, because an older one ends the connection when it
 gets an unknown operation.
+
+## Container updates
+
+`ImageWatch` has Docker ask the registry for the digest behind the name of an image, and compares it with those of the image that the container runs with.
+`UpdateContainerAction` names the new digest in its preview, and exactly that one is pulled. `ContainerUpdates` then does what Docker has no command for:
+
+1. Take the settings of the container without what came from its old image, so that the new image can bring its own.
+2. Make the new container under another name. What Docker does not like shows here, while the old one still runs.
+3. Stop the old one, exchange the names, start the new one, and wait until it works. Then remove the old one, but never its volumes.
+
+`ServerChanges` writes the way back down before the first step, so a crash in the middle is put right at the next start. That record holds the environment
+of the container, with its passwords. It stays in the folder of the helper, which only root can read, and never goes to the service. "Undo" does the same steps with the old
+image, and marks the container with the digest that nobody wants to hear of again.
+
+The old container is not kept instead of the image, because Docker Compose would take it for one of its own.
 
 ## Changes
 

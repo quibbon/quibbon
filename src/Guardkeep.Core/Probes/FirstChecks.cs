@@ -12,7 +12,7 @@ namespace Guardkeep.Probes;
 public sealed class FirstChecks(Settings settings)
 {
     /// <summary>Problems that come with time or from outside, not from a change on the server.</summary>
-    private static readonly string[] NotFromChanges = ["attack", "watch:security", "watch:updates", "watch:reboot", "watch:restore", "watch:certificate", "watch:disk-health"];
+    private static readonly string[] NotFromChanges = ["attack", "watch:security", "watch:updates", "watch:reboot", "watch:restore", "watch:certificate", "watch:disk-health", IncidentDesk.NewerImage];
 
     public IReadOnlyList<(string Check, Dictionary<string, string> Arguments)> For(string ruleKey) =>
         settings.Monitor.Changes.Enabled && !NotFromChanges.Any(k => ruleKey.StartsWith(k, StringComparison.Ordinal)) ? [.. Of(ruleKey), (RecentChangesProbe.CheckName, [])] : Of(ruleKey);

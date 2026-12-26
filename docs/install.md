@@ -236,6 +236,9 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.32.0:** when a container could have a newer image for 7 days, Guardkeep now proposes the update. It never updates one without your approval. If
+something else keeps your containers up to date, set `"imageDays": 0` in `monitor.containers`.
+
 **From a version before 0.31.0:** a summary of all servers now comes every Monday at 08:00. Switch it off, or choose another time, on the page "All servers", or with a
 single server on the page "Messages". A server with an older version is named in it, but nothing more is told about it.
 
@@ -320,4 +323,4 @@ Guardkeep watches Docker containers like services: `docker:shop` in `monitor.ser
 stopped, missing, or fails its own health check, and can restart it. `docker:shop` as a path in `diagnostics.logs` is its output.
 
 Access to Docker means full rights on the server, so only the helper has it. It can look at containers, read their output,
-restart and stop those in the settings, empty their log, and run the programs that a [kit](kits.md) names for them.
+restart and stop those in the settings, update them to a newer image after your approval, empty their log, and run the programs that a [kit](kits.md) names for them.
