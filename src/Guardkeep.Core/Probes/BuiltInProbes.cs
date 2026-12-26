@@ -24,7 +24,7 @@ public sealed class OverviewProbe(Collector collector) : IProbe
         text.AppendLine(CultureInfo.InvariantCulture, $"Time: {snapshot.At:u}");
         text.AppendLine(CultureInfo.InvariantCulture, $"CPU: {machine.CpuPercent:0.#}% of {Environment.ProcessorCount} cores");
         text.AppendLine(CultureInfo.InvariantCulture, $"Memory: {machine.MemoryPercent:0.#}% used, {Text.Size(machine.MemoryAvailableBytes)} of {Text.Size(machine.MemoryTotalBytes)} available");
-        foreach (var disk in machine.Disks) text.AppendLine(CultureInfo.InvariantCulture, $"Disk {disk.Name}: {disk.UsedPercent:0.#}% used, {Text.Size(disk.FreeBytes)} of {Text.Size(disk.TotalBytes)} free");
+        foreach (var disk in machine.Disks) text.AppendLine(CultureInfo.InvariantCulture, $"Disk {disk.Name}: {disk.UsedPercent:0.#}% used, {Text.Size(disk.FreeBytes)} of {Text.Size(disk.TotalBytes)} free{(snapshot.Forecasts.FirstOrDefault(f => f.Name == disk.Name) is { } forecast ? $", {forecast.Describe()}" : "")}");
         foreach (var service in snapshot.Services) text.AppendLine(CultureInfo.InvariantCulture, $"{(ServiceNames.IsContainer(service.Name) ? "Container" : "Service")} {ServiceNames.Plain(service.Name)}: {service.State}");
         foreach (var site in snapshot.Websites) text.AppendLine(CultureInfo.InvariantCulture, $"Website {site.Name} ({site.Url}): {(site.Up ? "up" : "DOWN")}, status {site.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? "none"}, {site.LatencyMs} ms {site.Error}");
         foreach (var watch in snapshot.Watches ?? [])

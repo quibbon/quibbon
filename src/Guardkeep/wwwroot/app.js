@@ -165,10 +165,16 @@ async function refresh() {
     if (read === null && cardOf(at.server)?.online !== false) throw new Error(response.status);
     // An older server, or one where it is switched off, has none.
     if (at.tab === 'changes' && !read?.hasTimeline) at.tab = 'overview';
+    const isLong = at.tab === 'overview' && period !== 'hour' && read?.hasTrends === true;
+    let measured = isLong && trends?.server === at.server && Date.now() - trends.read < 5 * 60000 ? trends : null;
+    if (isLong && !measured) {
+      const answer = await call(on(at.server, '/trends'));
+      if (answer.ok) measured = { server: at.server, read: Date.now(), hours: await answer.json() };
+    }
     const changed = at.tab === 'changes' ? await call(on(at.server, '/timeline')) : null;
     const known = changed?.ok ? await changed.json() : null;
     if (mine !== turn) return;
-    [state, timeline] = [read, known];
+    [state, timeline, trends] = [read, known, measured];
     $('login').hidden = true;
     $('app').hidden = false;
     $('offline').hidden = true;
@@ -214,8 +220,9 @@ function drawing(lines, top, kind) {
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   for (const [name, value] of [['viewBox', '0 0 100 100'], ['preserveAspectRatio', 'none'], ['aria-hidden', 'true'], ['class', kind]]) svg.setAttribute(name, value);
   for (const { values, name } of lines) {
-    const line = document.createElementNS(ns, 'polyline');
-    line.setAttribute('points', values.map((v, i) => `${(i / Math.max(1, values.length - 1) * 100).toFixed(2)},${(100 - Math.min(v, top) / top * 100).toFixed(2)}`).join(' '));
+    // A line has a gap where nothing was measured.
+    const line = document.createElementNS(ns, 'path');
+    line.setAttribute('d', values.map((v, i) => v == null ? '' : `${values[i - 1] == null ? 'M' : 'L'}${(i / Math.max(1, values.length - 1) * 100).toFixed(2)},${(100 - Math.min(v, top) / top * 100).toFixed(2)}`).join('') || 'M0,0');
     line.setAttribute('class', name);
     line.setAttribute('vector-effect', 'non-scaling-stroke');
     if (kind === 'trend') { line.setAttribute('fill', 'none'); line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '1.5'); }
@@ -224,8 +231,9 @@ function drawing(lines, top, kind) {
   return svg;
 }
 
-/** Lines over time on one scale. Pointing at them shows the values of that moment. */
-function chart(title, lines, times, top, format) {
+/** Lines over time on one scale. Pointing at them shows the values of that moment. A long time is shown with days. */
+function chart(title, lines, times, top, format, isLong = false) {
+  const text = v => v == null ? 'not measured' : format(v), last = l => l.values.findLast(v => v != null);
   const plot = el('div', { class: 'plot' }, [1, .5, 0].map(part => {
     const grid = el('div', { class: 'grid' }, el('span', {}, format(top * part)));
     grid.style.top = `${100 - part * 100}%`;
@@ -240,12 +248,13 @@ function chart(title, lines, times, top, format) {
     cross.style.left = `${x * 100}%`;
     tip.style.left = x < .5 ? `calc(${x * 100}% + 8px)` : 'auto';
     tip.style.right = x < .5 ? 'auto' : `calc(${100 - x * 100}% + 8px)`;
-    tip.replaceChildren(el('b', {}, new Date(times[i]).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })), ...lines.map(l => el('span', { class: `key ${l.name}` }, `${l.label} ${format(l.values[i])}`)));
+    tip.replaceChildren(el('b', {}, isLong ? new Date(times[i]).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : new Date(times[i]).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })),
+      ...lines.map(l => el('span', { class: `key ${l.name}` }, `${l.label} ${text(l.values[i])}${l.highest?.[i] == null ? '' : `, highest ${format(l.highest[i])}`}`)));
   });
   plot.addEventListener('pointerleave', () => { cross.hidden = tip.hidden = true; });
-  const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, title), el('div', { class: 'legend' }, lines.map(l => el('span', { class: `key ${l.name}` }, `${l.label} ${format(l.values.at(-1))}`)))),
-    el('div', { class: 'chart', role: 'img', 'aria-label': `${title} since ${clock(times[0])}. ${lines.map(l => `${l.label}: now ${format(l.values.at(-1))}, highest ${format(Math.max(...l.values))}`).join('. ')}` },
+  const clock = t => new Date(t).toLocaleString([], isLong ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, title), el('div', { class: 'legend' }, lines.map(l => el('span', { class: `key ${l.name}` }, `${l.label} ${text(last(l))}`)))),
+    el('div', { class: 'chart', role: 'img', 'aria-label': `${title} since ${clock(times[0])}. ${lines.map(l => `${l.label}: now ${text(last(l))}, highest ${format(Math.max(...l.values))}`).join('. ')}` },
       plot, el('div', { class: 'span' }, el('span', {}, clock(times[0])), el('span', {}, clock(times.at(-1))))));
 }
 
@@ -358,15 +367,48 @@ function problems(list, named) {
 
 // One server.
 
+// The charts of the overview. The last hour comes with the page, and the longer times only when somebody wants to see them.
+const periods = { hour: ['Last hour'], day: ['24 hours', 24], week: ['7 days', 7 * 24], month: ['30 days', 30 * 24] };
+let period = 'hour', trends = null;
+
+function choosePeriod() {
+  return el('div', { class: 'periods', role: 'group', 'aria-label': 'Time of the charts' }, Object.entries(periods).map(([id, [name]]) =>
+    el('button', { class: 'plain', 'data-k': `period ${id}`, 'aria-pressed': String(id === period), onclick: () => { period = id; refresh(); } }, name)));
+}
+
+/** One value for each hour, also for those in which the server was off. */
+function longCharts(hours) {
+  const HOUR = 36e5, end = Math.floor(Date.now() / HOUR) * HOUR, known = new Map(hours.map(h => [Date.parse(h.at), h]));
+  const first = Math.max(end - (periods[period][1] - 1) * HOUR, Date.parse(hours[0]?.at ?? '') || end);
+  const times = Array.from({ length: Math.round((end - first) / HOUR) + 1 }, (_, i) => first + i * HOUR), rows = times.map(t => known.get(t));
+  const shown = rows.filter(Boolean);
+  if (shown.length < 2) return el('section', { class: 'card' }, el('p', { class: 'quiet' }, 'There is not enough to show yet. One value is kept for each hour, from now on.'));
+  const values = pick => rows.map(r => r ? pick(r) ?? null : null);
+  const newest = shown.at(-1), full = d => d.usedBytes / d.totalBytes * 100;
+  // Four lines can be told apart. The others are in the figures above.
+  const disks = Object.keys(newest.disks).sort((a, b) => full(newest.disks[b]) - full(newest.disks[a])).slice(0, 4).sort();
+  const sites = Object.keys(newest.websites).map(name => {
+    const all = shown.map(r => r.websites[name]).filter(Boolean), checks = all.reduce((sum, s) => sum + s.checks, 0), up = all.reduce((sum, s) => sum + s.up, 0);
+    return { name, up: up / checks, ms: up > 0 ? all.reduce((sum, s) => sum + s.ms * s.up, 0) / up : null };
+  });
+  return [el('div', { class: 'pair' },
+    chart('CPU and memory', [{ name: 'cpu', label: 'CPU', values: values(r => r.cpu), highest: values(r => r.highestCpu) }, { name: 'memory', label: 'Memory', values: values(r => r.memory) }], times, 100, percent, true),
+    chart('Network', [{ name: 'in', label: 'In', values: values(r => r.networkIn) }, { name: 'out', label: 'Out', values: values(r => r.networkOut) }], times, Math.max(1024, ...shown.flatMap(r => [r.networkIn, r.networkOut])), speed, true),
+    disks.length === 0 ? null : chart(disks.length === 1 ? 'Disk' : 'Disks', disks.map((d, i) => ({ name: ['cpu', 'memory', 'in', 'out'][i], label: d, values: values(r => r.disks[d] ? full(r.disks[d]) : null) })), times, 100, percent, true),
+    sites.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Websites in this time'), el('ul', { class: 'states' }, sites.map(s => el('li', {}, el('span', {}, s.name),
+      el('span', { class: s.up >= .999 ? 'good' : s.up >= .99 ? 'warn' : 'bad' }, `${s.up === 1 ? 'always up' : `up ${(Math.floor(s.up * 1e4) / 100).toFixed(2)}%`}${s.ms == null ? '' : `, ${Math.round(s.ms)} ms`}`))))))];
+}
+
 function showOverview(card) {
   const now = state.now, open = state.incidents.filter(isOpen).map(i => ({ ...i, of: card.name }));
-  show('content', [at, now, open, state.watched?.new, state.history.length, Math.floor(Date.now() / 60000)], () => {
+  show('content', [at, now, open, state.watched?.new, state.history.length, period, trends?.read, Math.floor(Date.now() / 60000)], () => {
     const openCard = open.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, open.some(waits) ? 'Needs you' : 'Open problems'), problems(open.slice(0, 8), false));
     if (!now) return [openCard, el('p', { class: 'quiet' }, 'The first measurements appear in a moment.')];
     const m = now.machine, times = state.history.map(h => h.at);
     const names = { notFound: 'not found', stoppedOnPurpose: 'stopped on purpose' };
     const watched = (now.watches ?? []).flatMap(w => [...w.findings.map(f => el('p', { class: 'warn' }, f.title)), ...w.lines.map(l => el('p', { class: 'quiet' }, l)), w.problem ? el('p', { class: 'warn' }, `${w.id} could not be read: ${w.problem}`) : null]).filter(Boolean);
     const choose = state.watched ? el('a', { class: 'quiet', href: link(card.name, 'watched'), 'data-k': 'choose' }, 'Choose what is watched') : null;
+    const forecast = disk => (now.forecasts ?? []).filter(f => f.name === disk).map(f => el('p', { class: f.days <= 14 ? 'warn' : 'quiet' }, `Full in about ${count(Math.max(1, Math.round(f.days)), 'day')}`));
     const traffic = state.history.flatMap(h => [h.networkIn ?? 0, h.networkOut ?? 0]);
     return [
       openCard,
@@ -374,8 +416,9 @@ function showOverview(card) {
       el('div', { class: 'figures' },
         el('div', {}, el('span', { class: 'quiet' }, 'CPU'), el('b', {}, percent(m.cpuPercent)), meter(m.cpuPercent)),
         el('div', {}, el('span', { class: 'quiet' }, 'Memory'), el('b', {}, percent(m.memoryPercent)), meter(m.memoryPercent), el('span', { class: 'quiet' }, `${size(m.memoryAvailableBytes)} of ${size(m.memoryTotalBytes)} free`)),
-        m.disks.map(d => el('div', {}, el('span', { class: 'quiet' }, `Disk ${d.name}`), el('b', {}, percent(d.usedPercent)), meter(d.usedPercent), el('span', { class: 'quiet' }, `${size(d.freeBytes)} of ${size(d.totalBytes)} free`)))),
-      times.length < 2 ? null : el('div', { class: 'pair' },
+        m.disks.map(d => el('div', {}, el('span', { class: 'quiet' }, `Disk ${d.name}`), el('b', {}, percent(d.usedPercent)), meter(d.usedPercent), el('span', { class: 'quiet' }, `${size(d.freeBytes)} of ${size(d.totalBytes)} free`), forecast(d.name)))),
+      state.hasTrends ? choosePeriod() : null,
+      trends ? longCharts(trends.hours) : times.length < 2 ? null : el('div', { class: 'pair' },
         chart('CPU and memory', [{ name: 'cpu', label: 'CPU', values: state.history.map(h => h.cpu) }, { name: 'memory', label: 'Memory', values: state.history.map(h => h.memory) }], times, 100, percent),
         state.history[0].networkIn == null ? null : chart('Network', [{ name: 'in', label: 'In', values: state.history.map(h => h.networkIn) }, { name: 'out', label: 'Out', values: state.history.map(h => h.networkOut) }], times, Math.max(1024, ...traffic), speed)),
       now.services.length + now.websites.length === 0 ? (choose ? el('section', { class: 'card' }, el('p', { class: 'quiet' }, 'No service and no website is watched here yet. ', choose)) : null) : el('div', { class: 'pair' },

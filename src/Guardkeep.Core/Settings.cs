@@ -167,6 +167,7 @@ public sealed class MonitorSettings
     public bool TellNew { get; set; } = true;
 
     public ChangesSettings Changes { get; set; } = new();
+    public HistorySettings History { get; set; } = new();
 
     /// <summary>What this file names, once the choices of the dashboard are in <see cref="Services"/> and <see cref="Websites"/> too.</summary>
     internal WatchedInFile? InFile { get; set; }
@@ -359,6 +360,16 @@ public sealed class SystemSettings
 
     /// <summary>What the disks report about themselves. It needs smartctl, from the package smartmontools.</summary>
     public bool DiskHealth { get; set; } = true;
+}
+
+/// <summary>Keeps the measurements of the last weeks, one value for each hour, and warns before a disk is full.</summary>
+public sealed class HistorySettings
+{
+    public bool Enabled { get; set; } = true;
+    public int Days { get; set; } = 30;
+
+    /// <summary>A problem when a disk will be full within so many days. 0: never.</summary>
+    public double DiskFullDays { get; set; } = 7;
 }
 
 /// <summary>Remembers what changed on the server, for the AI and for the page "Changes".</summary>

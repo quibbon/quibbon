@@ -78,6 +78,9 @@ public enum ServerOperation
 
     /// <summary>What changed on the server lately.</summary>
     Timeline,
+
+    /// <summary>The measurements of the last weeks.</summary>
+    Trends,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -205,7 +208,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -319,6 +322,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return ServerResponse.Of((await timeline.ReadAsync(fresh: false, cancellation)).Reverse().Select(e => new { e.At, e.LastAt, e.Kind, e.Title, e.Times, Items = e.Items.Take(MostItems), Total = e.Items.Count }));
                 case ServerOperation.Timeline:
                     return ServerResponse.NotFound;
+                case ServerOperation.Trends:
+                    return trends is null ? ServerResponse.NotFound : ServerResponse.Of(trends.Hours.Select(h => h with { Cpu = Math.Round(h.Cpu, 1), HighestCpu = Math.Round(h.HighestCpu, 1), Memory = Math.Round(h.Memory, 1), NetworkIn = Math.Round(h.NetworkIn), NetworkOut = Math.Round(h.NetworkOut), Websites = h.Websites.ToDictionary(w => w.Key, w => w.Value with { Ms = Math.Round(w.Value.Ms) }) }));
                 case ServerOperation.LeaveNew:
                     return news?.Close(request.Name) == true ? ServerResponse.Done : ServerResponse.NotFound;
                 case ServerOperation.SaveJob or ServerOperation.ShowJob or ServerOperation.RemoveJob when jobs is null:
@@ -641,6 +646,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 settings.AlertsItself,
             },
             Watched = Watched(),
+            HasTrends = trends is not null,
             HasTimeline = settings.Monitor.Changes.Enabled,
             Memory = memory is null ? null : ViewOf(memory.Store.Content, MostShown, memory.IsForAi),
             Incidents = DeskOperations.List(store, _switches),

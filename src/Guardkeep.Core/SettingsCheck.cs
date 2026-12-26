@@ -147,6 +147,8 @@ public static class SettingsCheck
     {
         foreach (var site in monitor.Websites) require(site.Status is 0 or (>= 100 and <= 599), $"monitor.websites '{site.Name}': status must be an HTTP status, such as 200.");
         foreach (var file in monitor.Changes.Files) require(Path.IsPathFullyQualified(file), $"monitor.changes.files '{file}': must be an absolute path.");
+        require(monitor.History.Days is >= 7 and <= 365, "monitor.history.days must be between 7 and 365.");
+        require(monitor.History.DiskFullDays is >= 0 and <= 30, "monitor.history.diskFullDays must be between 0 and 30.");
         require(!monitor.Changes.Ignore.Contains(""), "monitor.changes.ignore: a pattern is empty.");
         require(Unique(monitor.Backups.Select(b => b.Name)), "monitor.backups: every backup needs its own name.");
         foreach (var backup in monitor.Backups)

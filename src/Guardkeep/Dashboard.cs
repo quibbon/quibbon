@@ -152,6 +152,7 @@ public static class Dashboard
     internal static void MapReading(RouteGroupBuilder server)
     {
         MapCall(server.MapGet, "/state", (_, _) => new(ServerOperation.State));
+        MapCall(server.MapGet, "/trends", (_, _) => new(ServerOperation.Trends));
         MapCall(server.MapGet, "/timeline", (_, _) => new(ServerOperation.Timeline));
         MapCall(server.MapGet, "/incidents/{id}", (route, _) => new(ServerOperation.Incident, route("id")));
         MapCall(server.MapPost, "/incidents", (_, text) => new(ServerOperation.Ask) { Text = text });

@@ -1,5 +1,6 @@
 using Guardkeep.Attacks;
 using Guardkeep.Fleet;
+using Guardkeep.History;
 using Guardkeep.Incidents;
 using Guardkeep.Metrics;
 using Guardkeep.Probes;
@@ -54,7 +55,7 @@ public sealed class LatestSnapshot
 }
 
 /// <summary>Measures and applies the rules.</summary>
-public sealed class MonitorService(Settings settings, Collector collector, RuleEngine rules, IncidentDesk desk, IncidentStore store, LatestSnapshot latest, AttackWatch attacks, IWatched watched, ILogger<MonitorService> logger) : BackgroundService
+public sealed class MonitorService(Settings settings, Collector collector, RuleEngine rules, IncidentDesk desk, IncidentStore store, LatestSnapshot latest, AttackWatch attacks, IWatched watched, ILogger<MonitorService> logger, Trends? trends = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -72,6 +73,7 @@ public sealed class MonitorService(Settings settings, Collector collector, RuleE
                 if (attacks.Problem is { } now && now != problem) logger.LogWarning("The logs could not be searched for attacks: {Problem}", now);
                 problem = attacks.Problem;
                 desk.Apply(rules.Evaluate(snapshot), rules, OverviewProbe.Describe(snapshot));
+                trends?.Add(snapshot);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

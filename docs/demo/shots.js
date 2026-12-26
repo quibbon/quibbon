@@ -25,6 +25,11 @@ const out = path.join(__dirname, '../images'), port = 5098, base = `http://127.0
       await shot(wide, '/#fleet', 'servers');
       await shot(wide, '/#shop/overview/shop/demo-shop', 'problem');
       await shot(wide, '/#shop/changes', 'changes');
+      const month = await open({ ...wide, colorScheme }, '/#media/overview');
+      await month.getByRole('button', { name: '30 days' }).click();
+      await month.getByText('Disk', { exact: true }).waitFor();
+      await month.screenshot({ path: path.join(out, `history-${colorScheme}.png`) });
+      await month.context().close();
       await shot(small, '/phone#fleet', 'phone-servers');
       await shot(small, '/phone#shop/problems/shop/demo-shop', 'phone-problem');
       await fetch(`${base}/demo/running`);

@@ -148,11 +148,13 @@ a.server:hover { background: var(--raise); }
 .chart .cross { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--quiet); pointer-events: none; }
 .chart .tip { position: absolute; top: .2rem; background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .6rem; font-size: .82rem; white-space: nowrap; pointer-events: none; z-index: 1; }
 .chart .tip span { display: block; }
+.periods { display: flex; flex-wrap: wrap; gap: .3rem; }
+.periods button[aria-pressed=true] { color: var(--accent); background: var(--raise); font-weight: 600; }
 .legend { display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .87rem; }
 .key::before { content: ""; display: inline-block; width: .85rem; height: 3px; border-radius: 2px; margin-right: .4rem; vertical-align: middle; background: currentColor; }
 .key::before { background: var(--key); }
 .cpu { --key: var(--cpu); } .memory { --key: var(--memory); } .in { --key: var(--in); } .out { --key: var(--out); }
-.chart polyline { fill: none; stroke: var(--key); stroke-width: 2; stroke-linejoin: round; }
+.chart path { fill: none; stroke: var(--key); stroke-width: 2; stroke-linejoin: round; }
 
 /* One investigation, as a conversation. */
 #panel { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }

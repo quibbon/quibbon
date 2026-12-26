@@ -109,9 +109,10 @@ function state(name) {
   const valid = days => new Date(now() + days * 864e5).toISOString().slice(0, 10);
   const used = isDown() ? 100 : 14;
   return {
-    llm: 'qwen3:14b', hasTimeline: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', updateNotice: '',
+    llm: 'qwen3:14b', hasTimeline: true, hasTrends: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', updateNotice: '',
     now: {
       machine: { cpuPercent: cpu.at(-1), memoryPercent: memory.at(-1), memoryAvailableBytes: 16 * GB * (1 - memory.at(-1) / 100), memoryTotalBytes: 16 * GB, disks: [{ name: '/', usedPercent: m.disk, freeBytes: m.free, totalBytes: m.free / (1 - m.disk / 100) }] },
+      forecasts: name === 'media' ? [{ name: '/', days: 9.2, bytesPerDay: m.free / 9.2 }] : [],
       services: services.map(s => ({ name: s, state: 'running' })), websites: isShop ? [{ name: 'shop.example.com', up: !isDown(), latencyMs: 118 }] : [],
       watches: isShop ? [
         { id: 'kit:shop-db', findings: [], lines: [`shop-db: Connections in use: ${used}%`, 'shop-db: Queries that wait for a lock: 0'], problem: '' },
@@ -136,6 +137,20 @@ function state(name) {
     },
   };
 }
+
+// One value for each hour of the last 30 days. By day there is more to do than at night.
+const trends = name => {
+  const m = machines.find(x => x.name === name), i = machines.indexOf(m), n = 30 * 24, total = m.free / (1 - m.disk / 100), first = Math.floor(now() / 36e5) - n + 1;
+  const [cpu, memory, load] = [wave(i + 103, n, m.cpu, 8), wave(i + 123, n, m.memory, 3), wave(i + 143, n, 1, .3)];
+  return cpu.map((c, k) => {
+    const hour = (first + k) % 24, busy = .55 + .45 * Math.sin((hour - 8) / 24 * 2 * Math.PI), left = n - 1 - k, isAway = name === 'staging' && left > 200 && left < 230;
+    const used = name === 'media' ? total - m.free - left / 24 * m.free / 9.2 * (left < 240 ? 1 : .4) - (left < 240 ? 0 : 10 * m.free / 9.2 * .6) : total - m.free - left * total * .00004 + (k % 168) * total * .0002;
+    return isAway ? null : {
+      at: new Date((first + k) * 36e5).toISOString(), cpu: Math.min(100, c * busy * 1.4), highestCpu: Math.min(100, c * busy * 1.4 + 30), memory: Math.min(100, memory[k]), networkIn: m.down * busy * load[k], networkOut: m.up * busy * load[k],
+      disks: { '/': { usedBytes: Math.max(0, used), totalBytes: total } }, websites: name === 'shop' ? { 'shop.example.com': { checks: 240, up: k === 260 ? 188 : 240, ms: 110 + 20 * load[k] } } : {},
+    };
+  }).filter(Boolean);
+};
 
 const timeline = name => {
   const change = (minutes, kind, title, items = [], times = 1, since = minutes) => ({ at: ago(since), lastAt: ago(minutes), kind, title, items, total: items.length, times });
@@ -178,6 +193,7 @@ http.createServer((request, response) => {
   if (url === '/api/servers') return send(200, servers());
   if (parts[2] === 'servers' && request.method === 'GET') {
     if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});
+    if (parts[4] === 'trends') return send(200, trends(parts[3]));
     if (parts[4] === 'timeline') return send(200, timeline(parts[3]));
     if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, investigation()) : send(404, {});
   }

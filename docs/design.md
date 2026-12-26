@@ -95,6 +95,15 @@ name that `memory.store` uses, and derive a class from `MemoryStoreTests`, which
 one kind of store to another. An import is checked like any text from outside, brings no attacks, and grants nothing: an action from it still needs the harness
 and a person. A hub that may only look can search, but not export, import or clean. Imports and cleaning send a message.
 
+## History
+
+`Trends` keeps one `Hour` for each hour in `trends.json`: averages, the highest CPU usage, and the disks at the end of it. It is written every 15 minutes, so a crash
+loses little. The dashboard reads it with an operation of its own, because it is too much for every refresh.
+
+The forecast of a disk is the median of the growth between the same hour of different days (Theil and Sen). So neither one large file nor a daily cleanup looks like
+growth. It needs 5 days, and the last two days must have grown too. The rule `disk-soon` begins below `diskFullDays` and ends above one and a half times that,
+because a forecast goes up and down a little.
+
 ## Changes
 
 `Timeline` remembers what changed on the server, for the LLM and for people. The helper keeps it, because seeing files, containers and services needs its

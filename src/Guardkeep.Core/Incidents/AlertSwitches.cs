@@ -25,7 +25,7 @@ public sealed class AlertSwitches
         new("services", "Services, containers and failed jobs", "service:", $"{Watch}containers", $"{Watch}failed"),
         new("websites", "Websites, certificates and web servers", "website-", $"{Watch}certificate:", $"{Watch}configuration:", $"{Watch}web-errors:"),
         new("load", "CPU, memory and other limits", "cpu", "memory", $"{Watch}resources"),
-        new("disks", "Disks", "disk:", "disk-missing:", $"{Watch}disk-health"),
+        new("disks", "Disks", "disk:", "disk-soon:", "disk-missing:", $"{Watch}disk-health"),
         new("backups", "Backups and jobs that report in", $"{Watch}backup:", $"{Watch}{RestoreWatch.Name}:", $"{Watch}{JobWatch.Name}"),
         new("updates", "Updates and needed reboots", $"{Watch}updates", $"{Watch}reboot"),
         new("applications", "Databases and other applications", $"{Watch}kit:", $"{Watch}value:"),

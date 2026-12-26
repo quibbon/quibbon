@@ -1,4 +1,5 @@
 using Guardkeep.Attacks;
+using Guardkeep.History;
 using Guardkeep.Platform;
 using Guardkeep.Watches;
 
@@ -17,10 +18,13 @@ public sealed record Snapshot(DateTimeOffset At, MachineMetrics Machine, IReadOn
 
     /// <summary>Backups, certificates, applications and so on. Null: not known.</summary>
     public IReadOnlyList<WatchResult>? Watches { get; init; } = [];
+
+    /// <summary>The disks that will be full in some weeks.</summary>
+    public IReadOnlyList<DiskForecast> Forecasts { get; init; } = [];
 }
 
 /// <summary>Takes the measurements. It never involves the LLM, so a healthy server costs nothing.</summary>
-public sealed class Collector(Settings settings, IMetricsReader metrics, IServiceManager services, WebsiteChecker websites, AttackWatch attacks, IWatchSource watches, TimeProvider clock)
+public sealed class Collector(Settings settings, IMetricsReader metrics, IServiceManager services, WebsiteChecker websites, AttackWatch attacks, IWatchSource watches, TimeProvider clock, Trends? trends = null)
 {
     public async Task<Snapshot> CollectAsync(CancellationToken cancellation)
     {
@@ -28,7 +32,7 @@ public sealed class Collector(Settings settings, IMetricsReader metrics, IServic
         var websiteTasks = settings.Monitor.Websites.Select(site => websites.CheckAsync(site, cancellation)).ToList();
         var report = await WatchesAsync(cancellation);
         var states = (await Task.WhenAll(serviceTasks)).Select(s => s.State == ServiceState.Stopped && report?.Stopped.Contains(s.Name) == true ? s with { State = ServiceState.StoppedOnPurpose } : s).ToList();
-        return new Snapshot(clock.GetUtcNow(), metrics.Read(), states, await Task.WhenAll(websiteTasks)) { Attacks = await attacks.LookAsync(cancellation), Watches = report?.Results };
+        return new Snapshot(clock.GetUtcNow(), metrics.Read(), states, await Task.WhenAll(websiteTasks)) { Attacks = await attacks.LookAsync(cancellation), Watches = report?.Results, Forecasts = trends?.Forecasts ?? [] };
     }
 
     private async Task<WatchReport?> WatchesAsync(CancellationToken cancellation)

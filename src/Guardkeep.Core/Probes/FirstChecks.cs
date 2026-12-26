@@ -32,7 +32,7 @@ public sealed class FirstChecks(Settings settings)
             // The addresses of a network, or what else happened around a login.
             "attack" when name.Contains('/', StringComparison.Ordinal) || name.StartsWith("login:", StringComparison.Ordinal) => [("failed_logins", [])],
             "cpu" or "memory" => [("processes", [])],
-            "disk" => settings.Diagnostics.Directories.Where(d => IsOn(d.Path, name)).Select(d => ("directory_sizes", new Dictionary<string, string> { ["directory"] = d.Name })).ToList(),
+            "disk" or "disk-soon" => settings.Diagnostics.Directories.Where(d => IsOn(d.Path, name)).Select(d => ("directory_sizes", new Dictionary<string, string> { ["directory"] = d.Name })).ToList(),
             "watch" => ForWatch(name),
             _ => [],
         };

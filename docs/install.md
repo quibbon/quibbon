@@ -236,6 +236,9 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.30.0:** nothing to do. The measurements of the last 30 days are kept from now on, and after 5 days Guardkeep tells when a disk will be
+full. If a week before is too early or too late for a message, set `monitor.history.diskFullDays`. Update the hub and the server for the charts.
+
 **From a version before 0.29.0:** nothing to do. The page "Changes" shows what changed on a server before a problem. Update the hub and the server for it.
 
 **From a version before 0.25.0:** nothing to do. Guardkeep can now test whether the dump of a database can be restored. That starts only when you choose it for a

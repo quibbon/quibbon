@@ -32,6 +32,10 @@ LLM finds the cause and suggests a fix. The fix runs only through a **harness**:
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/changes-light.png"><img src="docs/images/changes-dark.png" alt="The page Changes of a server: an hour before the shop went down, a container was replaced by a new version"></picture>
 
+**The last 30 days.** CPU, memory, network, disks and websites, and when a disk will be full.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/history-light.png"><img src="docs/images/history-dark.png" alt="The overview of a server with charts of the last 30 days. Its disk will be full in about 9 days"></picture>
+
 **You choose what is watched.** Services, containers, websites, disks, databases, jobs, backups and certificates, with a tick for each.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/watched-light.png"><img src="docs/images/watched-dark.png" alt="The page Watched of a server, with a tick for each thing"></picture>
@@ -163,6 +167,20 @@ runs and how late it may be. Then it shows a command like this one, which you pu
 `$?` is how the program ended. You hear when it is not 0, and when no report comes in time. In a systemd unit, use
 `ExecStopPost=/usr/bin/curl -fsS -m 10 http://127.0.0.1:5088/job/2f6c…/${EXIT_STATUS}`. The address works only on the server itself, so a job in a container
 is best started from outside, such as `docker exec shop import.sh; curl …`. Whoever knows it can say that the job ran, and nothing else.
+
+## The last 30 days, and when a disk is full
+
+Guardkeep keeps one value for each hour of the last 30 days: CPU, memory, network, disks, and how often each website answered and how fast. The overview of a server
+shows them for a day, a week or a month, and the AI can look at them with the check `history`.
+
+After 5 days, it also tells when a disk will be full if it goes on growing like in the last week. A disk that fills up and is cleaned again each day, or one
+large file, does not count as growth. You get a message a week before a disk is full:
+
+```json
+"monitor": { "history": { "days": 30, "diskFullDays": 7 } }
+```
+
+`"diskFullDays": 0` keeps the forecast on the page but sends nothing, and `"enabled": false` switches all of it off.
 
 ## What changed before a problem
 
@@ -296,6 +314,7 @@ Guardkeep also watches what usually goes wrong unnoticed. Most of it needs no se
 | Inodes, swap, clock, health of the disks | almost used up, not synchronized, a disk warns (needs `smartmontools`) | `monitor.system` |
 | Certificates of the websites | less than 14 days left | `monitor.certificates.days` |
 | Websites | down, slow, or without the text in `contains` | `monitor.websites` |
+| Growth of the disks | full within 7 days | `monitor.history.diskFullDays`, see [above](#the-last-30-days-and-when-a-disk-is-full) |
 | Containers | restarts again and again, runs out of memory, has a huge log | `monitor.containers` |
 | Backups | a new file is missing, empty, or much smaller than the last; on request: it cannot be restored | `monitor.backups`, see [below](#test-whether-a-backup-can-be-restored) |
 | Requests to a web server | more than 10% failed within 5 minutes, and at least 10 | `monitor.webErrors`; it reads the access logs in `diagnostics.logs` |

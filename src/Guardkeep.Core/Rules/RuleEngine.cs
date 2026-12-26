@@ -1,5 +1,6 @@
 using System.Globalization;
 using Guardkeep.Attacks;
+using Guardkeep.History;
 using Guardkeep.Metrics;
 using Guardkeep.Platform;
 using Guardkeep.Watches;
@@ -26,6 +27,9 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
 
     /// <summary>A disk may be mounted again, for example with other options.</summary>
     private static readonly TimeSpan DiskHold = TimeSpan.FromMinutes(1);
+
+    /// <summary>What was just copied may be deleted soon.</summary>
+    private static readonly TimeSpan ForecastHold = TimeSpan.FromHours(1);
 
     private readonly Dictionary<string, DateTimeOffset> _since = [];
     private readonly HashSet<string> _open = [];
@@ -114,6 +118,13 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
             var details = Exceeds(limit, disk.UsedPercent) ? Limit($"Disk {disk.Name}", disk.UsedPercent, limit)
                 : own?.FreeGb is { } least && disk.FreeBytes < least * (1L << 30) ? string.Create(CultureInfo.InvariantCulture, $"Disk {disk.Name} has {Text.Size(disk.FreeBytes)} free; the limit is {least:0.#} GB{For(minutes)}.") : null;
             if (details is not null) yield return (new Problem($"disk:{disk.Name}", $"Disk {disk.Name} is almost full", details) { MayActAlone = !settings.IsChosenDisk(disk.Name) }, TimeSpan.FromMinutes(minutes));
+            else if (snapshot.Forecasts.FirstOrDefault(f => f.Name == disk.Name) is { } forecast && settings.History.DiskFullDays is > 0 and var most)
+            {
+                var key = $"disk-soon:{disk.Name}";
+                // A forecast goes up and down a little. That must not open and close the problem all the time.
+                if (forecast.Days <= (_open.Contains(key) ? most * 1.5 : most))
+                    yield return (new Problem(key, $"Disk {disk.Name} will be full in about {DiskForecast.Span(forecast.Days)}", $"Disk {disk.Name} is {disk.UsedPercent:0}% full with {Text.Size(disk.FreeBytes)} free, and will be {forecast.Describe()}.") { MayActAlone = !settings.IsChosenDisk(disk.Name) }, ForecastHold);
+            }
         }
 
         foreach (var watch in snapshot.Watches ?? [])
