@@ -192,7 +192,11 @@ dialog fieldset > div { margin: .2rem 0 .6rem 1.4rem; }
 dialog input, dialog select, dialog textarea { background: var(--bg); }
 #updates-list { display: grid; gap: .6rem; max-height: 50vh; overflow-y: auto; }
 #updates-list pre { max-height: 9rem; margin: .1rem 0 0; }
-dialog textarea, #task-kind { width: 100%; }
+dialog textarea, #task-kind, #watch select { width: 100%; }
+#watch-site { display: grid; gap: .6rem; }
+.watch > li { flex-wrap: wrap; gap: 0 1rem; padding: .3rem 0; }
+.watch > li > :first-child { flex-basis: 12rem; }
+.watch > li > :last-child { font-size: .92rem; font-variant-numeric: tabular-nums; }
 #task-time, #task-number { width: 8rem; }
 .days { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin-top: .4rem; }
 

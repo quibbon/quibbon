@@ -17,6 +17,7 @@ public class HelperTests
     private TempFolder _folder = null!;
     private string _endpoint = "";
     private Task _running = null!;
+    private WatchedKeeper? _watched;
 
     [SetUp]
     public void SetUp()
@@ -30,6 +31,7 @@ public class HelperTests
     {
         await _stop.CancelAsync();
         await _running;
+        _watched?.Dispose();
         _stop.Dispose();
         _folder.Dispose();
     }
@@ -45,7 +47,8 @@ public class HelperTests
     private (RemoteHarness Harness, RemoteBlocks Blocks, HelperClient Client) Start(Settings helperSettings, Settings serviceSettings)
     {
         var blocks = new BlockList(_firewall, Path.Combine(_folder.Path, "blocks.json"), Audit, _clock);
-        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), e => Assert.Fail(e.ToString()));
+        _watched = new WatchedKeeper(helperSettings, new WatchedList(helperSettings, Path.Combine(_folder.Path, "watched.json")), _services, _ => Task.FromResult(new FoundHere(["nginx", "docker:shop"], ["shop.example.com"], "nginx", [])), Audit.Write);
+        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), _watched, e => Assert.Fail(e.ToString()));
         var listener = HelperTransport.Listen(_endpoint);
         _running = Task.Run(async () =>
         {
@@ -85,6 +88,32 @@ public class HelperTests
         Assert.That((await harness.ExecuteAsync("restart_service", Args.Of(("service", "sshd")), "Restart", new ActionContext([]), "x", default)).Succeeded, Is.False);
         Assert.That((await harness.ExecuteAsync("restart_service", Args.Of(("service", "nginx")), "Something harmless", new ActionContext([]), "x", default)).Succeeded, Is.False);
         Assert.That(_services.Restarted, Is.Empty);
+    }
+
+    [Test]
+    public async Task What_the_dashboard_adds_is_kept_by_the_helper_and_can_be_restarted()
+    {
+        var service = Live();
+        var copy = new WatchedList(service, Path.Combine(_folder.Path, "copy.json"));
+        var (harness, _, client) = Start(Live(), service);
+        var watched = new RemoteWatched(client, copy);
+        var shop = Args.Of(("service", "docker:shop"));
+
+        Assert.That((await harness.ExecuteAsync("restart_service", shop, "", new ActionContext([]), "x", default)).Succeeded, Is.False);
+        Assert.That((await watched.LookAsync(default)).Services, Does.Contain("docker:shop"));
+        await watched.ChangeAsync(new WatchedChange { Services = ["docker:shop"] }, "ale", default);
+        Assert.That(service.Monitor.Services, Is.EqualTo(new[] { "nginx", "docker:shop" }));
+        var plan = await harness.PlanAsync("restart_service", shop, new ActionContext([]), default);
+        Assert.That((await harness.ExecuteAsync("restart_service", shop, plan.Preview, new ActionContext([]), "ale", default)).Succeeded, Is.True);
+        Assert.That(File.ReadAllText(Path.Combine(_folder.Path, "audit.jsonl")), Does.Contain("watched_changed").And.Contain("\"by\":\"ale\""));
+
+        // A service that lost its copy takes it from the helper. One that starts while the helper is away uses its copy.
+        var fresh = Live();
+        await new RemoteWatched(client, new WatchedList(fresh, null)).SyncAsync(default);
+        Assert.That(fresh.Monitor.Services, Does.Contain("docker:shop"));
+        var again = Live();
+        _ = new WatchedList(again, Path.Combine(_folder.Path, "copy.json"));
+        Assert.That(again.Monitor.Services, Does.Contain("docker:shop"));
     }
 
     [Test]

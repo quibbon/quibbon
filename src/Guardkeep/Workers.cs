@@ -51,7 +51,7 @@ public sealed class LatestSnapshot
 }
 
 /// <summary>Measures and applies the rules.</summary>
-public sealed class MonitorService(Settings settings, Collector collector, RuleEngine rules, IncidentDesk desk, IncidentStore store, LatestSnapshot latest, AttackWatch attacks, ILogger<MonitorService> logger) : BackgroundService
+public sealed class MonitorService(Settings settings, Collector collector, RuleEngine rules, IncidentDesk desk, IncidentStore store, LatestSnapshot latest, AttackWatch attacks, IWatched watched, ILogger<MonitorService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -63,6 +63,7 @@ public sealed class MonitorService(Settings settings, Collector collector, RuleE
         {
             try
             {
+                await watched.SyncAsync(stoppingToken);
                 var snapshot = await collector.CollectAsync(stoppingToken);
                 latest.Set(snapshot);
                 if (attacks.Problem is { } now && now != problem) logger.LogWarning("The logs could not be searched for attacks: {Problem}", now);

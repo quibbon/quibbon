@@ -7,6 +7,7 @@ using Guardkeep.Phones;
 using Guardkeep.Platform;
 using Guardkeep.Probes;
 using Guardkeep.Security;
+using Guardkeep.Setup;
 using Guardkeep.Watches;
 
 namespace Guardkeep;
@@ -18,7 +19,7 @@ internal static class ServerParts
     public static IEnumerable<IProbe> Probes(IServiceProvider services, Settings settings)
     {
         foreach (var probe in KitParts.Probes(settings, services.GetRequiredService<KitRunner>())) yield return probe;
-        if (settings.Monitor.Services.Count > 0) yield return Create<ServiceProbe>(services);
+        yield return Create<ServiceProbe>(services);
         if (settings.Diagnostics.Logs.Count > 0)
         {
             yield return Create<LogProbe>(services);
@@ -27,7 +28,7 @@ internal static class ServerParts
 
         if (settings.Diagnostics.Directories.Count > 0) yield return Create<DirectorySizeProbe>(services);
         if (settings.Harness.AppSettings.Count > 0) yield return Create<AppSettingProbe>(services);
-        if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerUsageProbe>(services);
+        yield return Create<ContainerUsageProbe>(services);
         if (WatchesUnits(settings)) yield return Create<FailedUnitProbe>(services);
         if (WatchesSecurity(settings)) yield return Create<AccessProbe>(services);
         yield return Create<ProcessesProbe>(services);
@@ -50,28 +51,35 @@ internal static class ServerParts
 
         if (WatchesSecurity(settings)) yield return services.GetRequiredService<SecurityWatch>();
         foreach (var backup in settings.Monitor.Backups) yield return ActivatorUtilities.CreateInstance<BackupWatch>(services, backup);
-        if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerWatch>(services);
         if (settings.Monitor.WebErrors.Enabled)
             foreach (var log in settings.Diagnostics.Logs) yield return ActivatorUtilities.CreateInstance<WebErrorsWatch>(services, log, settings.Monitor.WebErrors);
+        foreach (var watch in KitParts.Watches(settings, services.GetRequiredService<KitRunner>())) yield return watch;
+    }
+
+    /// <summary>The same, for what the dashboard can add and remove.</summary>
+    private static IEnumerable<IWatch> MovingWatches(IServiceProvider services, Settings settings)
+    {
+        if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerWatch>(services);
         if (settings.Monitor.WebConfiguration)
             foreach (var service in ReloadServiceAction.Choices(settings)) yield return ActivatorUtilities.CreateInstance<WebConfigurationWatch>(services, service);
-        foreach (var watch in KitParts.Watches(settings, services.GetRequiredService<KitRunner>())) yield return watch;
     }
 
     /// <summary>What needs none.</summary>
     public static WatchBoard OpenWatches(IServiceProvider services, Settings settings)
     {
         var certificates = settings.Monitor.Certificates;
-        IEnumerable<IWatch> ofWebsites = !certificates.Enabled ? [] : RenewCertificateAction.Choices(settings).Select(site => ActivatorUtilities.CreateInstance<CertificateWatch>(services, site, certificates));
+        IEnumerable<IWatch> OfWebsites() => !certificates.Enabled ? [] : RenewCertificateAction.Choices(settings).Select(site => ActivatorUtilities.CreateInstance<CertificateWatch>(services, site, certificates));
         IEnumerable<IWatch> ofPhones = certificates.Enabled && settings.Phone.Enabled ? [new PhoneCertificateWatch(settings.Phone, certificates, TimeProvider.System)] : [];
         // Four megabytes are more than such a page has.
         var http = new HttpClient { MaxResponseContentBufferSize = 4 << 20 };
-        return Board(services, [.. ofWebsites, .. ofPhones, .. settings.Monitor.Values.Select(v => new ValueWatch(v, http))], null);
+        return Board(services, [.. ofPhones, .. settings.Monitor.Values.Select(v => new ValueWatch(v, http))], OfWebsites, null);
     }
 
-    private static WatchBoard Board(IServiceProvider services, IEnumerable<IWatch> watches, Func<IReadOnlyList<string>>? stopped)
+    private static WatchBoard Board(IServiceProvider services, IEnumerable<IWatch> watches, Func<IEnumerable<IWatch>> moving, Func<IReadOnlyList<string>>? stopped)
     {
         var board = new WatchBoard(watches, TimeProvider.System, stopped);
+        board.Move(moving());
+        services.GetRequiredService<WatchedList>().Changed += () => board.Move(moving());
         // This is how Guardkeep sees whether an action helped.
         services.GetRequiredService<Harness>().Acted += board.Refresh;
         services.GetRequiredService<ServerChanges>().Undone += board.Refresh;
@@ -85,6 +93,10 @@ internal static class ServerParts
     public static void Add(IServiceCollection services, Settings settings, string data)
     {
         services.AddSingleton(settings).AddSingleton(TimeProvider.System);
+        // At once, before anything reads what is watched.
+        services.AddSingleton(new WatchedList(settings, Path.Combine(data, "watched.json")));
+        services.AddSingleton(p => new WatchedKeeper(settings, p.GetRequiredService<WatchedList>(), p.GetRequiredService<IServiceManager>(),
+            new ServerScan(p.GetRequiredService<IProcessRunner>(), p.GetRequiredService<DockerClient>()).LookAsync, p.GetRequiredService<AuditLog>().Write));
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton(new DockerClient(DockerClient.CreateClient())).AddSingleton<LogReader>();
         services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(SystemServices(p.GetRequiredService<IProcessRunner>()), new DockerContainers(p.GetRequiredService<DockerClient>())));
@@ -95,9 +107,9 @@ internal static class ServerParts
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<AccessReader>(p, ""));
         services.AddSingleton(new AuditLog(Path.Combine(data, "audit.jsonl"), TimeProvider.System));
 
-        // An action without anything it may act on is not offered. To add your own kind of action, register another IServerAction here.
+        // What can never be used with these settings is not registered; the rest says itself whether it has anything to act on. To add your own kind of action, register another IServerAction here.
         services.AddSingleton(settings.Harness).AddSingleton(settings.Harness.Firewall).AddSingleton(new NeverBlock(settings.Harness.Firewall.NeverBlock));
-        if (settings.Monitor.Services.Count > 0) services.AddSingleton<IServerAction, RestartServiceAction>();
+        services.AddSingleton<IServerAction, RestartServiceAction>();
         if (settings.Harness.Cleanup.Count > 0) services.AddSingleton<IServerAction, CleanDiskAction>();
         if (settings.Harness.AppSettings.Count > 0)
             services.AddSingleton<IServerAction>(p => ActivatorUtilities.CreateInstance<ChangeAppSettingAction>(p, Path.Combine(data, "backups")));
@@ -107,27 +119,25 @@ internal static class ServerParts
         if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, BlockAddressAction>();
         AddMoreActions(services, settings);
         services.AddSingleton<Harness>().AddSingleton<AttackReader>();
-        services.AddSingleton(p => Board(p, Watches(p, settings, data), () => p.GetRequiredService<StoppedServices>().Names));
+        services.AddSingleton(p => Board(p, Watches(p, settings, data), () => MovingWatches(p, settings), () => p.GetRequiredService<StoppedServices>().Names));
     }
 
     /// <summary>Both the service and the helper decide this by the same settings and the same programs, so that they know the same actions.</summary>
     private static void AddMoreActions(IServiceCollection services, Settings settings)
     {
         services.AddSingleton(settings.Harness.Reboot).AddSingleton(settings.Harness.AnyCommand);
-        if (settings.Monitor.Services.Count > 0) services.AddSingleton<IServerAction, StartServiceAction>();
-        if (StopServiceAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, StopServiceAction>();
-        if (ReloadServiceAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, ReloadServiceAction>();
+        services.AddSingleton<IServerAction, StartServiceAction>().AddSingleton<IServerAction, StopServiceAction>().AddSingleton<IServerAction, ReloadServiceAction>();
         if (WatchesUnits(settings)) services.AddSingleton<IServerAction, RestartFailedUnitAction>();
         if (AptPackages.IsUsed) services.AddSingleton<IServerAction, InstallSecurityUpdatesAction>();
-        if (RenewCertificateAction.Certbot is not null && RenewCertificateAction.Choices(settings).Count > 0)
+        if (RenewCertificateAction.Certbot is not null)
             services.AddSingleton<IServerAction>(p => ActivatorUtilities.CreateInstance<RenewCertificateAction>(p, "/etc/letsencrypt/live"));
         if (RunBackupAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, RunBackupAction>();
-        if (!OperatingSystem.IsWindows() && TrimContainerLogAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, TrimContainerLogAction>();
+        if (!OperatingSystem.IsWindows()) services.AddSingleton<IServerAction, TrimContainerLogAction>();
         if (WatchesSecurity(settings))
         {
             services.AddSingleton<IServerAction, AcceptChangeAction>().AddSingleton<IServerAction, LockAccountAction>().AddSingleton<IServerAction, DisableKeyAction>().AddSingleton<IServerAction, EndSessionAction>();
             if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, ClosePortAction>();
-            if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) services.AddSingleton<IServerAction, IsolateContainerAction>();
+            services.AddSingleton<IServerAction, IsolateContainerAction>();
         }
 
         services.AddSingleton<IServerAction, EndProcessAction>().AddSingleton<IServerAction, RebootServerAction>();
@@ -167,12 +177,12 @@ public sealed class BlockService(BlockList blocks, StoppedServices stopped, Serv
     }
 }
 
-public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, ILogger<HelperService> logger) : BackgroundService
+public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, WatchedKeeper watched, ILogger<HelperService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("The helper is ready. Actions: {Mode}.", settings.Harness.DryRun ? "dry run, nothing is changed" : "live");
-        var server = new HelperServer(settings, new ProbeCatalog(ServerParts.Probes(services, settings)), harness, blocks, manager, attacks, watches, changes, e => logger.LogError(e, "A request failed"));
+        var server = new HelperServer(settings, new ProbeCatalog(ServerParts.Probes(services, settings)), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"));
         await server.RunAsync(listener, stoppingToken);
     }
 }

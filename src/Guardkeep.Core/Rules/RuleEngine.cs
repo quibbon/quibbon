@@ -83,19 +83,21 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
                 _ => container ? "missing" : "not installed",
             };
             yield return (new Problem(ServiceKey(service.Name), $"{(container ? "Container" : "Service")} {ServiceNames.Plain(service.Name)} is {state}",
-                $"{(container ? "Docker" : "The service manager")} reports the {ServiceNames.Describe(service.Name)} as {service.State}."), container ? ContainerHold : TimeSpan.Zero);
+                $"{(container ? "Docker" : "The service manager")} reports the {ServiceNames.Describe(service.Name)} as {service.State}.") { MayActAlone = !settings.IsAddedService(service.Name) }, container ? ContainerHold : TimeSpan.Zero);
         }
 
         foreach (var site in snapshot.Websites)
         {
             if (settings.Websites.Find(w => w.Name == site.Name) is not { } rule) continue;
             if (!site.Up && snapshot.Services.Any(s => s.Name == rule.Service && s.State == ServiceState.StoppedOnPurpose)) continue;
+            // Whoever gets into the dashboard could add a website that is always down, to have something happen.
+            var mayActAlone = !settings.IsAddedWebsite(site.Name);
             if (!site.Up)
                 yield return (new Problem($"website-down:{site.Name}", $"Website {site.Name} is down",
-                    $"{(site.StatusCode is null ? $"{site.Url} does not answer: {site.Error}." : site.Error is { } wrong ? $"{site.Url} answers, but not as it should. {wrong}" : $"{site.Url} answers with status {site.StatusCode}.")}"), TimeSpan.FromMinutes(rule.DownMinutes));
+                    $"{(site.StatusCode is null ? $"{site.Url} does not answer: {site.Error}." : site.Error is { } wrong ? $"{site.Url} answers, but not as it should. {wrong}" : $"{site.Url} answers with status {site.StatusCode}.")}") { MayActAlone = mayActAlone }, TimeSpan.FromMinutes(rule.DownMinutes));
             else if (rule.SlowMs > 0 && site.LatencyMs > rule.SlowMs)
                 yield return (new Problem($"website-slow:{site.Name}", $"Website {site.Name} is slow",
-                    $"{site.Url} took {site.LatencyMs} ms to answer; the limit is {rule.SlowMs} ms."), TimeSpan.FromMinutes(rule.SlowMinutes));
+                    $"{site.Url} took {site.LatencyMs} ms to answer; the limit is {rule.SlowMs} ms.") { MayActAlone = mayActAlone }, TimeSpan.FromMinutes(rule.SlowMinutes));
         }
 
         var machine = snapshot.Machine;

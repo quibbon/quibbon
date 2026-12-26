@@ -2,6 +2,8 @@ using System.Text.Json;
 using Guardkeep.Actions;
 using Guardkeep.Attacks;
 using Guardkeep.Incidents;
+using Guardkeep.Metrics;
+using Guardkeep.Platform;
 using Guardkeep.Probes;
 using Guardkeep.Security;
 
@@ -30,6 +32,12 @@ public enum ServerOperation
     /// <summary>For a server that uses the LLM of the hub: what it wants to know from it.</summary>
     NextQuestion,
     Answer,
+
+    /// <summary>What runs here and could be watched.</summary>
+    LookAround,
+
+    /// <summary>The text is a <see cref="WatchedChange"/>.</summary>
+    ChangeWatched,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -157,7 +165,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -217,6 +225,12 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return await hubModel.NextAsync(request.Text, QuestionPatience, cancellation) is { } question ? ServerResponse.Of(question) : ServerResponse.Done;
                 case ServerOperation.Answer:
                     return hubModel.Give(request.Name, request.Text, request.Failed) ? ServerResponse.Done : ServerResponse.NotFound;
+                case ServerOperation.LookAround or ServerOperation.ChangeWatched when watched is null || websites is null:
+                    return ServerResponse.BadRequest;
+                case ServerOperation.LookAround:
+                    return ServerResponse.Of(await LookAroundAsync(watched, websites, cancellation));
+                case ServerOperation.ChangeWatched:
+                    return await ChangeWatchedAsync(watched, websites, ReadChange(request.Text), request.By, cancellation);
                 default:
                     return await DeskOperations.CallAsync(desk, store, request, "", cancellation);
             }
@@ -225,7 +239,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         {
             return ServerResponse.BadRequest with { Message = e.Message };
         }
-        catch (Exception e) when (e is ActionFailedException or Platform.ProcessFailedException or IOException)
+        catch (Exception e) when (e is ActionFailedException or Platform.ProcessFailedException or Helper.HelperException or IOException)
         {
             return new ServerResponse(500, Message: e.Message);
         }
@@ -241,6 +255,83 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         {
             throw new RejectedException("The automation cannot be read.");
         }
+    }
+
+    private static WatchedChange ReadChange(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<WatchedChange>(json, IncidentStore.Json) is { Services: { } services, Websites: { } sites, Remove: { } remove, Restore: { } restore } change
+                && !services.Contains(null!) && !sites.Contains(null!) && !remove.Contains(null!) && !restore.Contains(null!) ? change : throw new RejectedException("The change is not complete.");
+        }
+        catch (JsonException)
+        {
+            throw new RejectedException("The change cannot be read.");
+        }
+    }
+
+    /// <summary>What the scan found. The helper does not go out on the network, so the websites are visited from here.</summary>
+    private async Task<object> LookAroundAsync(IWatched watched, WebsiteChecker websites, CancellationToken cancellation)
+    {
+        var found = await watched.LookAsync(cancellation);
+        var known = settings.Monitor.KnownWebsites().Select(w => Uri.TryCreate(w.Url, UriKind.Absolute, out var url) ? url.Host : "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var visited = await Task.WhenAll(found.Hosts.Where(h => !known.Contains(h)).Take(MostVisits).Select(async h => (Host: h, Visit: await VisitAsync(websites, new WebsiteSettings { Name = h, Url = $"https://{h}/" }, cancellation))));
+        return new
+        {
+            found.Services, found.Notes,
+            Websites = visited.Select(v => new { Name = v.Host, Url = $"https://{v.Host}/", v.Visit.Works, v.Visit.Text, Service = found.WebServer ?? "" }),
+        };
+    }
+
+    private const int MostVisits = 50;
+
+    private static async Task<(bool Works, string Text)> VisitAsync(WebsiteChecker websites, WebsiteSettings site, CancellationToken cancellation)
+    {
+        try
+        {
+            var status = await websites.CheckAsync(site, cancellation);
+            return status.Up ? (true, $"answers with status {status.StatusCode} in {status.LatencyMs} ms") : (false, status.Error is { } error ? $"does not work: {Text.OneLine(error, 200)}" : $"answers with status {status.StatusCode}");
+        }
+        catch (NotCheckedException e)
+        {
+            return (false, $"could not be visited: {Text.OneLine(e.Message, 200)}");
+        }
+    }
+
+    /// <summary>First everything is tried. Only what works is added without asking again.</summary>
+    private async Task<ServerResponse> ChangeWatchedAsync(IWatched watched, WebsiteChecker websites, WatchedChange change, string by, CancellationToken cancellation)
+    {
+        var trial = await watched.ChangeAsync(change with { IsTrial = true }, by, cancellation);
+        var visits = await Task.WhenAll(change.Websites.Take(MostVisits).Select(async w => (w.Name, Visit: await VisitAsync(websites, new WebsiteSettings { Name = w.Name, Url = w.Url.Trim(), Contains = w.Contains.Trim() }, cancellation))));
+        List<string> doubts = [.. trial.Doubts, .. visits.Where(v => !v.Visit.Works).Select(v => $"The website {v.Name} {v.Visit.Text}.")];
+        if (change.IsTrial || (doubts.Count > 0 && !change.Anyway)) return doubts.Count == 0 ? ServerResponse.Of(new { trial.Lines }) : ServerResponse.Conflict with { Message = string.Join(' ', doubts) };
+
+        await watched.ChangeAsync(change with { Anyway = true }, by, cancellation);
+        // Somebody who wants to stay unnoticed could take things off the list first.
+        Tell("no longer watched", change.Remove.Select(k => k[(k.IndexOf(':', StringComparison.Ordinal) + 1)..]), quiet: false);
+        Tell("now watched", [.. change.Services, .. change.Websites.Select(w => w.Name), .. change.Restore.Select(k => k[(k.IndexOf(':', StringComparison.Ordinal) + 1)..])], quiet: true);
+        return ServerResponse.Of(new { Lines = (List<string>)[.. trial.Lines, .. visits.Where(v => v.Visit.Works).Select(v => $"The website {v.Name} {v.Visit.Text}.")] });
+
+        void Tell(string what, IEnumerable<string> names, bool quiet)
+        {
+            var list = string.Join(", ", names.Select(n => ServiceNames.IsContainer(n) ? $"{ServiceNames.Plain(n)} (container)" : n));
+            if (list.Length == 0) return;
+            foreach (var announcer in announcers ?? []) announcer.Announce($"{(quiet ? "🟢" : "🟠")} {char.ToUpperInvariant(what[0])}{what[1..]}, changed by {by}: {Text.OneLine(list, 1000)}", quiet);
+        }
+    }
+
+    /// <summary>What is on the list, with what the settings file names and somebody removed.</summary>
+    private object? Watched()
+    {
+        if (watched is null) return null;
+        var (monitor, choices) = (settings.Monitor, watched.Choices);
+        return new
+        {
+            MayChange = monitor.ChangeOnDashboard, choices.IsChosen,
+            Services = monitor.Services.Select(s => new { Name = s, IsAdded = monitor.IsAddedService(s) }),
+            Websites = monitor.Websites.Select(w => new { w.Name, w.Url, IsAdded = monitor.IsAddedWebsite(w.Name) }),
+            choices.Off,
+        };
     }
 
     /// <param name="name">A topic, a problem that is silent now, or the id of an incident, which stands for its problem.</param>
@@ -325,6 +416,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 // Without a channel, there are no messages at all.
                 settings.AlertsItself,
             },
+            Watched = Watched(),
             Incidents = DeskOperations.List(store, _switches),
             Actions = harness.Available.Select(a => new { a.Name, a.Description, Mode = harness.Mode(a.Name) }),
             Blocks = active,

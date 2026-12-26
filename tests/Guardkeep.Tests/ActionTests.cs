@@ -76,10 +76,10 @@ public class ActionTests
         settings.MaxAutoPerHour = 2;
         var harness = Harness(settings);
 
-        Assert.That(harness.TryTakeAutomaticRun("other"), Is.False);
-        Assert.That(new[] { harness.TryTakeAutomaticRun("a"), harness.TryTakeAutomaticRun("a"), harness.TryTakeAutomaticRun("a") }, Is.EqualTo(new[] { true, true, false }));
+        Assert.That(harness.TryTakeAutomaticRun("other", Args.Of()), Is.False);
+        Assert.That(new[] { harness.TryTakeAutomaticRun("a", Args.Of()), harness.TryTakeAutomaticRun("a", Args.Of()), harness.TryTakeAutomaticRun("a", Args.Of()) }, Is.EqualTo(new[] { true, true, false }));
         _clock.Now += TimeSpan.FromHours(1);
-        Assert.That(harness.TryTakeAutomaticRun("a"), Is.True);
+        Assert.That(harness.TryTakeAutomaticRun("a", Args.Of()), Is.True);
     }
 
     // ---- Cleaning up ----

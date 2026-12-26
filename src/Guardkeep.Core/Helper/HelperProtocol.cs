@@ -35,6 +35,13 @@ public enum HelperOperation
     /// <summary>What Guardkeep switched off and can switch on again.</summary>
     Changes,
     Undo,
+
+    /// <summary>What was chosen on the dashboard to be watched.</summary>
+    Watched,
+    ChangeWatched,
+
+    /// <summary>What runs here and could be watched.</summary>
+    Look,
 }
 
 /// <param name="Settings">The sender's <see cref="HelperProtocol.Fingerprint"/>.</param>
@@ -45,6 +52,7 @@ public sealed record HelperRequest(HelperOperation Operation, string Settings, s
     public List<string> Evidence { get; init; } = [];
     public string Preview { get; init; } = "";
     public string By { get; init; } = "";
+    public WatchedChange? Change { get; init; }
 }
 
 /// <param name="Refused">The request is not allowed.</param>
@@ -60,6 +68,8 @@ public sealed record HelperResponse(string? Refused = null, string? Failed = nul
     public List<ServerChange> Changes { get; init; } = [];
     public List<Attack> Attacks { get; init; } = [];
     public WatchReport? Watches { get; init; }
+    public WatchedAnswer? Watched { get; init; }
+    public FoundHere? Found { get; init; }
 
     /// <summary>See <see cref="ActionResult.DoneAt"/>.</summary>
     public DateTimeOffset? DoneAt { get; init; }
@@ -73,12 +83,12 @@ public static class HelperProtocol
     public static string DefaultEndpoint => OperatingSystem.IsWindows() ? "guardkeep-helper" : "/run/guardkeep/helper.sock";
 
     /// <summary>Both sides describe actions from their own copy of the settings. This tells whether the copies are the same, so that nobody
-    /// sees "dry run" while the helper is live.</summary>
+    /// sees "dry run" while the helper is live. What the dashboard chose is not in it, because the service takes that over from the helper.</summary>
     public static string Fingerprint(Settings settings) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { settings.Harness, 
-            settings.Monitor.Services, settings.Diagnostics, settings.Attacks, settings.Monitor.Backups, settings.Monitor.System, settings.Monitor.Security, settings.Monitor.Containers, settings.Monitor.WebErrors, settings.Monitor.WebConfiguration, Kits = settings.KitPlaces,
+            Services = settings.Monitor.InFile?.Services ?? settings.Monitor.Services, settings.Diagnostics, settings.Attacks, settings.Monitor.Backups, settings.Monitor.System, settings.Monitor.Security, settings.Monitor.Containers, settings.Monitor.WebErrors, settings.Monitor.WebConfiguration, Kits = settings.KitPlaces,
             // The action that renews a certificate knows them by these.
-            Websites = settings.Monitor.Websites.Select(w => new { w.Name, w.Url, w.Service }),
+            Websites = (settings.Monitor.InFile?.Websites ?? settings.Monitor.Websites).Select(w => new { w.Name, w.Url, w.Service }),
         })));
 
     public static Task WriteAsync<T>(Stream stream, T message, CancellationToken cancellation) => Frames.WriteAsync(stream, message, null, cancellation);

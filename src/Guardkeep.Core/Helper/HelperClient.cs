@@ -42,6 +42,7 @@ public sealed class RemoteProbe(IProbe probe, HelperClient helper) : IProbe
     public string Name => probe.Name;
     public string Description => probe.Description;
     public IReadOnlyList<Parameter> Parameters => probe.Parameters;
+    public bool IsOffered => probe.IsOffered;
 
     public async Task<string> RunAsync(Arguments arguments, CancellationToken cancellation) =>
         (await helper.SendAsync(new HelperRequest(HelperOperation.Check, "", Name) { Arguments = arguments.ToDictionary() }, cancellation)).Text;
@@ -54,7 +55,7 @@ public sealed class RemoteHarness(Harness known, HelperClient helper) : IHarness
     public bool DryRun => known.DryRun;
     public IReadOnlyList<IServerAction> Available => known.Available;
     public ActionMode Mode(string action) => known.Mode(action);
-    public bool TryTakeAutomaticRun(string action) => known.TryTakeAutomaticRun(action);
+    public bool TryTakeAutomaticRun(string action, IReadOnlyDictionary<string, string> arguments) => known.TryTakeAutomaticRun(action, arguments);
 
     public async Task<ActionPreview> PlanAsync(string name, IReadOnlyDictionary<string, string> arguments, ActionContext context, CancellationToken cancellation)
     {
@@ -147,6 +148,37 @@ public sealed class RemoteContainers(HelperClient helper) : IServiceManager
     public Task RestartAsync(string service, CancellationToken cancellation) => throw new NotSupportedException("The helper runs this action.");
 
     public Task StopAsync(string service, CancellationToken cancellation) => throw new NotSupportedException("The helper runs this action.");
+}
+
+/// <summary>The helper keeps what was chosen. The service has a copy, so that it watches the same when the helper does not answer at the start.</summary>
+public sealed class RemoteWatched(HelperClient helper, WatchedList copy) : IWatched
+{
+    public WatchedChoices Choices => copy.Choices;
+
+    public async Task SyncAsync(CancellationToken cancellation)
+    {
+        try
+        {
+            Take(await helper.SendAsync(new HelperRequest(HelperOperation.Watched, ""), cancellation));
+        }
+        catch (Exception e) when (e is HelperException or RejectedException)
+        {
+            // The dashboard says that the helper is away. Until then, the copy counts.
+        }
+    }
+
+    public async Task<WatchedAnswer> ChangeAsync(WatchedChange change, string by, CancellationToken cancellation) =>
+        Take(await helper.SendAsync(new HelperRequest(HelperOperation.ChangeWatched, "") { Change = change, By = by }, cancellation));
+
+    public async Task<FoundHere> LookAsync(CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.Look, ""), cancellation)).Found ?? throw new HelperException("The helper gave no answer.");
+
+    private WatchedAnswer Take(HelperResponse response)
+    {
+        var answer = response.Watched ?? throw new HelperException("The helper gave no answer.");
+        copy.Set(answer.Choices);
+        return answer;
+    }
 }
 
 /// <summary>What the helper watches.</summary>

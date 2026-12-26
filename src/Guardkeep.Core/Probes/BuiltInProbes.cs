@@ -84,6 +84,7 @@ public sealed class ServiceProbe(Settings settings, IServiceManager services, IP
 {
     public string Name => "service";
     public string Description => "The state of one service or container and its latest log messages.";
+    public bool IsOffered => settings.Monitor.Services.Count > 0;
     public IReadOnlyList<Parameter> Parameters => [new("service", "The service", settings.Monitor.Services)];
 
     public async Task<string> RunAsync(Arguments arguments, CancellationToken cancellation)

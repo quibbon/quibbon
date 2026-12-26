@@ -221,7 +221,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
 
         // Only a rule, or an automation that is allowed to, may lead to an action without a person. The answer to a question waits.
         var pending = new Queue<Proposal>(incident.Proposals.Where(p => p.State == ProposalState.Pending));
-        var automatic = incident.MayActAlone && model.MayStartActions && pending.TryPeek(out var first) && harness.TryTakeAutomaticRun(first.Action);
+        var automatic = incident.MayActAlone && model.MayStartActions && pending.TryPeek(out var first) && harness.TryTakeAutomaticRun(first.Action, first.Arguments);
         if (incident.IsQuiet)
         {
             if (incident.Reports) Notify(incident, "Report");
@@ -231,7 +231,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         while (automatic)
         {
             var result = await ApproveAsync(id, pending.Dequeue().Id, "automatic mode", cancellation);
-            automatic = result is { Succeeded: true } && pending.TryPeek(out var next) && harness.TryTakeAutomaticRun(next.Action);
+            automatic = result is { Succeeded: true } && pending.TryPeek(out var next) && harness.TryTakeAutomaticRun(next.Action, next.Arguments);
         }
 
         if (pending.Count > 0 && store.Find(id) is { State: IncidentState.WaitingForApproval } left && left.Proposals.All(p => p.State != ProposalState.Running) && left.Entries.Count > incident.Entries.Count)

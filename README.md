@@ -70,6 +70,18 @@ Without a provider, a server that has joined a hub uses `hub`, and any other ser
   `sudo -u guardkeep -H claude`. On Windows, `NT SERVICE\guardkeep` cannot sign in, so set the service `guardkeep` to log on as an ordinary user that
   can. Guardkeep never touches that sign-in.
 
+## Choose what is watched
+
+The setup finds the services, containers and websites of the server. To change that later, open "Watched" on the page of the server: "Look for more"
+shows what else runs there, each with a tick, and "Add by name" takes a website, service or container that was not found. Guardkeep tries each one
+before it saves it, and watches it at once, without a restart. On a hub, this works for servers with `manage`, and opens by itself after you add one.
+
+What you add there has fewer rights than what the settings file names. Guardkeep may offer to restart it, but always asks, also when
+`restart_service` is set to `auto`, and never offers to stop it. The settings file stays as it is, and you get a message about each change.
+`"changeOnDashboard": false` in `monitor` turns this off. Then only the settings file counts.
+
+Disks, databases, backups, log files and the actions are in the settings file: `sudo guardkeep edit`.
+
 ## Watch for attacks
 
 `"attacks": { "enabled": true, "logs": ["nginx-access"] }` looks for password guessing over SSH (on Windows, in all failed logins), and in the
@@ -251,7 +263,7 @@ Normally the hub calls the servers, so the hub can stay at home behind a router 
 | `access` | The hub can |
 |---|---|
 | `view` (the default) | see the server and its incidents, and run the read-only checks |
-| `manage` | also ask, approve and suggest actions, only within that server's own harness |
+| `manage` | also ask, approve and suggest actions, only within that server's own harness, and [choose what is watched](#choose-what-is-watched) |
 
 On the page "All servers" you can ask about all of them. The LLM of the hub then uses the checks of every server, so **their results, with
 log lines, go to that LLM**. What it suggests always waits for your approval.

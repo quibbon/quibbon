@@ -88,6 +88,12 @@ The helper knows no command to run and no path to read except those in the setti
 does not trust the service. The service can neither write to the settings nor see or change the audit log. Both compare their settings
 with every request, so a helper that is live can never be shown as a dry run.
 
+**The dashboard can change what is watched** (`WatchedKeeper`). The helper keeps that list in a file of its own, not in the settings, because those can define commands. It takes only names of services and containers that exist and http or https addresses, and checks
+them like the settings. The service has a copy (`WatchedList`), for a start without the helper. Such an entry can be restarted after a person approved it, but
+never by a mode that is `auto`, and not be stopped. Whoever gets into the dashboard or the account of the service could therefore restart a service that the settings do not
+name, stop watching something, or have the server visit an address and see its status and whether the page contains a text. Each change is
+told and is in the audit log. `monitor.changeOnDashboard` turns all of it off.
+
 Whoever may use the Docker socket has full rights, so only the helper opens it. The service asks the helper for the state of a container
 and gets one word back. The environment of a container, which often holds passwords, is never shown.
 
@@ -157,10 +163,10 @@ What this means if a machine, or its key, is taken over:
 
 | Taken over | Can do | Cannot do |
 |---|---|---|
-| The hub | see all servers, and run the configured actions on those with `manage` | anything outside their harness, or act on those with `view`. To servers that use its LLM it can give false diagnoses and suggestions |
+| The hub | see all servers, and on those with `manage` run the configured actions and change what is watched | anything outside their harness, or act on those with `view`. To servers that use its LLM it can give false diagnoses and suggestions |
 | A server | send wrong values and texts to the hub, which could mislead you or the AI, and use the hub's LLM up to its hourly limit | read the questions of other servers, reach the hub's dashboard or another server |
 | The key of a PC | see the sign-in page of the dashboard | get further without the token, or act on servers |
-| A phone, unlocked | see all servers, and ask the AI | approve or decline without the face, finger or screen lock; run commands of the AI |
+| A phone, unlocked | see all servers, and ask the AI | approve or decline without the face, finger or screen lock; run commands of the AI, or change what is watched |
 | The account that keeps the passkey, such as Google's | the same as the phone, and approve what the AI suggests. Without `phone.public` only from the network of the hub | act outside the harness, or sign in from the internet without an alert to you |
 | The key of the hub | the same as the hub, on servers whose port can be reached, until `guardkeep leave-hub` is run there | reach servers that call the hub, unless their traffic can also be redirected |
 

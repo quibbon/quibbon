@@ -58,6 +58,9 @@ public sealed class WatchBoard(IEnumerable<IWatch> watches, TimeProvider clock, 
     private sealed class Slot(IWatch watch)
     {
         public IWatch Watch => watch;
+
+        /// <summary>It belongs to something that can be added and removed while Guardkeep runs.</summary>
+        public bool IsMoving { get; init; }
         public WatchResult Result { get; set; } = new(watch.Id, [], []) { IsKnown = false };
         public DateTimeOffset Due { get; set; } = DateTimeOffset.MinValue;
         public Task Running { get; set; } = Task.CompletedTask;
@@ -87,6 +90,17 @@ public sealed class WatchBoard(IEnumerable<IWatch> watches, TimeProvider clock, 
 
         if (wait) await Task.WhenAny(Task.WhenAll(running), Task.Delay(Patience, cancellation));
         lock (_lock) return new WatchReport(_slots.Select(s => s.Result).ToList(), stopped?.Invoke() ?? []);
+    }
+
+    /// <summary>Replaces the watches of what can be added and removed while Guardkeep runs. The others go on as they are.</summary>
+    public void Move(IEnumerable<IWatch> watches)
+    {
+        var slots = watches.Select(w => new Slot(w) { IsMoving = true }).ToList();
+        lock (_lock)
+        {
+            _slots.RemoveAll(s => s.IsMoving);
+            _slots.AddRange(slots);
+        }
     }
 
     /// <summary>Has everything read again soon, because an action changed something. That is how Guardkeep sees whether it helped.</summary>

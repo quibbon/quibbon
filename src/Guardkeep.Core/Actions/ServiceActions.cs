@@ -85,10 +85,12 @@ public sealed class StopServiceAction(Settings settings, StoppedServices stopped
     /// <summary>Without these, nobody gets in to start anything again.</summary>
     private static readonly string[] Needed = ["ssh", "sshd", "docker", "containerd", "guardkeep", "guardkeep-helper", "tailscaled"];
 
-    public static IReadOnlyList<string> Choices(Settings settings) => settings.Monitor.Services.Where(s => !Needed.Contains(s)).ToList();
+    /// <summary>Not what was added on the dashboard: whoever gets in there could otherwise stop anything.</summary>
+    public static IReadOnlyList<string> Choices(Settings settings) => settings.Monitor.Services.Where(s => !Needed.Contains(s) && !settings.Monitor.IsAddedService(s)).ToList();
 
     public string Name => "stop_service";
     public string Description => "Stops a service or container on purpose, for some hours or until somebody starts it. Meanwhile there is no alarm about it.";
+    public bool IsOffered => Choices(settings).Count > 0;
     public bool AlwaysAsks => true;
     public IReadOnlyList<Parameter> Parameters => [new("service", "The service", Choices(settings)), new("hours", $"After how many hours it starts again, 1 to {MaxHours}. Without it, it stays stopped.", Required: false)];
 
@@ -108,6 +110,8 @@ public sealed class StartServiceAction(Settings settings, IServiceManager servic
 {
     public string Name => "start_service";
     public string Description => "Starts a service or container that is stopped, also one that stop_service stopped.";
+    public bool IsOffered => settings.Monitor.Services.Count > 0;
+    public bool AlwaysAsksFor(IReadOnlyDictionary<string, string> arguments) => settings.Monitor.IsAddedService(arguments.GetValueOrDefault("service", ""));
     public IReadOnlyList<Parameter> Parameters => [new("service", "The service", settings.Monitor.Services)];
 
     public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
@@ -153,6 +157,8 @@ public sealed class ReloadServiceAction(Settings settings, ServiceReloader reloa
 
     public string Name => "reload_service";
     public string Description => "Has a web server read its configuration and certificates again, without an interruption. The configuration is tested first.";
+    public bool IsOffered => Choices(settings).Count > 0;
+    public bool AlwaysAsksFor(IReadOnlyDictionary<string, string> arguments) => settings.Monitor.IsAddedService(arguments.GetValueOrDefault("service", ""));
     public IReadOnlyList<Parameter> Parameters => [new("service", "The web server", Choices(settings))];
 
     public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)

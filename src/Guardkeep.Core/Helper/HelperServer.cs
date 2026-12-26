@@ -12,7 +12,7 @@ namespace Guardkeep.Helper;
 /// The side with the rights. It offers the configured checks and actions and nothing else, and validates every request itself: the
 /// service that sends them talks to the network and the LLM, so it is not trusted.
 /// </summary>
-public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, Action<Exception> unexpected)
+public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, IWatched watched, Action<Exception> unexpected)
 {
     private const int MaxConnections = 16;
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
@@ -103,6 +103,12 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
                     return new HelperResponse { Succeeded = true, Changes = [.. await changes.ListAsync(cancellation)] };
                 case HelperOperation.Undo:
                     return new HelperResponse { Succeeded = await changes.UndoAsync(request.Name, cancellation) };
+                case HelperOperation.Watched:
+                    return new HelperResponse { Succeeded = true, Watched = new WatchedAnswer(watched.Choices, [], []) };
+                case HelperOperation.ChangeWatched when request.Change is { } change:
+                    return new HelperResponse { Succeeded = true, Watched = await watched.ChangeAsync(change, request.By, cancellation) };
+                case HelperOperation.Look:
+                    return new HelperResponse { Succeeded = true, Found = await watched.LookAsync(cancellation) };
                 default:
                     return new HelperResponse(Refused: "There is no such operation.");
             }

@@ -11,8 +11,14 @@ public interface IServerAction
     string Description { get; }
     IReadOnlyList<Parameter> Parameters { get; }
 
+    /// <summary>False while there is nothing here that it could act on.</summary>
+    bool IsOffered => true;
+
     /// <summary>Whether a person has to approve every run, whatever the modes say.</summary>
     bool AlwaysAsks => false;
+
+    /// <summary>The same for some targets only: what was added on the dashboard never runs on its own.</summary>
+    bool AlwaysAsksFor(IReadOnlyDictionary<string, string> arguments) => AlwaysAsks;
 
     /// <summary>It only changes what Guardkeep remembers, so it also works in a dry run.</summary>
     bool OnlyRemembers => false;

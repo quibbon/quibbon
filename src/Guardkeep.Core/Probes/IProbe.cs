@@ -10,6 +10,9 @@ public interface IProbe
     string Description { get; }
     IReadOnlyList<Parameter> Parameters { get; }
 
+    /// <summary>False while there is nothing here that it could look at.</summary>
+    bool IsOffered => true;
+
     /// <exception cref="RejectedException">The arguments are not allowed.</exception>
     Task<string> RunAsync(Arguments arguments, CancellationToken cancellation);
 }
@@ -27,7 +30,7 @@ public sealed class ProbeCatalog(Func<IReadOnlyList<IProbe>> probes)
     }
 
     /// <summary>On a hub, the list changes with the servers that are connected.</summary>
-    public IReadOnlyList<IProbe> All => probes();
+    public IReadOnlyList<IProbe> All => probes().Where(p => p.IsOffered).ToList();
 
     private static Func<IReadOnlyList<IProbe>> Fixed(IEnumerable<IProbe> probes)
     {

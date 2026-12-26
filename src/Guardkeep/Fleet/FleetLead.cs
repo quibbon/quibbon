@@ -79,7 +79,7 @@ internal sealed class FleetHarness(Hub hub) : IHarness
         FleetOffers.Merge(hub.Members.Where(m => m is { IsOnline: true, IsManaged: true }).Select(m => (m.Name, m.Summary!.Actions))).Select(o => new FleetAction(o)).ToList<IServerAction>();
 
     public ActionMode Mode(string action) => ActionMode.Ask;
-    public bool TryTakeAutomaticRun(string action) => false;
+    public bool TryTakeAutomaticRun(string action, IReadOnlyDictionary<string, string> arguments) => false;
 
     public async Task<ActionPreview> PlanAsync(string name, IReadOnlyDictionary<string, string> arguments, ActionContext context, CancellationToken cancellation)
     {

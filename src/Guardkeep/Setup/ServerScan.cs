@@ -26,7 +26,7 @@ public sealed record ScanResult(
 }
 
 /// <summary>Looks at what runs on this server, to propose settings for it. It only reads.</summary>
-public sealed partial class ServerScan(IProcessRunner runner, DockerClient docker, WebsiteChecker websites)
+public sealed partial class ServerScan(IProcessRunner runner, DockerClient docker, WebsiteChecker? websites = null)
 {
     public const string OllamaUrl = "http://localhost:11434";
     private const string RunAs = "{runAs}";
@@ -43,7 +43,21 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
 
     private static readonly string[] KnownWindows = ["W3SVC", "MSSQLSERVER", "SQLSERVERAGENT", "MySQL", "MySQL80", "MySQL84", "MariaDB", "Redis", "RabbitMQ", "MongoDB", "Tomcat9", "Tomcat10", "docker", "sshd", "DNS", "NTDS"];
 
-    public async Task<ScanResult> RunAsync(CancellationToken cancellation)
+    private sealed record Parts(List<string> Services, List<string> Containers, List<string> Web, List<KitUse> Kits, bool HasDocker, List<string> Notes)
+    {
+        public string? WebServer => Web.Distinct().ToList() is [var only] ? only : null;
+
+        public IReadOnlyList<string> All => [.. Services, .. Containers.Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Only what the dashboard can add, for the page "Watched". Nothing goes out on the network.</summary>
+    public async Task<FoundHere> LookAsync(CancellationToken cancellation)
+    {
+        var parts = await PartsAsync(cancellation);
+        return new FoundHere(parts.All, OperatingSystem.IsWindows() ? [] : LinuxHosts(parts.Notes), parts.WebServer, parts.Notes);
+    }
+
+    private async Task<Parts> PartsAsync(CancellationToken cancellation)
     {
         var notes = new List<string>();
         var services = OperatingSystem.IsWindows() ? await WindowsServicesAsync(cancellation) : await LinuxServicesAsync(notes, cancellation);
@@ -71,7 +85,14 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
             if (hasDocker || File.Exists("/var/run/docker.sock")) notes.Add($"The containers could not be read. {e.Message}");
         }
 
-        var webServer = web.Distinct().ToList() is [var only] ? only : null;
+        return new Parts(services, containers, web, kits, hasDocker, notes);
+    }
+
+    public async Task<ScanResult> RunAsync(CancellationToken cancellation)
+    {
+        if (websites is null) throw new InvalidOperationException("The setup visits the websites.");
+        var parts = await PartsAsync(cancellation);
+        var (web, notes) = (parts.Web, parts.Notes);
         var hosts = OperatingSystem.IsWindows() ? [] : LinuxHosts(notes);
         var answers = await Task.WhenAll(hosts.Select(async h => (Host: h, (await websites.CheckAsync(new WebsiteSettings { Name = h, Url = $"https://{h}/" }, cancellation)).Up)));
 
@@ -97,8 +118,8 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
         var hasFirewall = OperatingSystem.IsWindows() || IptablesFirewall.IsInstalled;
         if (!hasFirewall) notes.Add($"{IptablesFirewall.Missing}. Then set harness.firewall.enabled to true in the settings.");
 
-        return new ScanResult([.. services, .. containers.Order(StringComparer.Ordinal)], webServer, Hosts(true), Hosts(false), logs, directories, cleanup, hasDocker,
-            hasFirewall, OperatorAddress(), await OllamaModelsAsync(cancellation), notes) { Kits = kits };
+        return new ScanResult(parts.All, parts.WebServer, Hosts(true), Hosts(false), logs, directories, cleanup, parts.HasDocker,
+            hasFirewall, OperatorAddress(), await OllamaModelsAsync(cancellation), notes) { Kits = parts.Kits };
 
         List<string> Hosts(bool up) => answers.Where(a => a.Up == up).Select(a => a.Host).ToList();
         static List<NamedPath> Existing(params (string Name, string Path)[] files) => files.Where(f => File.Exists(f.Path)).Select(f => new NamedPath { Name = f.Name, Path = f.Path }).ToList();

@@ -33,6 +33,7 @@ public sealed class ContainerUsageProbe(Settings settings, DockerClient docker) 
 {
     public string Name => "container_usage";
     public string Description => "The CPU, memory, log size and restarts of the monitored containers.";
+    public bool IsOffered => settings.Monitor.Services.Exists(ServiceNames.IsContainer);
     public IReadOnlyList<Parameter> Parameters => [];
 
     public async Task<string> RunAsync(Arguments arguments, CancellationToken cancellation)

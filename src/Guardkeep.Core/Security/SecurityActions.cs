@@ -135,13 +135,14 @@ public sealed class ClosePortAction(Settings settings, AccessReader reader, Serv
     }
 }
 
-public sealed class IsolateContainerAction(DockerClient docker, ServerChanges changes) : IServerAction
+public sealed class IsolateContainerAction(Settings settings, DockerClient docker, ServerChanges changes) : IServerAction
 {
     private static readonly string[] Endpoint = ["IPAMConfig", "Links", "Aliases", "DriverOpts"];
 
     public string Name => "isolate_container";
     public string Description => "Takes a container off all its networks, so that nobody reaches it and it reaches nobody. It goes on running, so that a person can look at it later.";
     public bool AlwaysAsks => true;
+    public bool IsOffered => settings.Monitor.Services.Exists(s => ServiceNames.IsContainer(s) && !settings.Monitor.IsAddedService(s));
     public IReadOnlyList<Parameter> Parameters => [new("container", "The name of the container")];
 
     public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)

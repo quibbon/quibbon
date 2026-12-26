@@ -32,10 +32,10 @@ dotnet publish src/Guardkeep -r linux-x64
 ## Linux
 
 ```
-scp guardkeep-0.19.0-linux-x64.tar.gz my-server:
+scp guardkeep-0.20.0-linux-x64.tar.gz my-server:
 ssh my-server
-tar xzf guardkeep-0.19.0-linux-x64.tar.gz
-sudo sh guardkeep-0.19.0-linux-x64/install.sh
+tar xzf guardkeep-0.20.0-linux-x64.tar.gz
+sudo sh guardkeep-0.20.0-linux-x64/install.sh
 ```
 
 The installer
@@ -80,7 +80,8 @@ It does the same as on Linux. The settings are in `C:\ProgramData\guardkeep\guar
 
 ## After the installation
 
-1. **Look through the settings.** The setup adds what it finds, not what matters to you. Remove what Guardkeep should not watch or restart.
+1. **Look through what is watched**, under "Watched" on the dashboard, and through the settings. The setup adds what it finds, not what matters to you.
+   Remove what Guardkeep should not watch or restart.
 2. **Add your own address** to `harness.firewall.neverBlock`. The setup adds the one you are connected from over SSH.
 3. **Set keys outside the settings file**, in `/etc/guardkeep/guardkeep.env` on Linux or as system environment variables on Windows:
    `GUARDKEEP_LLM__APIKEY`, `GUARDKEEP_TELEGRAM__TOKEN`.
@@ -212,7 +213,8 @@ The hub is the Guardkeep whose dashboard shows all servers. It has `"hub": { "en
    sudo ufw allow 5089/tcp
    New-NetFirewallRule -DisplayName guardkeep -Direction Inbound -Protocol TCP -LocalPort 5089 -Action Allow
    ```
-4. Paste the line that the command showed into the hub's dashboard and give the server a name.
+4. Paste the line that the command showed into the hub's dashboard and give the server a name. With `--manage`, the page then shows what runs on the
+   server, and you tick what Guardkeep should watch.
 
 **The server calls the hub.** Use this when the server is behind a router and the hub has a public address. Set
 `"hub": { "enabled": true, "acceptCalls": true }` on the hub and open TCP port 5089 there. The command then has the address of the hub in front:
@@ -234,6 +236,9 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.20.0:** nothing to do. The dashboard can now also change which services, containers and websites are watched, and so can a hub
+with `--manage`. If only the settings file should decide that, add `"changeOnDashboard": false` to `monitor`. Update the hub and the server for this page.
+
 **From a version before 0.18.0:** nothing to do. A server with alerts of its own now also tells you when its hub is away. `guardkeep check` says whether
 addresses can be blocked in the firewall, and counts it as a problem when the settings switch blocking on but `iptables` is not installed.
 
@@ -244,7 +249,7 @@ code, the hub first, and the package into the folder `publish` there:
 { "wsl": true, "servers": ["home-server", "web-server"] }
 ```
 
-Then `.\update.ps1 0.19.0` copies the package to all of them and installs it on one after the other. You only type the sudo passwords. If a
+Then `.\update.ps1 0.20.0` copies the package to all of them and installs it on one after the other. You only type the sudo passwords. If a
 server fails, the ones after it stay as they are, and the same command goes on from there. `"wsl": false` uses the ssh of Windows.
 
 **One server:**

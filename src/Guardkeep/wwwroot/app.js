@@ -246,7 +246,7 @@ function chart(title, lines, times, top, format) {
 
 // The frame.
 
-const tabs = { overview: 'Overview', problems: 'Problems', tasks: 'Tasks', messages: 'Messages', safety: 'Safety' };
+const tabs = { overview: 'Overview', problems: 'Problems', tasks: 'Tasks', watched: 'Watched', messages: 'Messages', safety: 'Safety' };
 
 function showPage() {
   const card = cardOf(at.server), all = at.server === 'fleet';
@@ -289,7 +289,7 @@ function showPage() {
   const waitingHere = card.waiting;
   show('tabs', [at.server, at.tab, state === null, waitingHere], () => state === null ? [] : Object.entries(tabs).map(([id, name]) => el('a', { href: link(at.server, id), 'data-k': id, 'aria-current': id === at.tab ? 'page' : null }, name, id === 'problems' && waitingHere > 0 ? [' ', el('span', { class: 'count' }, waitingHere)] : null)));
   if (state === null) return show('content', ['away', card.name, card.problem], () => el('section', { class: 'card' }, el('h2', {}, 'No connection to this server'), el('p', {}, card.problem || 'It appears here again as soon as it is connected.'), isPhone ? null : removal(card)));
-  ({ overview: showOverview, problems: showProblems, tasks: showTasks, messages: showMessages, safety: showSafety })[at.tab](card);
+  ({ overview: showOverview, problems: showProblems, tasks: showTasks, watched: showWatched, messages: showMessages, safety: showSafety })[at.tab](card);
 }
 
 // All servers.
@@ -361,6 +361,7 @@ function showOverview(card) {
     const m = now.machine, times = state.history.map(h => h.at);
     const names = { notFound: 'not found', stoppedOnPurpose: 'stopped on purpose' };
     const watched = (now.watches ?? []).flatMap(w => [...w.findings.map(f => el('p', { class: 'warn' }, f.title)), ...w.lines.map(l => el('p', { class: 'quiet' }, l)), w.problem ? el('p', { class: 'warn' }, `${w.id} could not be read: ${w.problem}`) : null]).filter(Boolean);
+    const choose = state.watched ? el('a', { class: 'quiet', href: link(card.name, 'watched'), 'data-k': 'choose' }, 'Choose what is watched') : null;
     const traffic = state.history.flatMap(h => [h.networkIn ?? 0, h.networkOut ?? 0]);
     return [
       openCard,
@@ -371,9 +372,9 @@ function showOverview(card) {
       times.length < 2 ? null : el('div', { class: 'pair' },
         chart('CPU and memory', [{ name: 'cpu', label: 'CPU', values: state.history.map(h => h.cpu) }, { name: 'memory', label: 'Memory', values: state.history.map(h => h.memory) }], times, 100, percent),
         state.history[0].networkIn == null ? null : chart('Network', [{ name: 'in', label: 'In', values: state.history.map(h => h.networkIn) }, { name: 'out', label: 'Out', values: state.history.map(h => h.networkOut) }], times, Math.max(1024, ...traffic), speed)),
-      now.services.length + now.websites.length === 0 ? null : el('div', { class: 'pair' },
-        now.services.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Services'), el('ul', { class: 'states' }, now.services.map(s => el('li', {}, el('span', {}, s.name.replace(/^docker:/, '')), el('span', { class: s.state === 'running' ? 'good' : s.state === 'stoppedOnPurpose' ? 'warn' : 'bad' }, names[s.state] ?? s.state))))),
-        now.websites.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Websites'), el('ul', { class: 'states' }, now.websites.map(w => el('li', {}, el('span', {}, w.name), el('span', { class: w.up ? 'good' : 'bad' }, w.up ? `${w.latencyMs} ms` : 'down')))))),
+      now.services.length + now.websites.length === 0 ? (choose ? el('section', { class: 'card' }, el('p', { class: 'quiet' }, 'No service and no website is watched here yet. ', choose)) : null) : el('div', { class: 'pair' },
+        now.services.length === 0 ? null : el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Services'), choose), el('ul', { class: 'states' }, now.services.map(s => el('li', {}, el('span', {}, s.name.replace(/^docker:/, '')), el('span', { class: s.state === 'running' ? 'good' : s.state === 'stoppedOnPurpose' ? 'warn' : 'bad' }, names[s.state] ?? s.state))))),
+        now.websites.length === 0 ? null : el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Websites'), now.services.length === 0 ? choose : null), el('ul', { class: 'states' }, now.websites.map(w => el('li', {}, el('span', {}, w.name), el('span', { class: w.up ? 'good' : 'bad' }, w.up ? `${w.latencyMs} ms` : 'down')))))),
       watched.length === 0 ? null : el('section', { class: 'card lines' }, el('h2', {}, 'Also watched'), watched)];
   });
 }
@@ -400,6 +401,124 @@ function showTasks(card) {
         editable ? el('button', { class: 'small', 'data-k': `pause ${a.name}`, onclick: e => act(e, card.name, `${path(a)}/pause`, a.isPaused ? 'off' : 'on') }, a.isPaused ? 'Resume' : 'Pause') : null,
         editable && a.isOwn ? el('button', { class: 'small', onclick: () => editTask(a, state.timeZone) }, 'Change') : null,
         editable && a.isOwn ? el('button', { class: 'small', onclick: e => { if (confirm(`Delete the task "${a.name}"?`)) act(e, card.name, `${path(a)}/delete`); } }, 'Delete') : null))))));
+}
+
+// What is watched. The ticks wait here until they are saved.
+
+let picks = { server: '', of: {} }, looks = {}, looking = '', told = {}, fresh = '';
+const nameOf = key => key.slice(key.indexOf(':') + 1);
+
+function watchList(name) {
+  const w = state.watched, look = looks[name], list = [];
+  const states = { running: ['good', 'running'], stopped: ['bad', 'stopped'], stoppedOnPurpose: ['warn', 'stopped on purpose'], notFound: ['bad', 'not found'] };
+  for (const s of w.services) {
+    const at = state.now?.services.find(n => n.name === s.name)?.state;
+    list.push({ key: `service:${s.name}`, isOn: true, isAdded: s.isAdded, status: states[at] ?? ['quiet', at ?? 'not checked yet'] });
+  }
+  for (const s of w.websites) {
+    const at = state.now?.websites.find(n => n.name === s.name);
+    list.push({ key: `website:${s.name}`, isOn: true, isAdded: s.isAdded, url: s.url, status: !at ? ['quiet', 'not checked yet'] : at.up ? ['good', `${at.latencyMs} ms`] : ['bad', 'down'] });
+  }
+  for (const key of w.off) list.push({ key, isOff: true, status: ['quiet', 'not watched'] });
+  const isNew = key => !list.some(e => e.key.toLowerCase() === key.toLowerCase());
+  for (const s of look?.services ?? []) if (isNew(`service:${s}`)) list.push({ key: `service:${s}`, isFound: true, works: true, status: ['quiet', 'found, not watched'] });
+  for (const s of look?.websites ?? []) if (isNew(`website:${s.name}`)) list.push({ key: `website:${s.name}`, isFound: true, works: s.works, url: s.url, service: s.service, status: [s.works ? 'quiet' : 'warn', s.text] });
+  // Services first, then containers, and the same place whether watched or not.
+  const rank = e => `${e.key.startsWith('service:docker:') ? 1 : 0} ${nameOf(e.key).toLowerCase()}`;
+  return list.sort((a, b) => rank(a) < rank(b) ? -1 : 1);
+}
+
+function showWatched(card) {
+  const w = state.watched, may = mayChange(card) && w?.mayChange;
+  if (picks.server !== card.name) picks = { server: card.name, of: {} };
+  if (!w) return show('content', [at], () => el('p', { class: 'quiet' }, 'Update this server to choose here what is watched.'));
+  if (may && fresh === card.name && looking === '') lookAround(card.name);
+  const list = watchList(card.name), look = looks[card.name];
+  const isOn = e => picks.of[e.key] ?? !!e.isOn, changed = list.filter(e => isOn(e) !== !!e.isOn);
+  const line = e => el('li', {}, el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: isOn(e), disabled: !may, 'data-k': e.key, onclick: ev => { picks.of[e.key] = ev.target.checked; showWatched(card); } }),
+    el('span', {}, nameOf(e.key).replace(/^docker:/, ''), el('span', { class: 'quiet' }, [e.key.startsWith('service:docker:') ? 'container' : null, e.url && e.url !== `https://${nameOf(e.key)}/` ? e.url : null, e.isAdded ? 'added here' : null].filter(Boolean).map(t => ` · ${t}`).join('')))), el('span', { class: e.status[0] }, e.status[1]));
+  const part = (title, kind, none) => {
+    const lines = list.filter(e => e.key.startsWith(kind));
+    return el('section', { class: 'card' }, el('h2', {}, title), lines.length === 0 ? el('p', { class: 'quiet' }, none) : el('ul', { class: 'items watch' }, lines.map(line)));
+  };
+  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.mayChange], () => [
+    el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'What is watched here'), may ? el('div', { class: 'row' },
+      el('button', { class: 'small', 'data-k': 'look', disabled: looking !== '', onclick: () => lookAround(card.name) }, looking === card.name ? 'Looking…' : 'Look for more'),
+      el('button', { class: 'small', 'data-k': 'add-watch', onclick: addWatch }, 'Add by name')) : null),
+      el('p', { class: 'quiet' }, !w.mayChange ? 'The settings file of this server says that this can only be changed there.'
+        : isPhone ? 'You can change this on a computer.'
+        : !may ? 'Only a hub that may manage this server can change this here.'
+        : `Tick what ${product} should watch, then save. Everything is tried first. If something you added here stops, ${product} may offer to restart it, but always asks you.`),
+      look && looking === '' && !told[card.name] ? el('p', { role: 'status' }, list.some(e => e.isFound) ? `Found ${count(list.filter(e => e.isFound).length, 'thing')} that ${list.filter(e => e.isFound).length === 1 ? 'is' : 'are'} not watched yet.` : 'Everything that was found is in the list already.') : null,
+      (look?.notes ?? []).map(n => el('p', { class: 'warn' }, n)),
+      told[card.name] ? el('p', { class: told[card.name].isWrong ? 'bad' : 'good', role: 'status' }, told[card.name].text) : null,
+      changed.length === 0 ? null : el('div', { class: 'row after' }, el('button', { class: 'primary', 'data-k': 'save', onclick: e => savePicks(e, card.name) }, `Save ${count(changed.length, 'change')}`), el('button', { 'data-k': 'discard', onclick: () => { picks.of = {}; showWatched(card); } }, 'Discard'))),
+    el('div', { class: 'pair' }, part('Services and containers', 'service:', 'None yet.'), part('Websites', 'website:', 'None yet.')),
+    el('p', { class: 'quiet' }, 'Disks, databases, certificates, backups, log files and what may be done without asking are in the settings file on the server.')]);
+}
+
+async function lookAround(server) {
+  looking = server;
+  delete told[server];
+  if (at.server === server && at.tab === 'watched' && state?.watched) showWatched(cardOf(server));
+  const response = await call(on(server, '/look'), {}).catch(() => null);
+  if (response?.ok) {
+    looks[server] = await response.json();
+    // Right after a server was added, what works is ticked, and the person takes away what is not wanted.
+    if (fresh === server && picks.server === server && at.server === server) for (const e of watchList(server)) if (e.isFound && e.works) picks.of[e.key] ??= true;
+  } else told[server] = { isWrong: true, text: response ? await message(response) : 'The server could not be asked. Try again.' };
+  if (fresh === server) fresh = '';
+  looking = '';
+  refresh();
+}
+
+/** @returns {Promise<string>} Why it did not work, or nothing. */
+async function changeWatched(server, change) {
+  const send = anyway => call(on(server, '/watched'), { text: JSON.stringify({ ...change, anyway }) });
+  try {
+    let response = await send(false);
+    if (response.status === 409) {
+      const doubts = await message(response);
+      if (!confirm(`${doubts}\n\nSave it anyway?`)) return doubts;
+      response = await send(true);
+    }
+    if (!response.ok) return await message(response);
+    told[server] = { text: ['Saved.', ...(await response.json()).lines].join(' ') };
+    return '';
+  } catch {
+    return 'The server could not be asked. Try again.';
+  }
+}
+
+async function savePicks(event, server) {
+  event.currentTarget.disabled = true;
+  const chosen = watchList(server).filter(e => (picks.of[e.key] ?? !!e.isOn) !== !!e.isOn), added = chosen.filter(e => e.isFound);
+  const services = added.filter(e => e.key.startsWith('service:')).map(e => nameOf(e.key)), restore = chosen.filter(e => e.isOff).map(e => e.key), remove = chosen.filter(e => e.isOn).map(e => e.key);
+  const watched = service => services.includes(service) || restore.includes(`service:${service}`) || state.watched.services.some(s => s.name === service) && !remove.includes(`service:${service}`);
+  const wrong = await changeWatched(server, { services, restore, remove, websites: added.filter(e => e.url).map(e => ({ name: nameOf(e.key), url: e.url, service: watched(e.service) ? e.service : '' })) });
+  if (wrong) told[server] = { isWrong: true, text: `Nothing was changed. ${wrong}` };
+  else if (picks.server === server) picks.of = {};
+  await refresh();
+  // The same data would leave the button as it is.
+  delete $('content').dataset.key;
+  if (at.server === server && at.tab === 'watched' && state?.watched) showWatched(cardOf(server));
+}
+
+function addWatch() {
+  $('watch-form').reset();
+  $('watch-service').replaceChildren(el('option', { value: '' }, 'I do not know'), ...state.watched.services.map(s => el('option', { value: s.name }, s.name.replace(/^docker:/, ''))));
+  $('watch-error').textContent = '';
+  showWatchParts();
+  $('watch').showModal();
+}
+
+function showWatchParts() {
+  const isSite = $('watch-kind').value === 'website';
+  $('watch-site').hidden = !isSite;
+  $('watch-url').required = isSite;
+  $('watch-name').required = !isSite;
+  $('watch-name-label').textContent = isSite ? 'Name on this page (optional)' : $('watch-kind').value === 'container' ? 'Name of the container' : 'Name of the service';
+  $('watch-name').maxLength = isSite ? 60 : 256;
 }
 
 function showMessages(card) {
@@ -607,7 +726,30 @@ $('add-form').addEventListener('submit', async e => {
   if (!response.ok) { $('add-message').textContent = await message(response); return; }
   $('new-name').value = $('new-line').value = '';
   $('add').close();
-  location.hash = link(name);
+  // As soon as it is connected, the page shows what runs there.
+  fresh = name;
+  location.hash = link(name, 'watched');
+});
+$('watch-kind').addEventListener('change', showWatchParts);
+$('watch-cancel').addEventListener('click', () => $('watch').close());
+$('watch-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const kind = $('watch-kind').value, name = $('watch-name').value.trim(), server = at.server, button = $('watch-save');
+  let change;
+  if (kind === 'website') {
+    const url = $('watch-url').value.trim();
+    change = { websites: [{ name: name || (URL.canParse(url) ? new URL(url).host : ''), url, contains: $('watch-contains').value.trim(), service: $('watch-service').value }] };
+  } else change = { services: [kind === 'container' ? `docker:${name}` : name] };
+  button.disabled = true;
+  button.textContent = 'Trying it…';
+  $('watch-error').textContent = '';
+  const wrong = await changeWatched(server, change);
+  button.disabled = false;
+  button.textContent = 'Try and save';
+  $('watch-error').textContent = wrong;
+  if (wrong) return;
+  $('watch').close();
+  refresh();
 });
 $('add-cancel').addEventListener('click', () => $('add').close());
 $('updates-cancel').addEventListener('click', () => $('updates').close());

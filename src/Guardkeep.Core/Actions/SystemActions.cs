@@ -186,10 +186,11 @@ public sealed class RunBackupAction(Settings settings, FreeRunner runner, TimePr
 /// <summary>Empties the log that Docker keeps of a container.</summary>
 public sealed class TrimContainerLogAction(Settings settings, DockerClient docker) : IServerAction
 {
-    public static IReadOnlyList<string> Choices(Settings settings) => settings.Monitor.Services.Where(ServiceNames.IsContainer).ToList();
+    public static IReadOnlyList<string> Choices(Settings settings) => settings.Monitor.Services.Where(s => ServiceNames.IsContainer(s) && !settings.Monitor.IsAddedService(s)).ToList();
 
     public string Name => "trim_container_log";
     public string Description => "Frees disk space by emptying the log that Docker keeps of a container. What is in it is lost. The container keeps running.";
+    public bool IsOffered => Choices(settings).Count > 0;
     public bool AlwaysAsks => true;
     public IReadOnlyList<Parameter> Parameters => [new("container", "The container", Choices(settings))];
 
@@ -219,6 +220,8 @@ public sealed class RenewCertificateAction(Settings settings, FreeRunner runner,
 
     public string Name => "renew_certificate";
     public string Description => "Renews the certificate of a website with certbot, if it is due, and has the web server use it.";
+    public bool IsOffered => Choices(settings).Count > 0;
+    public bool AlwaysAsksFor(IReadOnlyDictionary<string, string> arguments) => settings.Monitor.IsAddedWebsite(arguments.GetValueOrDefault("website", ""));
     public IReadOnlyList<Parameter> Parameters => [new("website", "The website", Choices(settings).Select(w => w.Name).ToList())];
 
     public Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)

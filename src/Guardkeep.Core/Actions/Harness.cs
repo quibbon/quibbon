@@ -27,7 +27,7 @@ public interface IHarness
     ActionMode Mode(string action);
 
     /// <summary>True when the action may run now without a person, which also uses up one of the automatic runs of this hour.</summary>
-    bool TryTakeAutomaticRun(string action);
+    bool TryTakeAutomaticRun(string action, IReadOnlyDictionary<string, string> arguments);
 
     /// <summary>Validates a request and describes it. Changes nothing.</summary>
     /// <exception cref="RejectedException">There is no such action, it is off, or the arguments are not allowed.</exception>
@@ -59,7 +59,7 @@ public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings 
 
     public bool DryRun => settings.DryRun;
 
-    public IReadOnlyList<IServerAction> Available => _all.Where(a => Mode(a.Name) != ActionMode.Off).ToList();
+    public IReadOnlyList<IServerAction> Available => _all.Where(a => a.IsOffered && Mode(a.Name) != ActionMode.Off).ToList();
 
     public ActionMode Mode(string action) => settings.Modes.GetValueOrDefault(action) switch
     {
@@ -86,9 +86,9 @@ public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings 
         }
     }
 
-    public bool TryTakeAutomaticRun(string action)
+    public bool TryTakeAutomaticRun(string action, IReadOnlyDictionary<string, string> arguments)
     {
-        if (DryRun || Mode(action) != ActionMode.Auto) return false;
+        if (DryRun || Mode(action) != ActionMode.Auto || _all.Find(a => a.Name == action)?.AlwaysAsksFor(arguments) == true) return false;
         var now = clock.GetUtcNow();
         lock (_automatic)
         {

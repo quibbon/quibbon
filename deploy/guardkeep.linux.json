@@ -8,6 +8,8 @@
     // A container is "docker:" and its name.
     "services": ["nginx", "postgresql"],
     "websites": [{ "name": "shop", "url": "https://www.example.com/", "downMinutes": 1, "slowMs": 3000, "slowMinutes": 5, "contains": "Add to cart", "log": "nginx-error", "service": "nginx" }],
+    // Whether services, containers and websites can also be added and removed on the dashboard, under "Watched".
+    "changeOnDashboard": true,
     "cpu": { "percent": 95, "minutes": 15 },
     "memory": { "percent": 90, "minutes": 10 },
     "disk": { "percent": 90 },

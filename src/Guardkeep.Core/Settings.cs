@@ -147,6 +147,23 @@ public sealed class MonitorSettings
     /// <summary>Services of the operating system, and containers as <c>docker:name</c>.</summary>
     public List<string> Services { get; set; } = [];
     public List<WebsiteSettings> Websites { get; set; } = [];
+
+    /// <summary>Whether services, containers and websites can also be added and removed on the dashboard. Everything else needs this file.</summary>
+    public bool ChangeOnDashboard { get; set; } = true;
+
+    /// <summary>What this file names, once the choices of the dashboard are in <see cref="Services"/> and <see cref="Websites"/> too.</summary>
+    internal WatchedInFile? InFile { get; set; }
+    internal IReadOnlySet<string> AddedServices { get; set; } = new HashSet<string>();
+    internal IReadOnlySet<string> AddedWebsites { get; set; } = new HashSet<string>();
+
+    /// <summary>Whether the dashboard added it. The settings file does not name it.</summary>
+    public bool IsAddedService(string name) => AddedServices.Contains(name);
+
+    public bool IsAddedWebsite(string name) => AddedWebsites.Contains(name);
+
+    /// <summary>Those that are watched, and those of this file that are not wanted.</summary>
+    public IEnumerable<WebsiteSettings> KnownWebsites() => Websites.Concat(InFile?.Websites ?? []);
+
     public ThresholdSettings Cpu { get; set; } = new() { Percent = 95, Minutes = 15 };
     public ThresholdSettings Memory { get; set; } = new() { Percent = 90, Minutes = 10 };
 
