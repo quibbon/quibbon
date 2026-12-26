@@ -13,6 +13,7 @@ using Guardkeep.Incidents;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
 namespace Guardkeep.Phones;
@@ -83,7 +84,10 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
             o.Limits.MaxConcurrentConnections = 1000;
             o.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
             o.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(1);
-            o.ListenAnyIP(_url.Port, l =>
+            if (LinkPort.OnlyThisComputer) o.Listen(IPAddress.Loopback, _url.Port, Answer);
+            else o.ListenAnyIP(_url.Port, Answer);
+
+            void Answer(ListenOptions l)
             {
                 // Before anything is read.
                 l.Use(next => connection => connection.RemoteEndPoint is IPEndPoint { Address: var address } && MayCall(address, settings.Phone) ? _callers.ServeAsync(address, () => next(connection)) : Task.CompletedTask);
@@ -95,7 +99,7 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
                         ? ValueTask.FromResult(new SslServerAuthenticationOptions { ServerCertificateContext = certificate })
                         : throw new AuthenticationException("There is no certificate for this name."),
                 });
-            });
+            }
         });
 
         var services = builder.Services;

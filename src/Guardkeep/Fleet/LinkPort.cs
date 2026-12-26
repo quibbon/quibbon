@@ -15,6 +15,10 @@ public sealed class LinkPort(int port, Identity me, Predicate<string> isKnown, F
     private const int MaxOpeningPerAddress = 4;
     private static readonly TimeSpan BetweenWarnings = TimeSpan.FromMinutes(10);
 
+    /// <summary>Only for the tests on Windows, where the firewall asks the person at the screen about every program that others could call.
+    /// It is no setting, because servers, PCs and phones could not connect then.</summary>
+    internal static bool OnlyThisComputer { get; set; }
+
     private readonly Lock _lock = new();
     private readonly Dictionary<IPAddress, int> _opening = [];
     private int _openingInAll;
@@ -65,8 +69,9 @@ public sealed class LinkPort(int port, Identity me, Predicate<string> isKnown, F
 
     private TcpListener Listen()
     {
-        var listener = new TcpListener(Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any, port);
-        if (Socket.OSSupportsIPv6) listener.Server.DualMode = true;
+        var all = Socket.OSSupportsIPv6 && !OnlyThisComputer;
+        var listener = new TcpListener(OnlyThisComputer ? IPAddress.Loopback : all ? IPAddress.IPv6Any : IPAddress.Any, port);
+        if (all) listener.Server.DualMode = true;
         // On Windows another program could otherwise take the port over.
         if (OperatingSystem.IsWindows()) listener.ExclusiveAddressUse = true;
         try
