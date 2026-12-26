@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>How Guardkeep works</title>
+<!-- One night in 23 seconds. animation.js draws it picture by picture with draw(seconds). Opened in a browser, it plays by itself. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #0d2b25; }
+  #stage { position: relative; width: 1200px; height: 675px; overflow: hidden; background: #0d2b25; color: #eaf5f1; font: 26px/1.4 "Segoe UI", system-ui, sans-serif; }
+  #stage > * { position: absolute; }
+  #clock { left: 70px; top: 48px; font: 600 62px/1 ui-monospace, "Cascadia Mono", monospace; letter-spacing: -2px; }
+  #tower { left: 90px; top: 150px; width: 320px; height: 320px; }
+  #sleep { left: 372px; top: 150px; color: #5fd3b3; font-weight: 700; }
+  #sleep span { position: absolute; }
+  #servers { left: 70px; top: 560px; display: flex; gap: 12px; }
+  .server { display: flex; align-items: center; gap: 9px; background: #14382f; border-radius: 10px; padding: 9px 15px; font-size: 21px; }
+  .server i { width: 13px; height: 13px; border-radius: 50%; background: #62c983; }
+  .words { left: 500px; top: 175px; width: 630px; }
+  .words h1 { font-size: 46px; line-height: 1.15; letter-spacing: -1px; }
+  .words p { margin-top: 18px; font-size: 27px; color: #b4cfc6; }
+  .words.narrow { width: 285px; top: 130px; }
+  .words.narrow h1 { font-size: 38px; }
+  .checks { margin-top: 26px; display: grid; gap: 14px; }
+  .check { background: #14382f; border-radius: 12px; padding: 13px 18px; font-size: 23px; line-height: 1.35; }
+  .check b { color: #5fd3b3; font-weight: 600; display: block; font-size: 19px; }
+  #phone { left: 812px; top: 36px; width: 350px; height: 741px; border-radius: 40px; border: 7px solid #04120f; overflow: hidden; background: #101413; }
+  #phone img { position: absolute; inset: 0; width: 100%; }
+  #tap { width: 54px; height: 54px; border-radius: 50%; background: #ffc45c; }
+</style>
+<div id="stage">
+  <div id="clock"></div>
+  <svg id="tower" viewBox="0 0 64 64"><path fill="#5fd3b3" d="M11 10a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v5h5v-5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v5h5v-5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v13a4 4 0 0 1-4 4h-1v25a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V27h-1a4 4 0 0 1-4-4z"/><rect x="20" y="27" width="24" height="13" rx="6.500" fill="#0d2b25"/><rect class="eye" fill="#ffc45c"/><rect class="eye" fill="#ffc45c"/></svg>
+  <div id="sleep"><span>z</span><span>z</span><span>z</span></div>
+  <div id="servers"></div>
+
+  <div class="words" data-from="0" data-to="3.600"><h1>Your servers are fine.</h1><p>Plain rules keep watch. The AI sleeps and uses no tokens.</p></div>
+  <div class="words" data-from="3.600" data-to="6.800"><h1>The shop goes down.</h1><p>A rule notices it and wakes the AI.</p></div>
+  <div class="words" style="top:80px" data-from="6.800" data-to="12.400"><h1>It looks for the cause.</h1><p>It can only read. It cannot run commands.</p>
+    <div class="checks">
+      <div class="check" data-at="7.800"><b>The website</b>answers with an error</div>
+      <div class="check" data-at="9"><b>The database</b>has no free connection</div>
+      <div class="check" data-at="10.200"><b>The nightly report</b>holds 87 of 100 and does nothing with them</div>
+    </div></div>
+  <div class="words narrow" data-from="12.400" data-to="16.400"><h1>It suggests a fix.</h1><p>Nothing runs until you say yes. It can only choose from the actions you allowed.</p></div>
+  <div class="words narrow" data-from="16.400" data-to="20"><h1>Fixed, and checked.</h1><p>The shop is back online. Good night.</p></div>
+  <div class="words" data-from="20" data-to="99"><h1 style="font-size:74px">Guardkeep</h1><p>Looks after your servers. Asks before it acts.</p><p style="font-size:23px">Open source. Works with a local AI.</p></div>
+
+  <div id="phone"><img src="../images/phone-problem-dark.png" alt=""><img id="fixed" src="../images/phone-fixed-dark.png" alt=""></div>
+  <div id="tap"></div>
+</div>
+<script>
+  const $ = id => document.getElementById(id), LENGTH = 23, tapAt = 15.6;
+  const part = (t, from, long) => { const x = Math.min(1, Math.max(0, (t - from) / long)); return x * x * (3 - 2 * x); };
+  const names = ['shop', 'mail', 'media', 'staging'];
+  $('servers').append(...names.map(n => { const s = document.createElement('div'); s.className = 'server'; s.append(document.createElement('i'), n); return s; }));
+
+  function draw(t) {
+    const isDown = t >= 3.6 && t < 17.2, awake = part(t, 3.9, .35) - part(t, 20.6, .5);
+    $('clock').textContent = t < 3.6 ? '02:09' : t < 12.4 ? '02:10' : t < 17.2 ? '02:13' : t < 20 ? '02:14' : '02:15';
+    // It looks to the side while it searches, and blinks now and then.
+    const look = part(t, 7.2, .3) * 1.6 - part(t, 12.4, .3) * .6 - part(t, 17.2, .4), blink = [5.6, 11.2, 14.2, 18.6].some(b => t > b && t < b + .16) ? 0 : 1;
+    const open = Math.max(0, awake) * blink, height = 1.7 + open * 5.3, width = 6;
+    document.querySelectorAll('.eye').forEach((e, i) => { for (const [k, v] of Object.entries({ x: (i ? 37 : 27) - width / 2 - .1 + look, y: 33.5 - height / 2, width, height, rx: Math.min(width, height) / 2 })) e.setAttribute(k, v); });
+    const hop = t > 3.9 && t < 4.5 ? Math.sin((t - 3.9) / .6 * Math.PI) * 14 : t > 17.2 && t < 17.8 ? Math.sin((t - 17.2) / .6 * Math.PI) * 18 : 0;
+    $('tower').style.transform = `translateY(${-hop}px)`;
+    [...$('sleep').children].forEach((z, i) => { const p = ((t / 2.4 + i / 3) % 1); z.style.cssText = `font-size:${22 + p * 26}px;left:${p * 50}px;top:${70 - p * 80}px;opacity:${Math.sin(p * Math.PI) * (1 - Math.max(0, Math.min(1, awake)))}`; });
+    const light = $('servers').children[0];
+    light.firstChild.style.background = isDown ? '#ff6f61' : '#62c983';
+    light.style.boxShadow = isDown ? `0 0 0 ${2 + Math.sin(t * 5) * 1}px #ff6f61` : 'none';
+    for (const w of document.querySelectorAll('.words')) {
+      const from = Number(w.dataset.from), to = Number(w.dataset.to), come = from === 0 ? 1 : part(t, from + .15, .35);
+      w.style.opacity = come * (1 - part(t, to - .2, .3));
+      w.style.transform = `translateY(${(1 - come) * 16}px)`;
+    }
+    for (const c of document.querySelectorAll('.check')) { const p = part(t, Number(c.dataset.at), .35); c.style.opacity = p; c.style.transform = `translateX(${(1 - p) * 24}px)`; }
+    const here = part(t, 12.3, .5) - part(t, 19.8, .4);
+    $('phone').style.transform = `translateY(${(1 - here) * 680}px)`;
+    $('phone').style.visibility = here > 0 ? 'visible' : 'hidden';
+    $('fixed').style.opacity = part(t, 17, .3);
+    const tap = part(t, tapAt - .7, .5), done = part(t, tapAt + .2, .4), box = { x: 812 + 7 + 336 * .272, y: 36 + 7 + 336 * 844 / 390 * .515 };
+    $('tap').style.cssText = `left:${box.x - 27 + (1 - tap) * 60}px;top:${box.y - 27 + (1 - tap) * 90}px;opacity:${tap * .75 * (1 - done)};transform:scale(${1 - .3 * part(t, tapAt - .1, .12) + done * 1.2})`;
+  }
+  draw(0);
+  if (!location.hash) { const start = performance.now(); (function next() { draw((performance.now() - start) / 1000 % LENGTH); requestAnimationFrame(next); })(); }
+</script>
+</html>

@@ -1,0 +1,178 @@
+'use strict';
+// The real dashboard with invented servers behind it, for screenshots and for a look without installing anything:
+//   node docs/demo/serve.js        then open http://127.0.0.1:5099
+// Every name, address and number in here is made up. Nothing is measured and nothing is run. It needs only Node.js.
+//
+// The story: at night, the reports of a small shop leave transactions open until its database has no connection left, and the shop is down.
+// Approve the fix, and it recovers. "Reset" is http://127.0.0.1:5099/demo/reset, and /demo/quiet has no problem at all.
+
+const http = require('http'), fs = require('fs'), path = require('path');
+const root = path.join(__dirname, '../../src/Guardkeep/wwwroot');
+const port = Number(process.env.PORT || 5099);
+const version = /<Version>([^<]+)/.exec(fs.readFileSync(path.join(__dirname, '../../Directory.Build.props'), 'utf8'))[1];
+// DEMO_NOW sets the clock, so that pictures always show the same time.
+const offset = process.env.DEMO_NOW ? Date.parse(process.env.DEMO_NOW) - Date.now() : 0;
+const now = () => Date.now() + offset;
+const ago = (minutes, from = now()) => new Date(from - minutes * 60000).toISOString();
+
+const GB = 2 ** 30, MB = 2 ** 20;
+
+/** quiet, found, investigating, waiting, running, verifying, resolved */
+let stage = 'waiting', opened = now() - 3 * 60000, approvedAt = 0;
+const isDown = () => ['found', 'investigating', 'waiting', 'running'].includes(stage);
+
+// Always the same "random" numbers, so that two pictures of the same moment are the same.
+function noise(seed) { let x = seed * 7919 % 2147483647; return () => (x = x * 48271 % 2147483647) / 2147483647; }
+function wave(seed, length, base, swing) {
+  const next = noise(seed);
+  let drift = 0;
+  return Array.from({ length }, (_, i) => { drift = drift * .8 + (next() - .5) * swing; return Math.max(1, base + Math.sin(i / 9 + seed) * swing * .35 + drift); });
+}
+
+const machines = [
+  { name: 'local', machine: 'watchtower', os: 'Debian GNU/Linux 13 (trixie)', cpu: 4, memory: 38, disk: 27, free: 14 * GB, down: 9e3, up: 14e3, days: 41 },
+  { name: 'shop', os: 'Ubuntu 24.04.3 LTS', cpu: 23, memory: 61, disk: 54, free: 71 * GB, down: 412e3, up: 2.9e6, days: 18 },
+  { name: 'mail', os: 'Debian GNU/Linux 13 (trixie)', cpu: 7, memory: 44, disk: 63, free: 88 * GB, down: 61e3, up: 48e3, days: 63 },
+  { name: 'media', os: 'Ubuntu 26.04 LTS', cpu: 36, memory: 57, disk: 81, free: 742 * GB, down: 1.2e6, up: 6.4e6, days: 9 },
+  { name: 'staging', os: 'Ubuntu 24.04.3 LTS', cpu: 11, memory: 49, disk: 46, free: 39 * GB, down: 22e3, up: 31e3, days: 5 },
+];
+
+const trouble = () => ({
+  id: 'demo-shop', ruleKey: 'website-down:shop.example.com', title: 'Website shop.example.com is down', openedAt: new Date(opened).toISOString(), isSilent: false, canBeSilent: true,
+  state: { found: 'queued', investigating: 'investigating', waiting: 'waitingForApproval', running: 'waitingForApproval', verifying: 'verifying', resolved: 'resolved' }[stage],
+});
+
+const at = seconds => new Date(opened + seconds * 1000).toISOString();
+const queries = `  pid  | application   | state               | since
+ 21877 | shop-web      | active              | 00:00:01
+ 22140 | shop-reports  | idle in transaction | 00:47:12
+ 22141 | shop-reports  | idle in transaction | 00:46:58
+ 22143 | shop-reports  | idle in transaction | 00:46:31
+ ... 84 more of shop-reports, idle in transaction`;
+
+function investigation() {
+  const entries = [
+    { at: at(0), kind: 'problem', title: 'Website shop.example.com is down', text: 'https://shop.example.com/ answers with status 500.' },
+    { at: at(0), kind: 'check', title: 'overview, when the problem was found', text: 'CPU 23%, memory 61%, disk / 54%\nnginx: running\nshop-web: running\nshop-db: running\nshop-reports: running\nshop.example.com: status 500' },
+  ];
+  const step = { found: 0, investigating: 2 }[stage] ?? 3;
+  if (step > 0) entries.push({ at: at(9), kind: 'check', title: 'service(name=docker:shop-web), to find out: why the shop answers with an error', text: '02:10:41 ERROR connection to server at "shop-db", port 5432 failed: FATAL: sorry, too many clients already\n02:10:43 ERROR connection to server at "shop-db", port 5432 failed: FATAL: sorry, too many clients already' });
+  if (step > 1) entries.push({ at: at(17), kind: 'check', title: 'shop-db.queries(), to find out: who holds the connections of the database', text: queries });
+  const diagnosis = step < 3 ? null : {
+    summary: 'The shop is down because its database has no free connection. The container `shop-reports` holds 87 of the 100, and has done nothing with them for 47 minutes. Restarting it frees them.',
+    cause: 'The nightly report opens a transaction for each page and never closes it. At 02:10 the limit was reached, and `shop-web` could not connect any more.',
+    severity: 'high',
+    steps: [{ text: 'So that it does not come back, close the transactions in the report job, or let PostgreSQL end forgotten ones.', command: '' }],
+  };
+  if (diagnosis) entries.push({ at: at(26), kind: 'diagnosis', title: '', text: diagnosis.summary });
+  const done = ['verifying', 'resolved'].includes(stage);
+  const preview = 'Restart the container shop-reports, or start it if it is stopped.', result = 'shop-reports was restarted and is running.';
+  if (done) entries.push({ at: new Date(approvedAt).toISOString(), kind: 'action', title: 'restart_service, approved by phone: done', text: `${preview}\n${result}` });
+  if (stage === 'resolved') entries.push({ at: new Date(approvedAt + 22000).toISOString(), kind: 'note', title: '', text: 'The problem is gone.' });
+  return {
+    ...trouble(), entries, diagnosis,
+    proposals: diagnosis ? [{ id: 'p1', action: 'restart_service', arguments: { service: 'docker:shop-reports' }, preview, estimate: '', reason: 'This frees the 87 connections at once. Only tonight\'s report has to run again.', state: done ? 'succeeded' : stage === 'running' ? 'running' : 'pending', result: done ? result : null, helped: stage === 'resolved' ? true : null }] : [],
+    tokens: step === 0 ? null : { answers: step, input: [0, 2140, 5230, 9480][step], output: [0, 96, 188, 463][step], isEstimated: false },
+  };
+}
+
+const updates = { id: 'demo-reboot', ruleKey: 'watch:reboot', title: 'The server needs a reboot', openedAt: '', state: 'needsYou', isSilent: true, canBeSilent: true };
+const problemsOf = name => name === 'shop' && stage !== 'quiet' && stage !== 'resolved' ? [trouble()] : name === 'media' ? [{ ...updates, openedAt: ago(60 * 30) }] : [];
+
+function card(m, i) {
+  const problems = problemsOf(m.name);
+  return {
+    outside: m.name === 'shop' ? [{ name: 'shop.example.com', isUp: !isDown(), latencyMs: 143, note: '' }] : m.name === 'mail' ? [{ name: 'webmail.example.com', isUp: true, latencyMs: 96, note: '' }] : m.name === 'media' ? [{ name: 'photos.example.org', isUp: true, latencyMs: 211, note: '' }] : [],
+    updateNotice: '', name: m.name, online: true, lastSeen: ago(0), managed: true, problem: '', version, machine: m.machine ?? m.name, system: 'Linux', dryRun: false,
+    cpu: m.cpu, memory: m.memory, fullestDisk: m.disk, os: m.os, upSince: ago(m.days * 1440), diskFree: m.free, networkIn: m.down, networkOut: m.up, trend: wave(i + 3, 60, m.cpu, 14),
+    problems, open: problems.length, waiting: problems.filter(p => !p.isSilent && ['waitingForApproval', 'needsYou'].includes(p.state)).length,
+  };
+}
+
+const servers = () => ({ isHub: true, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
+
+const actions = [
+  ['restart_service', 'Restarts a service or container, or starts it when it is stopped.', 'ask'], ['reload_service', 'Has a web server read its configuration and certificates again, without an interruption. The configuration is tested first.', 'auto'],
+  ['clean_disk', 'Frees disk space by deleting old files from one of the cleanup targets. The files cannot be restored.', 'ask'], ['block_address', 'Blocks one public IP address that attacks or floods this server, for a limited time.', 'ask'],
+  ['install_security_updates', 'Installs the security updates that wait, and no others. Services of the updated packages restart.', 'ask'], ['run_backup', 'Runs a backup now, and checks that it left new files.', 'ask'],
+].map(([name, description, mode]) => ({ name, description, mode }));
+
+const topics = [['services', 'Services, containers and failed jobs'], ['websites', 'Websites, certificates and web servers'], ['load', 'CPU, memory and other limits'], ['disks', 'Disks'], ['backups', 'Backups and jobs that report in'], ['updates', 'Updates and needed reboots'], ['applications', 'Databases and other applications'], ['security', 'New accounts, SSH keys and open ports'], ['attacks', 'Attacks']].map(([id, title]) => ({ id, title, isOn: true }));
+
+function state(name) {
+  if (name === 'fleet') return { incidents: [{ id: 'demo-question', title: 'Is anything unusual on any server this week?', state: 'answered', openedAt: ago(60 * 9), ruleKey: null }], llm: 'qwen3:14b' };
+  const m = machines.find(x => x.name === name), i = machines.indexOf(m), n = 120, isShop = name === 'shop';
+  if (!m) return null;
+  const cpu = wave(i + 3, n, m.cpu, 14), memory = wave(i + 23, n, m.memory, 4), networkIn = wave(i + 43, n, m.down / 1000, m.down / 2500), networkOut = wave(i + 63, n, m.up / 1000, m.up / 2500);
+  const services = isShop ? ['nginx', 'docker:shop-web', 'docker:shop-db', 'docker:shop-reports'] : name === 'mail' ? ['postfix', 'dovecot', 'nginx'] : name === 'media' ? ['docker:photos', 'nginx'] : ['nginx'];
+  const valid = days => new Date(now() + days * 864e5).toISOString().slice(0, 10);
+  const used = isDown() ? 100 : 14;
+  return {
+    llm: 'qwen3:14b', dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', updateNotice: '',
+    now: {
+      machine: { cpuPercent: cpu.at(-1), memoryPercent: memory.at(-1), memoryAvailableBytes: 16 * GB * (1 - memory.at(-1) / 100), memoryTotalBytes: 16 * GB, disks: [{ name: '/', usedPercent: m.disk, freeBytes: m.free, totalBytes: m.free / (1 - m.disk / 100) }] },
+      services: services.map(s => ({ name: s, state: 'running' })), websites: isShop ? [{ name: 'shop.example.com', up: !isDown(), latencyMs: 118 }] : [],
+      watches: isShop ? [
+        { id: 'kit:shop-db', findings: [], lines: [`shop-db: Connections in use: ${used}%`, 'shop-db: Queries that wait for a lock: 0'], problem: '' },
+        { id: 'certificate:shop.example.com', findings: [], lines: [`Certificate of shop.example.com: valid until ${valid(61)}, 61 days left`], problem: '' },
+        { id: 'backup:shop', findings: [], lines: ['Backup shop, shop-*.dump: 23.2 hours old, 1.8 GB'], problem: '' },
+        { id: 'restore:shop', findings: [], lines: ['Restore of shop: worked 2 days ago, 41 tables with 1,204,318 rows'], problem: '' },
+      ] : [],
+    },
+    history: cpu.map((c, k) => ({ at: ago((n - 1 - k) / 2), cpu: c, memory: memory[k], networkIn: networkIn[k] * 1000, networkOut: networkOut[k] * 1000 })),
+    incidents: isShop ? [...(stage === 'quiet' ? [] : [trouble()]), { id: 'demo-old', title: 'Security updates are not installed', state: 'resolved', openedAt: ago(60 * 52), canBeSilent: false }] : problemsOf(name),
+    automations: [
+      { name: 'Nightly security review', kind: 'security', schedule: 'every day at 03:00', next: new Date(now() + 45 * 60000).toISOString(), days: [], isPaused: false, isOwn: false, last: { id: 'demo-old', openedAt: ago(60 * 23), isQuiet: true, state: 'answered' } },
+      { name: 'Morning look at the orders', kind: '', task: 'Look for errors in the log of the shop since yesterday, and tell me which are new.', schedule: 'every day at 07:00', at: '07:00', next: new Date(now() + 285 * 60000).toISOString(), days: [], isPaused: false, isOwn: true, reports: true, last: { id: 'demo-old', openedAt: ago(60 * 19), isQuiet: true, state: 'answered' } },
+    ],
+    alerts: { alertsItself: true, topics, problems: [] }, blocks: isShop ? [{ address: '203.0.113.47', until: new Date(now() + 20 * 36e5).toISOString() }] : [], changes: [], actions,
+    memory: { isForAi: true, total: 1, notes: isShop ? [{ id: 'n1', text: 'The shop is slow every Monday morning because of the newsletter. That is normal.', title: '', by: 'dashboard', at: ago(60 * 200) }] : [], lessons: isShop ? [{ key: 'l1', title: 'Disk / is almost full', times: 3, lastAt: ago(60 * 400), unaided: 0, fixes: [{ helped: 3, failed: 0, preview: 'Permanently delete files: old-logs = /var/log/*.gz and subdirectories, older than 14 days.' }] }] : [] },
+    watched: {
+      mayChange: true, services: services.map(s => ({ name: s, isAdded: s === 'docker:shop-reports' })), websites: isShop ? [{ name: 'shop.example.com', url: 'https://shop.example.com/', isAdded: false }] : [], off: [], new: [],
+      disks: [{ name: '/', isOn: true, used: m.disk, free: m.free, percent: 90, usual: 90, limit: 'at most 90%', isChosen: false }], kits: isShop ? [{ name: 'shop-db', title: 'PostgreSQL', isAdded: true, canRestore: true }] : [],
+      certificates: isShop ? [{ name: 'shop.example.com', isAdded: false }] : [], backups: isShop ? [{ name: 'shop', path: '/var/backups/shop', isAdded: true, hasTest: true }] : [],
+      jobs: isShop ? [{ id: 'j1', name: 'Nightly import of prices', everyMinutes: 1440, lateMinutes: 60, lastAt: ago(74), lastCode: '0', isLate: false, hasFailed: false }] : [],
+    },
+  };
+}
+
+const setStage = to => {
+  if (to === 'found') opened = now();
+  if (to === 'running') approvedAt = now();
+  stage = to;
+};
+const later = (seconds, to, from) => setTimeout(() => { if (stage === from) setStage(to); }, seconds * 1000).unref();
+
+const types = { '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
+const page = isPhone => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replaceAll('{product}', 'Guardkeep').replaceAll('{source}', 'https://github.com/algiro/guardkeep');
+  // There is no passkey here, so this stands in for phone.js.
+  return isPhone ? html.replace('<body>', '<body class="phone">').replace('<script src="/app.js"></script>', '<script src="/app.js"></script><script src="/demo/phone.js"></script>') : html;
+};
+
+http.createServer((request, response) => {
+  const send = (status, body, type = 'application/json') => { response.writeHead(status, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store' }); response.end(typeof body === 'string' ? body : JSON.stringify(body)); };
+  const url = new URL(request.url, 'http://demo').pathname, parts = url.split('/').map(decodeURIComponent);
+  request.resume();
+  if (url === '/' || url === '/phone') return send(200, page(url === '/phone'), 'text/html');
+  if (url === '/demo/phone.js') return send(200, "phone = { decide: (server, path) => call(on(server, path), {}), showLogin() {} };\nrefresh();\n", 'text/javascript');
+  if (parts[1] === 'demo') {
+    if (parts[2] === 'reset') { opened = now() - 3 * 60000; stage = 'waiting'; } else if (['quiet', 'found', 'investigating', 'waiting', 'running', 'verifying', 'resolved'].includes(parts[2])) setStage(parts[2]); else return send(404, {});
+    return send(200, { stage });
+  }
+  if (['/app.css', '/app.js', '/icon.svg'].includes(url)) return send(200, fs.readFileSync(path.join(root, url), 'utf8'), types[path.extname(url)]);
+  if (url === '/api/servers') return send(200, servers());
+  if (parts[2] === 'servers' && request.method === 'GET') {
+    if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});
+    if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, investigation()) : send(404, {});
+  }
+  if (parts[2] === 'servers' && parts[6] === 'proposals' && request.method === 'POST') {
+    if (stage !== 'waiting') return send(409, {});
+    if (parts[8] !== 'approve') return send(409, { message: 'Only approving is part of the demo.' });
+    setStage('running');
+    if (!process.env.DEMO_MANUAL) { later(2, 'verifying', 'running'); setTimeout(() => later(0, 'resolved', 'verifying'), 6000).unref(); }
+    return send(200, {});
+  }
+  if (request.method === 'POST') return send(409, { message: 'This is a demo with invented servers. Only the fix for the shop can be approved.' });
+  send(404, {});
+}).listen(port, '127.0.0.1', () => console.log(`Guardkeep demo with invented servers: http://127.0.0.1:${port}  (as on a phone: /phone)`));

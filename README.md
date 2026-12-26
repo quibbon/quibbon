@@ -1,17 +1,65 @@
-# Guardkeep
+<p align="center"><img src="src/Guardkeep/wwwroot/icon.svg" alt="" width="112"></p>
 
-Looks after Linux and Windows servers, one or many. It watches services, Docker containers, websites, CPU, memory and disk. When something breaks, an LLM finds the
-cause and suggests a fix. The fix runs only through a **harness**: a short list of actions you configure and approve.
+<h1 align="center">Guardkeep</h1>
 
-```
- rules (no LLM) ──► incident ──► LLM + read-only checks ──► proposals ──► you approve ──► harness ──► rules confirm it is fixed
-```
+<p align="center"><b>Looks after your servers. Asks before it acts.</b><br>
+Open source, on your own machines, with the AI you choose, also a local one.</p>
+
+<p align="center"><a href="#install">Install</a> · <a href="#try-it-without-a-server">Try the demo</a> · <a href="#what-it-looks-like">Pictures</a> · <a href="docs/design.md">Design and safety</a></p>
+
+<p align="center"><img src="docs/images/how-it-works.gif" alt="One night with Guardkeep. At 02:09 the servers are fine and the AI sleeps. At 02:10 the shop goes down and a rule wakes the AI. It can only read, and finds that a nightly report holds 87 of the 100 connections of the database. It suggests to restart the report. You approve on your phone, and at 02:14 the shop is back online." width="840"></p>
+
+Guardkeep watches the services, Docker containers, websites, CPU, memory and disks of Linux and Windows servers, one or many. When something breaks, an
+LLM finds the cause and suggests a fix. The fix runs only through a **harness**: a short list of actions you configure and approve.
 
 - **The LLM cannot run commands.** It can ask for read-only checks and name an action from your list. Only if you switch on
   [any command](#any-command) can it also suggest one, and you approve each by its exact text.
 - **Any LLM.** A local one (Ollama, llama.cpp, LM Studio, vLLM), any OpenAI-compatible URL, the Claude API, Claude Code or Codex.
 - **No tokens while the server is healthy.** Plain rules decide when the LLM is needed.
 - **Dry run until you say so.** A new installation shows what it would do and changes nothing.
+
+## What it looks like
+
+**The cause in plain words, and one button.** The checks behind the answer can be opened, and so can the reason.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/problem-light.png"><img src="docs/images/problem-dark.png" alt="The page of a server. Beside it the AI explains why the shop is down, with the buttons Approve and run, and Decline"></picture>
+
+**All servers on one page.** One of them is the hub and shows the others.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/servers-light.png"><img src="docs/images/servers-dark.png" alt="Five servers with their CPU, memory, disk and network, and the problems that need you"></picture>
+
+**You choose what is watched.** Services, containers, websites, disks, databases, jobs, backups and certificates, with a tick for each.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/watched-light.png"><img src="docs/images/watched-dark.png" alt="The page Watched of a server, with a tick for each thing"></picture>
+
+**On your phone.** With alerts on the locked screen. To approve, use your face, finger or screen lock.
+
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/phone-servers-light.png"><img src="docs/images/phone-servers-dark.png" alt="The app on a phone: all servers" width="270"></picture> <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/phone-problem-light.png"><img src="docs/images/phone-problem-dark.png" alt="The app on a phone: a fix that waits for approval" width="270"></picture> <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/phone-fixed-light.png"><img src="docs/images/phone-fixed-dark.png" alt="The app on a phone: the problem is resolved" width="270"></picture></p>
+
+The pictures show the real dashboard with invented servers.
+
+### Try it without a server
+
+With [Node.js](https://nodejs.org), this opens the same demo on your computer. It measures nothing and changes nothing:
+
+```
+git clone https://github.com/algiro/guardkeep
+node guardkeep/docs/demo/serve.js
+```
+
+Open http://127.0.0.1:5099, and approve the fix for the shop.
+
+## How it works
+
+```mermaid
+flowchart LR
+  rules["Rules watch<br>no AI, no tokens"] -->|something breaks| ai["AI looks for the cause<br>read-only checks"]
+  ai --> fix["It suggests a fix<br>from your list"]
+  fix --> you{"You approve?"}
+  you -->|yes| harness["Harness runs<br>this one action"]
+  you -->|no| nothing["Nothing happens"]
+  harness --> check["Rules measure again<br>did it help?"]
+```
 
 [docs/design.md](docs/design.md) has the design, the safety model and the roadmap.
 
