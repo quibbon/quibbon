@@ -85,6 +85,12 @@ problem right after it. It is text for the LLM and nothing more:
   and it never runs without a person.
 - Attacks and changes of the access are left out, so nobody can teach Guardkeep that they are harmless.
 
+**Where it is kept can be exchanged** (`IMemoryStore`). `Memory` decides what is learned, and the store keeps it. Every store can search, clean, export and import,
+with the same result: `MemoryStore` has all of that, so a new kind only reads and writes, and may override the search. Add it to `MemoryStores.Known` under the
+name that `memory.store` uses, and derive a class from `MemoryStoreTests`, which says what a store must do. The exported file has a version and is the way from
+one kind of store to another. An import is checked like any text from outside, brings no attacks, and grants nothing: an action from it still needs the harness
+and a person. A hub that may only look can search, but not export, import or clean. Imports and cleaning send a message.
+
 ## Two processes
 
 An installed Guardkeep is two processes of the same program:

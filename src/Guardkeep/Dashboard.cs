@@ -123,6 +123,12 @@ public static class Dashboard
         MapCall(server.MapPost, "/watched", (_, text) => new(ServerOperation.ChangeWatched) { Text = text });
         MapCall(server.MapPost, "/notes", (_, text) => new(ServerOperation.AddNote) { Text = text });
         MapCall(server.MapPost, "/incidents/{id}/notes", (route, text) => new(ServerOperation.AddNote, route("id")) { Text = text });
+        MapCall(server.MapPost, "/memory/search", (_, text) => new(ServerOperation.SearchMemory) { Text = text });
+        MapCall(server.MapPost, "/memory/count", (_, text) => new(ServerOperation.CleanMemory, "trial") { Text = text });
+        MapCall(server.MapPost, "/memory/clean", (_, text) => new(ServerOperation.CleanMemory) { Text = text });
+        MapCall(server.MapPost, "/memory/export", (_, _) => new(ServerOperation.ExportMemory));
+        MapCall(server.MapPost, "/memory/import", (_, text) => new(ServerOperation.ImportMemory) { Text = text });
+        MapCall(server.MapPost, "/memory/import/replace", (_, text) => new(ServerOperation.ImportMemory, "replace") { Text = text });
         MapCall(server.MapPost, "/memory/{id}/forget", (route, _) => new(ServerOperation.Forget, route("id")));
         MapCall(server.MapPost, "/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
         MapCall(server.MapPost, "/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));

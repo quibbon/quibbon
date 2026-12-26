@@ -59,6 +59,9 @@ public static class SettingsCheck
         }
 
         CheckWatches(settings.Monitor, Require);
+        Require(settings.Memory.Store == MemoryStores.None || MemoryStores.Known.ContainsKey(settings.Memory.Store), $"memory.store must be one of {string.Join(", ", MemoryStores.Known.Keys)}, or {MemoryStores.None}.");
+        // The AI reads the notes with every problem, and a hub gets the whole memory in one message.
+        Require(settings.Memory is { MaxNotes: >= 1 and <= 500, MaxLessons: >= 1 and <= 1000, KeepDays: >= 0 and <= 36500 }, "memory: maxNotes must be between 1 and 500, maxLessons between 1 and 1000, and keepDays between 0 and 36500.");
         Require(Unique(settings.Monitor.Websites.Select(w => w.Name)), "monitor.websites: every website needs its own name.");
 
         Require(settings.Llm.Provider.Length == 0 || Providers.Contains(settings.Llm.Provider), $"llm.provider must be one of {string.Join(", ", Providers)}.");

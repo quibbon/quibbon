@@ -192,6 +192,10 @@ dialog fieldset > div { margin: .2rem 0 .6rem 1.4rem; }
 dialog input, dialog select, dialog textarea { background: var(--bg); }
 #updates-list { display: grid; gap: .6rem; max-height: 50vh; overflow-y: auto; }
 #updates-list pre { max-height: 9rem; margin: .1rem 0 0; }
+.recall { width: 100%; margin: .75rem 0; }
+#memory { max-height: calc(100vh - 2rem); overflow-y: auto; }
+#memory fieldset { display: grid; gap: .5rem; justify-items: start; }
+#memory fieldset > input, #memory fieldset > select { width: 100%; }
 dialog textarea, #task-kind, #watch select { width: 100%; }
 #watch-site, #watch-backup { display: grid; gap: .6rem; }
 .watch > li { flex-wrap: wrap; gap: 0 1rem; padding: .3rem 0; }

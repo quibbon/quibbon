@@ -19,6 +19,8 @@ public class MemoryTests
     private IncidentStore _store = null!;
     private Memory _memory = null!;
 
+    private Memory NewMemory() => new(new JsonMemoryStore(FilePath, new MemorySettings()), new MemorySettings());
+
     private string FilePath => Path.Combine(_folder.Path, "memory.json");
 
     [SetUp]
@@ -26,7 +28,7 @@ public class MemoryTests
     {
         _folder = new TempFolder();
         _store = new IncidentStore(Path.Combine(_folder.Path, "incidents.json"));
-        _memory = new Memory(FilePath);
+        _memory = NewMemory();
         (_services, _notifier) = (new FakeServices(), new FakeNotifier());
         _settings.Modes.Clear();
         _settings.DryRun = false;
@@ -197,7 +199,7 @@ public class MemoryTests
         var incident = Open(desk);
         _memory.AddNote("The shop is slow on Mondays.", null, "ale", _clock.Now);
         _memory.AddNote("nginx needs the network disk.", incident, "ale", _clock.Now);
-        _memory = new Memory(FilePath);
+        _memory = NewMemory();
         desk = Desk(model);
 
         await desk.InvestigateAsync(incident.Id, default);
@@ -220,7 +222,7 @@ public class MemoryTests
         Assert.That(_memory.Forget(_memory.Notes[0].Id), Is.EqualTo("note 49"));
         Assert.That(_memory.Forget(Key), Is.EqualTo(Title));
         Assert.That(_memory.Forget(Key), Is.Null);
-        Assert.That(new Memory(FilePath).Notes, Has.Count.EqualTo(49));
-        Assert.That(new Memory(FilePath).Lessons, Is.Empty);
+        Assert.That(NewMemory().Notes, Has.Count.EqualTo(49));
+        Assert.That(NewMemory().Lessons, Is.Empty);
     }
 }

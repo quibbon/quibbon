@@ -35,6 +35,7 @@ public sealed class Settings
     public bool AlertsItself => Telegram.Enabled || Email.Enabled || Webhooks.Count > 0 || (Phone.Enabled && Phones.Count > 0);
     public List<AutomationSettings> Automations { get; set; } = [];
     public UpdateSettings Updates { get; set; } = new();
+    public MemorySettings Memory { get; set; } = new();
 
     /// <summary>The applications that Guardkeep looks after with a kit, each in one place.</summary>
     public List<KitUse> Kits { get; set; } = [];
@@ -281,6 +282,20 @@ public sealed class BackupSettings
     /// <summary>The account that runs it. Empty: root, or on Windows the system.</summary>
     public string RunAs { get; set; } = "";
     public int TimeoutMinutes { get; set; } = 60;
+}
+
+/// <summary>What Guardkeep remembers: what helped against a problem, and the notes of people.</summary>
+public sealed class MemorySettings
+{
+    /// <summary>Where it is kept: <c>json</c>, a file in the data folder. <c>none</c>: nothing is remembered.</summary>
+    public string Store { get; set; } = "json";
+    public int MaxNotes { get; set; } = 50;
+
+    /// <summary>How many problems. The one that was away for the longest time is forgotten first.</summary>
+    public int MaxLessons { get; set; } = 200;
+
+    /// <summary>Forget what helped against a problem that did not come back for so many days. 0: never. Notes always stay.</summary>
+    public double KeepDays { get; set; }
 }
 
 /// <summary>The certificates of the websites in <see cref="MonitorSettings.Websites"/>.</summary>

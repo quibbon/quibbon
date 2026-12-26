@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Guardkeep.Attacks;
-using Guardkeep.Platform;
 using Guardkeep.Security;
 using Guardkeep.Watches;
 
@@ -38,24 +37,19 @@ public sealed class Memory
 {
     public const string LessonsTitle = "what helped before", NotesTitle = "Notes from the operator about this server";
     public const int MaxNote = 500;
-    private const int MostNotes = 50, MostLessons = 200, MostFixes = 5, MostText = 6000;
+    internal const int MostFixes = 5;
+    private const int MostText = 6000;
 
-    private sealed record Kept(ImmutableList<OperatorNote> Notes, ImmutableList<Lesson> Lessons);
+    private readonly MemorySettings _settings;
 
-    private readonly Lock _lock = new();
-    private readonly string? _path;
-    private Kept _kept;
+    public Memory(IMemoryStore store, MemorySettings settings) => (Store, _settings) = (store, settings);
 
-    /// <param name="path">Null: nothing is kept.</param>
-    public Memory(string? path)
-    {
-        _path = path;
-        _kept = (path is null ? null : OwnFile.Read<Kept>(path)) is { Notes: not null, Lessons: not null } kept ? kept : new Kept([], []);
-    }
+    /// <summary>Where it is kept. Searching, cleaning, export and import are the same for each.</summary>
+    public IMemoryStore Store { get; }
 
-    public IReadOnlyList<OperatorNote> Notes => _kept.Notes;
+    public IReadOnlyList<OperatorNote> Notes => Store.Content.Notes;
 
-    public IReadOnlyList<Lesson> Lessons => _kept.Lessons;
+    public IReadOnlyList<Lesson> Lessons => Store.Content.Lessons;
 
     /// <summary>An attacker comes once, and whether a change of the access was meant is a new question each time.</summary>
     public static bool IsAbout(string? key) => key is not null && !key.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) && !key.StartsWith($"{WatchResult.KeyPrefix}{SecurityWatch.Name}:", StringComparison.Ordinal);
@@ -69,12 +63,8 @@ public sealed class Memory
         text = Text.Clean(text).Trim();
         if (text.Length is 0 or > MaxNote) throw new RejectedException($"A note has at most {MaxNote} characters and is not empty.");
         var note = new OperatorNote(RandomNumberGenerator.GetHexString(8, lowercase: true), text, incident?.RuleKey ?? "", incident?.RuleKey is null ? "" : incident.Title, now, by);
-        lock (_lock)
-        {
-            if (_kept.Notes.Count >= MostNotes) throw new RejectedException($"There are {MostNotes} notes already. Delete one first.");
-            Save(_kept with { Notes = _kept.Notes.Insert(0, note) });
-        }
-
+        Store.Change(kept => kept.Notes.Count < _settings.MaxNotes ? kept with { Notes = kept.Notes.Insert(0, note) }
+            : throw new RejectedException($"There are {kept.Notes.Count} notes already. Delete one first."));
         return note;
     }
 
@@ -82,18 +72,20 @@ public sealed class Memory
     /// <returns>What it was, or null when it is not there.</returns>
     public string? Forget(string id)
     {
-        lock (_lock)
+        string? forgotten = null;
+        Store.Change(kept =>
         {
-            if (_kept.Notes.Find(n => n.Id == id) is { } note)
+            if (kept.Notes.Find(n => n.Id == id) is { } note)
             {
-                Save(_kept with { Notes = _kept.Notes.Remove(note) });
-                return note.Text;
+                forgotten = note.Text;
+                return kept with { Notes = kept.Notes.Remove(note) };
             }
 
-            if (_kept.Lessons.Find(l => l.Key == id) is not { } lesson) return null;
-            Save(_kept with { Lessons = _kept.Lessons.Remove(lesson) });
-            return lesson.Title;
-        }
+            if (kept.Lessons.Find(l => l.Key == id) is not { } lesson) return kept;
+            forgotten = lesson.Title;
+            return kept with { Lessons = kept.Lessons.Remove(lesson) };
+        });
+        return forgotten;
     }
 
     /// <param name="key">The problem at hand, or null for a question or a task, which can be about anything.</param>
@@ -101,7 +93,7 @@ public sealed class Memory
     public string NotesFor(string? key)
     {
         var text = new StringBuilder();
-        foreach (var note in _kept.Notes.Where(n => key is null || n.About.Length == 0 || n.About == key))
+        foreach (var note in Store.Content.Notes.Where(n => key is null || n.About.Length == 0 || n.About == key))
         {
             var line = $"- {(key is null && note.Title.Length > 0 ? $"About \"{Text.OneLine(note.Title, 100)}\": " : "")}{note.Text} ({Day(note.At)})\n";
             if (text.Length + line.Length > MostText) break;
@@ -117,9 +109,9 @@ public sealed class Memory
     public void Learn(Incident ended, DateTimeOffset now)
     {
         if (!IsAbout(ended.RuleKey)) return;
-        lock (_lock)
+        Store.Change(kept =>
         {
-            var known = _kept.Lessons.Find(l => l.Key == ended.RuleKey);
+            var known = kept.Lessons.Find(l => l.Key == ended.RuleKey);
             var fixes = known?.Fixes ?? [];
             foreach (var tried in ended.Proposals.Where(p => p.Helped is not null))
             {
@@ -133,15 +125,16 @@ public sealed class Memory
             {
                 Fixes = fixes.Count > MostFixes ? fixes.RemoveRange(0, fixes.Count - MostFixes) : fixes,
             };
-            var lessons = (known is null ? _kept.Lessons : _kept.Lessons.Remove(known)).Insert(0, lesson);
-            Save(_kept with { Lessons = lessons.Count > MostLessons ? lessons.RemoveRange(MostLessons, lessons.Count - MostLessons) : lessons });
-        }
+            // What was not seen for a long time says little about the server of today.
+            var old = _settings.KeepDays > 0 ? now.AddDays(-_settings.KeepDays) : DateTimeOffset.MinValue;
+            return kept with { Lessons = kept.Lessons.RemoveAll(l => l.Key == lesson.Key || l.LastAt < old).Insert(0, lesson) };
+        });
     }
 
     /// <returns>What is known about the problem, for the LLM, or an empty text.</returns>
     public string LessonFor(string? key)
     {
-        if (_kept.Lessons.Find(l => l.Key == key) is not { } lesson) return "";
+        if (Store.Content.Lessons.Find(l => l.Key == key) is not { } lesson) return "";
         var text = new StringBuilder($"This problem was here {Times(lesson.Times)} before, first on {Day(lesson.FirstAt)}, last on {Day(lesson.LastAt)}.\n");
         if (lesson.Cause.Length > 0) text.Append(CultureInfo.InvariantCulture, $"The cause that was found then: {lesson.Cause}\n");
         foreach (var fix in lesson.Fixes.Reverse())
@@ -153,17 +146,11 @@ public sealed class Memory
     /// <summary>What ended the problem the last time that anything did, in the order in which it ran.</summary>
     public IReadOnlyList<TriedFix> LastFixes(string? key)
     {
-        var helped = _kept.Lessons.Find(l => l.Key == key)?.Fixes.FindAll(f => f.LastHelped) ?? [];
+        var helped = Store.Content.Lessons.Find(l => l.Key == key)?.Fixes.FindAll(f => f.LastHelped) ?? [];
         return helped.FindAll(f => f.LastAt == helped.Max(h => h.LastAt));
     }
 
     private static string Times(int count) => count == 1 ? "1 time" : $"{count} times";
 
     private static string Day(DateTimeOffset at) => at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    private void Save(Kept kept)
-    {
-        if (_path is not null) OwnFile.Write(_path, kept);
-        _kept = kept;
-    }
 }

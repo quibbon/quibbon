@@ -50,6 +50,16 @@ public enum ServerOperation
 
     /// <summary>A note or a lesson of <see cref="Memory"/>.</summary>
     Forget,
+
+    /// <summary>The text is a <see cref="MemoryFilter"/>.</summary>
+    SearchMemory,
+
+    /// <summary>The same. With <c>trial</c> as the name, it only says how much that is.</summary>
+    CleanMemory,
+    ExportMemory,
+
+    /// <summary>The text is a <see cref="MemoryFile"/>. With <c>replace</c> as the name, what is here is forgotten.</summary>
+    ImportMemory,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -237,7 +247,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return await hubModel.NextAsync(request.Text, QuestionPatience, cancellation) is { } question ? ServerResponse.Of(question) : ServerResponse.Done;
                 case ServerOperation.Answer:
                     return hubModel.Give(request.Name, request.Text, request.Failed) ? ServerResponse.Done : ServerResponse.NotFound;
-                case ServerOperation.AddNote or ServerOperation.Forget when memory is null:
+                case ServerOperation.AddNote or ServerOperation.Forget or ServerOperation.SearchMemory or ServerOperation.CleanMemory or ServerOperation.ExportMemory or ServerOperation.ImportMemory when memory is null:
                     return ServerResponse.BadRequest;
                 case ServerOperation.AddNote:
                     if (request.Name.Length > 0 && store.Find(request.Name) is null) return ServerResponse.NotFound;
@@ -248,6 +258,18 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     if (memory.Forget(request.Name) is not { } forgotten) return ServerResponse.NotFound;
                     foreach (var announcer in announcers ?? []) announcer.Announce($"🟠 Taken out of the memory, by {request.By}: {Text.OneLine(forgotten, 200)}", quiet: true);
                     return ServerResponse.Done;
+                case ServerOperation.SearchMemory:
+                    return ServerResponse.Of(ViewOf(memory.Store.Search(ReadFilter(request.Text)), MostFound));
+                case ServerOperation.CleanMemory:
+                    var gone = request.Name == Trial ? memory.Store.Search(ReadFilter(request.Text)) : memory.Store.Clean(ReadFilter(request.Text));
+                    if (request.Name != Trial && gone.Notes.Count + gone.Lessons.Count > 0) TellOfMemory($"{gone.Notes.Count} notes and what helped against {gone.Lessons.Count} problems were deleted", request.By);
+                    return ServerResponse.Of(new { Notes = gone.Notes.Count, Lessons = gone.Lessons.Count });
+                case ServerOperation.ExportMemory:
+                    return ServerResponse.Of(memory.Store.Export(Environment.MachineName, DateTimeOffset.UtcNow));
+                case ServerOperation.ImportMemory:
+                    var imported = memory.Store.Import(ReadMemory(request.Text), request.Name == Replace, DateTimeOffset.UtcNow);
+                    TellOfMemory($"{imported.Notes} notes and what helped against {imported.Lessons} problems were imported{(request.Name == Replace ? ", in place of all that was there" : "")}", request.By);
+                    return ServerResponse.Of(imported);
                 case ServerOperation.LookAround or ServerOperation.ChangeWatched when watched is null || websites is null:
                     return ServerResponse.BadRequest;
                 case ServerOperation.LookAround:
@@ -281,6 +303,46 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             throw new RejectedException("The automation cannot be read.");
         }
     }
+
+    private const string Trial = "trial", Replace = "replace";
+    private const int MostShown = 50, MostFound = 200;
+
+    private static MemoryFilter ReadFilter(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<MemoryFilter>(json, IncidentStore.Json) is { Kind: "" or MemoryFilter.NotesOnly or MemoryFilter.LessonsOnly, Text.Length: <= 200 } filter ? filter : throw new RejectedException("The search is not complete.");
+        }
+        catch (JsonException)
+        {
+            throw new RejectedException("The search cannot be read.");
+        }
+    }
+
+    private static MemoryFile ReadMemory(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<MemoryFile>(json, IncidentStore.Json) ?? throw new RejectedException("The file is empty.");
+        }
+        catch (JsonException)
+        {
+            throw new RejectedException("This file is not a memory that Guardkeep exported.");
+        }
+    }
+
+    /// <summary>What the AI starts from has changed, and somebody else may have done it.</summary>
+    private void TellOfMemory(string what, string by)
+    {
+        foreach (var announcer in announcers ?? []) announcer.Announce($"🟠 Memory: {what}, by {by}");
+    }
+
+    private static object ViewOf(MemoryContent content, int most) => new
+    {
+        content.Notes,
+        Lessons = content.Lessons.Take(most).Select(l => new { l.Key, l.Title, l.Times, l.Unaided, l.LastAt, Fixes = l.Fixes.Reverse().Select(f => new { f.Preview, f.Helped, f.Failed }) }),
+        Total = content.Lessons.Count,
+    };
 
     private static WatchedChange ReadChange(string json)
     {
@@ -493,11 +555,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 settings.AlertsItself,
             },
             Watched = Watched(),
-            Memory = memory is null ? null : new
-            {
-                memory.Notes,
-                Lessons = memory.Lessons.Take(50).Select(l => new { l.Key, l.Title, l.Times, l.Unaided, l.LastAt, Fixes = l.Fixes.Reverse().Select(f => new { f.Preview, f.Helped, f.Failed }) }),
-            },
+            Memory = memory is null ? null : ViewOf(memory.Store.Content, MostShown),
             Incidents = DeskOperations.List(store, _switches),
             Actions = harness.Available.Select(a => new { a.Name, a.Description, Mode = harness.Mode(a.Name) }),
             Blocks = active,

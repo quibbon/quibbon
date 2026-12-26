@@ -172,6 +172,36 @@
     <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="note-cancel">Cancel</button></div>
   </form>
 </dialog>
+<dialog id="memory" aria-labelledby="memory-title">
+  <form id="memory-form" method="dialog">
+    <h2 id="memory-title">What {product} remembers</h2>
+    <fieldset>
+      <legend>Export</legend>
+      <p class="quiet">Saves the notes and what helped as a JSON file, as a copy or for another server. It may contain names and paths of this server.</p>
+      <button type="button" id="memory-export">Export</button>
+    </fieldset>
+    <fieldset>
+      <legend>Import</legend>
+      <input id="memory-file" type="file" accept=".json,application/json" aria-label="File">
+      <label class="choice"><input id="memory-replace" type="checkbox"> Delete what is remembered now first</label>
+      <p class="quiet">Import only files that you trust: the AI reads them. An action from a file always asks you.</p>
+      <button type="button" id="memory-import">Import</button>
+    </fieldset>
+    <fieldset>
+      <legend>Clean up</legend>
+      <select id="memory-kind" aria-label="What"><option value="lessons">What helped against problems</option><option value="notes">Notes</option><option value="">Both</option></select>
+      <label for="memory-days">Not seen for so many days (optional)</label>
+      <input id="memory-days" type="number" min="0" max="36500">
+      <label for="memory-text">With these words (optional)</label>
+      <input id="memory-text" maxlength="200" autocomplete="off">
+      <p class="quiet">You see how much it is before anything is deleted.</p>
+      <button type="button" id="memory-clean">Clean up</button>
+    </fieldset>
+    <p id="memory-said" class="good" role="status"></p>
+    <p id="memory-error" class="bad" role="alert"></p>
+    <div class="row"><button type="button" id="memory-close">Close</button></div>
+  </form>
+</dialog>
 <dialog id="updates" aria-labelledby="updates-title">
   <form id="updates-form" method="dialog">
     <h2 id="updates-title">Install security updates</h2>

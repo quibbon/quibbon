@@ -382,22 +382,99 @@ function showOverview(card) {
 
 function showProblems(card) {
   const list = state.incidents.map(i => ({ ...i, of: card.name })), open = list.filter(isOpen), closed = list.filter(i => !isOpen(i));
-  show('content', [at, list, state.memory, mayChange(card), Math.floor(Date.now() / 60000)], () => [
+  show('content', [at, list, state.memory, recall.server === card.name ? recall.found : null, mayChange(card), Math.floor(Date.now() / 60000)], () => [
     el('section', { class: 'card' }, el('h2', {}, 'Open'), open.length === 0 ? el('p', { class: 'quiet' }, 'Nothing is open. When a rule finds a problem, it appears here.') : problems(open, false)),
     closed.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Done'), problems(closed, false)),
     state.memory ? remembered(card, state.memory) : null]);
 }
 
-function remembered(card, memory) {
+// What was searched for in the memory of one server. The text stays when the page is built again.
+let recall = { server: '', text: '', found: null };
+
+async function searchMemory(server) {
+  const response = recall.text.trim() === '' ? null : await call(on(server, '/memory/search'), { text: JSON.stringify({ text: recall.text.trim() }) }).catch(() => null);
+  recall.found = response?.ok ? await response.json() : null;
+  if (response && !response.ok) alert(await message(response));
+  if (at.server === server && at.tab === 'problems' && state) showProblems(cardOf(server));
+}
+
+function searchField(server) {
+  const input = el('input', { type: 'search', maxlength: 200, class: 'recall', 'data-k': 'recall', 'aria-label': 'Search the memory', placeholder: 'Search, then press Enter', value: recall.text });
+  input.addEventListener('input', () => { recall.text = input.value; if (input.value === '') searchMemory(server); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') searchMemory(server); });
+  return input;
+}
+
+function remembered(card, all) {
+  // An older server sends no total, and cannot search.
+  const canSearch = all.total !== undefined;
+  if (recall.server !== card.name) recall = { server: card.name, text: '', found: null };
+  const memory = recall.found ?? all;
   const may = mayChange(card), forget = (id, question) => may ? el('button', { class: 'small', 'data-k': `forget ${id}`, onclick: e => { if (confirm(question)) act(e, card.name, `/memory/${encodeURIComponent(id)}/forget`); } }, 'Forget') : null;
   const fixes = l => [...l.fixes.filter(f => f.helped > 0).map(f => el('p', { class: 'quiet' }, el('span', { class: 'good' }, 'Helped'), ` ${f.helped} of ${count(f.helped + f.failed, 'time')}: ${f.preview}`)),
     ...l.fixes.filter(f => f.helped === 0).map(f => el('p', { class: 'quiet' }, el('span', { class: 'warn' }, 'Did not help'), `: ${f.preview}`)),
     l.unaided > 0 ? el('p', { class: 'quiet' }, `Ended ${count(l.unaided, 'time')} without ${product}`) : null];
-  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, `What ${product} remembers`), may ? el('button', { class: 'small', 'data-k': 'note', onclick: () => addNote(card.name) }, 'Add a note') : null),
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, `What ${product} remembers`), may ? el('div', { class: 'row' }, el('button', { class: 'small', 'data-k': 'note', onclick: () => addNote(card.name) }, 'Add a note'), canSearch ? el('button', { class: 'small', 'data-k': 'memory', onclick: () => manageMemory(card) }, 'Manage') : null) : null),
     el('p', { class: 'quiet' }, 'The AI reads this before it looks at a problem. Your notes tell it what is normal here.'),
+    canSearch && all.notes.length + all.lessons.length > 0 ? searchField(card.name) : null,
+    recall.found ? el('p', { role: 'status' }, `Found ${count(memory.notes.length, 'note')} and ${count(memory.total, 'problem')}.`) : null,
     memory.notes.length === 0 ? null : el('ul', { class: 'items wrap' }, memory.notes.map(n => el('li', {}, el('div', {}, el('p', { class: 'note' }, n.text), el('p', { class: 'quiet' }, [n.title ? `about "${n.title}"` : null, n.by, time(n.at)].filter(Boolean).join(' · '))), forget(n.id, 'Delete this note?')))),
-    memory.lessons.length === 0 ? el('p', { class: 'quiet' }, 'When a problem ends, what helped appears here.')
+    memory.lessons.length === 0 ? (recall.found ? null : el('p', { class: 'quiet' }, 'When a problem ends, what helped appears here.'))
       : el('ul', { class: 'items wrap' }, memory.lessons.map(l => el('li', {}, el('div', {}, el('b', {}, l.title), el('span', { class: 'quiet' }, ` · ${count(l.times, 'time')}, last ${since(l.lastAt)}`), fixes(l)), forget(l.key, `Forget what helped against "${l.title}"?`)))));
+}
+
+let memoryOf = { name: '' };
+
+function manageMemory(card) {
+  memoryOf = card;
+  $('memory-form').reset();
+  $('memory-said').textContent = $('memory-error').textContent = '';
+  $('memory').showModal();
+}
+
+/** @returns {Promise<any>} The answer, or null after the reason was shown. */
+async function askMemory(path, body) {
+  $('memory-said').textContent = $('memory-error').textContent = '';
+  const response = await call(on(memoryOf.name, `/memory/${path}`), { text: body }).catch(() => null);
+  if (response?.ok) return await response.json();
+  $('memory-error').textContent = response ? await message(response) : 'The server could not be asked. Try again.';
+  return null;
+}
+
+async function exportMemory() {
+  const file = await askMemory('export', '');
+  if (!file) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+  el('a', { href: url, download: `guardkeep-memory-${labelOf(memoryOf).replace(/[^A-Za-z0-9-]+/g, '-')}-${file.at.slice(0, 10)}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  $('memory-said').textContent = `Exported ${count(file.notes.length, 'note')} and ${count(file.lessons.length, 'problem')}.`;
+}
+
+async function importMemory() {
+  const file = $('memory-file').files[0], replace = $('memory-replace').checked;
+  if (!file) { $('memory-error').textContent = 'Choose a file first.'; return; }
+  if (replace && !confirm('Everything that is remembered now is deleted first. Export it before if you may want it back. Go on?')) return;
+  const done = await askMemory(replace ? 'import/replace' : 'import', await file.text());
+  if (!done) return;
+  $('memory-said').textContent = `Imported ${count(done.notes, 'note')} and ${count(done.lessons, 'problem')}.${done.skipped > 0 ? ` ${done.skipped} skipped, because they were here already or are never remembered.` : ''}`;
+  afterMemory();
+}
+
+async function cleanMemory() {
+  const days = $('memory-days').value;
+  const filter = JSON.stringify({ kind: $('memory-kind').value, text: $('memory-text').value.trim(), before: days === '' ? null : new Date(Date.now() - Number(days) * 864e5).toISOString() });
+  const found = await askMemory('count', filter);
+  if (!found) return;
+  const what = `${count(found.notes, 'note')} and what helped against ${count(found.lessons, 'problem')}`;
+  if (found.notes + found.lessons === 0) { $('memory-said').textContent = 'Nothing matches.'; return; }
+  if (!confirm(`Delete ${what}? This cannot be undone. An export would keep a copy.`)) return;
+  if (await askMemory('clean', filter)) $('memory-said').textContent = `Deleted ${what}.`;
+  afterMemory();
+}
+
+function afterMemory() {
+  recall = { server: '', text: '', found: null };
+  refresh();
 }
 
 let noteFor = { server: '', path: '' };
@@ -854,6 +931,11 @@ $('disk-form').addEventListener('submit', e => {
   const number = id => $(id).value === '' ? null : Number($(id).value);
   saveDisk({ disks: [{ path: disk.name, enabled: true, percent: number('disk-percent'), freeGb: number('disk-free'), required: $('disk-required').checked }] });
 });
+$('memory-close').addEventListener('click', () => $('memory').close());
+$('memory-export').addEventListener('click', exportMemory);
+$('memory-import').addEventListener('click', importMemory);
+$('memory-clean').addEventListener('click', cleanMemory);
+$('memory-form').addEventListener('submit', e => e.preventDefault());
 $('note-cancel').addEventListener('click', () => $('note').close());
 $('note-form').addEventListener('submit', async e => {
   e.preventDefault();

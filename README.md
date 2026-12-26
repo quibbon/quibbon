@@ -103,8 +103,18 @@ helped the last time. That always waits for your approval, also when the action 
 You can add notes too: "Add a note" on a problem belongs to that problem, and the one under "Problems" to the whole server. For example: "The shop is slow
 every Monday morning because of the newsletter. That is normal." The AI reads them, so do not write passwords there. A note never allows an action.
 
-The page of the server shows everything under "Problems", where you can also take it out again. It is kept in `memory.json` in the data folder. Attacks and
-changes of accounts, keys and ports are not remembered: each of them is a new question.
+The page of the server shows everything under "Problems", where you can also search it and take things out again. "Manage" exports it
+as a JSON file, imports such a file, for example on another server, and cleans up what is old. An import adds to what is there, unless you choose to replace it.
+Attacks and changes of accounts, keys and ports are not remembered: each of them is a new question.
+
+It is kept in `memory.json` in the data folder. The settings can change how much and for how long, or switch it off with `"store": "none"`:
+
+```json
+"memory": { "store": "json", "maxNotes": 50, "maxLessons": 200, "keepDays": 0 }
+```
+
+`keepDays` forgets what helped against a problem that did not come back for so many days, and 0 keeps it. Notes always stay. JSON is the only kind of storage so
+far. Another one is a class with two methods, one to read and one to write ([docs/design.md](docs/design.md)).
 
 ## Watch for attacks
 
