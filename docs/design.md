@@ -104,6 +104,12 @@ The forecast of a disk is the median of the growth between the same hour of diff
 growth. It needs 5 days, and the last two days must have grown too. The rule `disk-soon` begins below `diskFullDays` and ends above one and a half times that,
 because a forecast goes up and down a little.
 
+## Weekly summary
+
+`Week.Of` makes the lines of one server from what is kept anyway: incidents, the timeline and the history. `Weekly` asks all servers of the hub at once, sorts what needs a
+person to the top, and gives the text to every `IAnnouncer`. The LLM has no part in it. The hub asks only servers from 0.31.0 on, because an older one ends the connection when it
+gets an unknown operation.
+
 ## Changes
 
 `Timeline` remembers what changed on the server, for the LLM and for people. The helper keeps it, because seeing files, containers and services needs its

@@ -81,6 +81,9 @@ public enum ServerOperation
 
     /// <summary>The measurements of the last weeks.</summary>
     Trends,
+
+    /// <summary>What happened in the last 7 days, as <see cref="WeekLine"/>s.</summary>
+    Week,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -324,6 +327,9 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return ServerResponse.NotFound;
                 case ServerOperation.Trends:
                     return trends is null ? ServerResponse.NotFound : ServerResponse.Of(trends.Hours.Select(h => h with { Cpu = Math.Round(h.Cpu, 1), HighestCpu = Math.Round(h.HighestCpu, 1), Memory = Math.Round(h.Memory, 1), NetworkIn = Math.Round(h.NetworkIn), NetworkOut = Math.Round(h.NetworkOut), Websites = h.Websites.ToDictionary(w => w.Key, w => w.Value with { Ms = Math.Round(w.Value.Ms) }) }));
+                case ServerOperation.Week:
+                    var events = timeline is not null && settings.Monitor.Changes.Enabled ? await timeline.ReadAsync(fresh: false, cancellation) : [];
+                    return ServerResponse.Of(Week.Of(store.All, _switches.IsSilent, harness.DryRun, events, trends, latest.UpdateNotice, DateTimeOffset.UtcNow));
                 case ServerOperation.LeaveNew:
                     return news?.Close(request.Name) == true ? ServerResponse.Done : ServerResponse.NotFound;
                 case ServerOperation.SaveJob or ServerOperation.ShowJob or ServerOperation.RemoveJob when jobs is null:

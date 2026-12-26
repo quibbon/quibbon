@@ -8,7 +8,7 @@ public sealed class FleetLink(FleetSettings settings, Identity me, LocalServer s
 {
     private const int MaxRequests = 16;
 
-    private static readonly HashSet<ServerOperation> Viewing = [ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Check, ServerOperation.SearchMemory, ServerOperation.Timeline, ServerOperation.Trends, ServerOperation.NextQuestion, ServerOperation.Answer];
+    private static readonly HashSet<ServerOperation> Viewing = [ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Check, ServerOperation.SearchMemory, ServerOperation.Timeline, ServerOperation.Trends, ServerOperation.Week, ServerOperation.NextQuestion, ServerOperation.Answer];
 
     private readonly SemaphoreSlim _free = new(MaxRequests, MaxRequests);
     private readonly HashSet<Task> _running = [];

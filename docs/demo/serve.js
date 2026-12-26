@@ -152,6 +152,18 @@ const trends = name => {
   }).filter(Boolean);
 };
 
+const lastWeek = () => {
+  const line = (kind, text) => ({ kind, text }), entry = (name, lines) => ({ name, lines, problem: '', isFine: lines.every(l => l.kind === 'change') });
+  return [
+    entry('watchtower', [line('change', '6 packages updated or installed')]),
+    entry('shop', [...(isDown() ? [line('needsYou', 'Needs you: Website shop.example.com is down')] : []), line('problem', `2 problems, ${isDown() ? 1 : 'all'} solved: Website shop.example.com is down; Security updates are not installed`), line('fix', '1 action by Guardkeep: Install 4 security updates'),
+      line('website', 'shop.example.com was up 99.87% of the time'), line('change', '4 packages updated or installed')]),
+    entry('mail', []),
+    entry('media', [line('disk', 'Disk /: full in about 9 days, because it grows by about 81 GB a day'), line('change', '3 packages updated or installed')]),
+    entry('staging', [line('change', 'Restarted once')]),
+  ];
+};
+
 const timeline = name => {
   const change = (minutes, kind, title, items = [], times = 1, since = minutes) => ({ at: ago(since), lastAt: ago(minutes), kind, title, items, total: items.length, times });
   if (name !== 'shop') return [change(60 * 30, 'update', '3 packages were updated, installed or removed', ['openssl 3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6', 'libssl3t64 3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6', 'curl 8.5.0-2ubuntu10.5 → 8.5.0-2ubuntu10.6']), change(60 * 24 * 9, 'start', 'The server started')];
@@ -191,6 +203,8 @@ http.createServer((request, response) => {
   }
   if (['/app.css', '/app.js', '/icon.svg'].includes(url)) return send(200, fs.readFileSync(path.join(root, url), 'utf8'), types[path.extname(url)]);
   if (url === '/api/servers') return send(200, servers());
+  if (url === '/api/week/plan' && request.method === 'GET') return send(200, { isOn: true, day: 'monday', at: '08:00' });
+  if (url === '/api/week' && request.method === 'GET') return send(200, lastWeek());
   if (parts[2] === 'servers' && request.method === 'GET') {
     if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});
     if (parts[4] === 'trends') return send(200, trends(parts[3]));

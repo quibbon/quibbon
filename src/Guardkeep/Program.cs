@@ -215,6 +215,7 @@ services.AddHostedService<AutomationService>();
 services.AddSingleton(new Told(Path.Combine(data, "told.json"))).AddSingleton(new DotNetReleases(DotNetReleases.CreateClient()));
 if (settings.Updates.Check)
     services.AddHostedService(p => new UpdateWatch(c => p.GetRequiredService<DotNetReleases>().ProblemOfAsync(Environment.Version, c), p.GetRequiredService<LatestSnapshot>(), p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), p.GetRequiredService<ILogger<UpdateWatch>>()));
+services.AddSingleton(p => new Weekly(p.GetRequiredService<LocalServer>(), p.GetService<Hub>(), !settings.Fleet.Enabled, Path.Combine(data, "weekly.json"), p.GetServices<IAnnouncer>(), TimeProvider.System, p.GetRequiredService<ILogger<Weekly>>())).AddHostedService(p => p.GetRequiredService<Weekly>());
 services.AddHostedService<RestartWatch>();
 services.AddSingleton(new JobBook(Path.Combine(data, "jobs.json"), TimeProvider.System));
 services.AddSingleton(new NewHere(Path.Combine(data, "new.json"), TimeProvider.System));

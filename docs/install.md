@@ -236,6 +236,9 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.31.0:** a summary of all servers now comes every Monday at 08:00. Switch it off, or choose another time, on the page "All servers", or with a
+single server on the page "Messages". A server with an older version is named in it, but nothing more is told about it.
+
 **From a version before 0.30.0:** nothing to do. The measurements of the last 30 days are kept from now on, and after 5 days Guardkeep tells when a disk will be
 full. If a week before is too early or too late for a message, set `monitor.history.diskFullDays`. Update the hub and the server for the charts.
 

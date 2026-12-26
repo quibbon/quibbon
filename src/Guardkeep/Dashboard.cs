@@ -68,6 +68,7 @@ public static class Dashboard
 
     /// <param name="Plan">The id of the list that the person has seen.</param>
     private sealed record StartUpdates(string? Plan, List<string>? Servers);
+    private sealed record NewPlan(bool IsOn, string? Day, string? At);
 
     internal static void AddSafetyHeaders(HttpResponse response)
     {
@@ -145,6 +146,7 @@ public static class Dashboard
         MapCall(server.MapPost, "/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
         MapCall(server.MapPost, "/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));
 
+        if (app.Services.GetService<Weekly>() is { } weekly) MapWeekly(api, weekly);
         if (app.Services.GetService<Hub>() is { } known) MapHub(api, known, app.Services.GetRequiredService<Rollout>());
     }
 
@@ -170,6 +172,30 @@ public static class Dashboard
     internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
         : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)
         : TypedResults.StatusCode(response.Status);
+
+    private static void MapWeekly(RouteGroupBuilder api, Weekly weekly)
+    {
+        api.MapGet("/week/plan", () => Json(weekly.Plan));
+        api.MapGet("/week", async (IHostApplicationLifetime lifetime) => Json(await weekly.LookAsync(lifetime.ApplicationStopping)));
+        api.MapPost("/week/plan", IResult (NewPlan plan) =>
+        {
+            try
+            {
+                weekly.Change(new WeeklyPlan(plan.IsOn, AutomationSchedule.ParseDay(plan.Day ?? "") ?? throw new RejectedException("This is not a day of the week."), plan.At ?? ""));
+                return TypedResults.NoContent();
+            }
+            catch (RejectedException e)
+            {
+                return TypedResults.Json(new { e.Message }, IncidentStore.Json, statusCode: 400);
+            }
+        });
+        // Reading the body as JSON makes sure that another website cannot send it with a plain form.
+        api.MapPost("/week/send", async (Message _, IHostApplicationLifetime lifetime) =>
+        {
+            await weekly.SendAsync(lifetime.ApplicationStopping);
+            return TypedResults.NoContent();
+        });
+    }
 
     private static void MapHub(RouteGroupBuilder api, Hub hub, Rollout updates)
     {

@@ -191,6 +191,9 @@ a.server:hover { background: var(--raise); }
 .proposal .preview { font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .proposal > * + * { margin-top: .5rem; }
 
+.week .row { align-items: center; margin: .5rem 0; }
+.week .row > input { width: auto; flex: none; }
+.week .row .choice { padding: 0; align-items: center; }
 .choice { display: flex; gap: .6rem; align-items: baseline; font-size: .94rem; font-weight: 400; padding: .3rem 0; }
 .choice input { width: auto; flex: none; accent-color: var(--accent); }
 dialog { width: min(34rem, calc(100vw - 2rem)); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 1.4rem; }

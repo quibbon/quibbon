@@ -182,6 +182,14 @@ large file, does not count as growth. You get a message a week before a disk is 
 
 `"diskFullDays": 0` keeps the forecast on the page but sends nothing, and `"enabled": false` switches all of it off.
 
+## The weekly summary
+
+Once a week, one message tells how all servers did: what needs you, problems and whether they were solved, what Guardkeep did, disks that will be full, how much of
+the time each website was up, updates and restarts. No AI is asked, so it costs nothing. A hub sends it for all of its servers, and a server that belongs to a hub sends none itself.
+
+It comes on Mondays at 08:00 in the time zone of the hub, through the channels that you set up for alerts. Choose another day or time, switch it off, or read it at any time on the page
+"All servers", and with a single server on the page "Messages".
+
 ## What changed before a problem
 
 A change is the most common cause of a problem, so Guardkeep writes down what changes on the server. The page "Changes" shows it as one timeline of the

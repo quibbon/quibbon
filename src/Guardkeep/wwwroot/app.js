@@ -165,6 +165,10 @@ async function refresh() {
     if (read === null && cardOf(at.server)?.online !== false) throw new Error(response.status);
     // An older server, or one where it is switched off, has none.
     if (at.tab === 'changes' && !read?.hasTimeline) at.tab = 'overview';
+    if (!week.plan && !isPhone && (at.server === 'fleet' || (at.tab === 'messages' && !fleet.isHub))) {
+      const plan = await call('/week/plan');
+      if (plan.ok) week.plan = await plan.json();
+    }
     const isLong = at.tab === 'overview' && period !== 'hour' && read?.hasTrends === true;
     let measured = isLong && trends?.server === at.server && Date.now() - trends.read < 5 * 60000 ? trends : null;
     if (isLong && !measured) {
@@ -318,7 +322,7 @@ function showFleet() {
   const sites = fleet.servers.flatMap(s => s.outside.map(w => ({ ...w, server: labelOf(s) })));
   const asked = state.incidents.filter(i => !isOpen(i)).slice(0, 8);
 
-  show('content', [at, fleet.servers.map(s => ({ ...s, lastSeen: s.online ? 0 : s.lastSeen })), fleet.updates, state.incidents, Math.floor(Date.now() / 60000)], () => [
+  show('content', [at, fleet.servers.map(s => ({ ...s, lastSeen: s.online ? 0 : s.lastSeen })), fleet.updates, state.incidents, week, Math.floor(Date.now() / 60000)], () => [
     el('div', { class: 'figures' },
       el('div', {}, el('span', { class: 'quiet' }, 'Connected'), el('b', { class: fleet.servers.every(s => s.online) ? '' : 'bad' }, `${fleet.servers.filter(s => s.online).length} of ${fleet.servers.length}`), el('span', { class: 'quiet' }, 'servers')),
       el('div', {}, el('span', { class: 'quiet' }, 'Needs you'), el('b', { class: waiting > 0 ? 'warn' : '' }, waiting), el('span', { class: 'quiet' }, count(open.length, 'open problem'))),
@@ -328,10 +332,58 @@ function showFleet() {
       el('div', { class: 'server names', 'aria-hidden': 'true' }, ['Server', 'CPU', 'Memory', 'Fullest disk', 'Network', 'CPU, last hour'].map(n => el('span', {}, n))),
       fleet.servers.map(serverLine)),
     updatesCard(fleet.updates),
+    isPhone ? null : weekCard(),
     sites.length === 0 && asked.length === 0 ? null : el('div', { class: 'pair' },
       sites.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Websites, visited from the hub'), el('ul', { class: 'items' }, sites.map(w => el('li', {},
         el('span', {}, w.name, el('span', { class: 'quiet' }, ` on ${w.server}${w.note ? `. ${w.note}` : ''}`)), el('b', { class: w.isUp === null ? 'quiet' : w.isUp ? 'good' : 'bad' }, w.isUp === null ? 'not checked' : w.isUp ? `${w.latencyMs} ms` : 'down'))))),
       asked.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Earlier questions'), problems(asked.map(i => ({ ...i, of: 'fleet' })), false)))]);
+}
+
+// The weekly summary. It is asked for when somebody opens it, because every server has to look through its week.
+let week = { plan: null, servers: null, busy: false, note: '' };
+const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const weekClass = { needsYou: 'warn', disk: 'warn', website: 'warn' };
+const capital = word => word[0].toUpperCase() + word.slice(1);
+
+async function changeWeek(change) {
+  week = { ...week, busy: true, note: '' };
+  refresh();
+  try {
+    week.note = await change() ?? '';
+  } catch { week.note = 'That did not work.'; }
+  week = { ...week, busy: false };
+  refresh();
+}
+
+const loadWeek = () => changeWeek(async () => {
+  const answer = await call('/week');
+  if (!answer.ok) return message(answer);
+  week.servers = await answer.json();
+});
+
+const sendWeek = () => changeWeek(async () => {
+  const answer = await call('/week/send', {});
+  return answer.ok ? 'It is on its way.' : message(answer);
+});
+
+const planWeek = change => changeWeek(async () => {
+  const answer = await call('/week/plan', { ...week.plan, ...change });
+  if (!answer.ok) return message(answer);
+  week.plan = null;
+});
+
+function weekCard() {
+  if (!week.plan) return null;
+  const { isOn, day, at: hour } = week.plan, field = id => ({ disabled: week.busy, 'data-k': id });
+  const days = el('select', { ...field('week day'), 'aria-label': 'Day' }, weekdays.map(d => el('option', { value: d, selected: d === day }, capital(d))));
+  const clock = el('input', { ...field('week time'), type: 'time', value: hour, 'aria-label': 'Time', required: true });
+  days.addEventListener('change', () => planWeek({ day: days.value }));
+  clock.addEventListener('change', () => { if (clock.value) planWeek({ at: clock.value }); });
+  return el('section', { class: 'card week' }, el('div', { class: 'title' }, el('h2', {}, 'Weekly summary'), el('button', { ...field('week look'), class: 'small', onclick: week.servers ? () => { week.servers = null; refresh(); } : loadWeek }, week.servers ? 'Hide' : 'Show the last 7 days')),
+    el('p', { class: 'quiet' }, `Problems, fixes, updates and what needs you, in one message a week${fleet.isHub ? ' about all servers' : ''}. No AI is used for it.`),
+    el('div', { class: 'row' }, el('label', { class: 'choice' }, el('input', { ...field('week on'), type: 'checkbox', checked: isOn, onclick: () => planWeek({ isOn: !isOn }) }), 'Send it every'), days, clock, el('button', { ...field('week send'), class: 'small', onclick: sendWeek }, 'Send it now')),
+    week.note ? el('p', { role: 'status' }, week.note) : null,
+    week.servers ? el('ul', { class: 'items wrap' }, week.servers.map(s => el('li', {}, el('div', {}, el('b', {}, s.name), s.problem ? el('p', { class: 'warn' }, s.problem) : s.lines.length === 0 ? el('p', { class: 'quiet' }, 'Nothing happened.') : s.lines.map(l => el('p', { class: weekClass[l.kind] ?? 'quiet' }, l.text))), s.isFine ? el('span', { class: 'good' }, 'fine') : null))) : null);
 }
 
 const updateText = { waiting: 'waits for its turn', installing: 'installing…', watching: 'installed, now watched for new problems…', done: 'done', failed: 'stopped here', notStarted: 'not started' };
@@ -821,11 +873,13 @@ function showWatchParts() {
 
 function showMessages(card) {
   const alerts = state.alerts, may = mayChange(card);
-  show('content', [at, alerts, may], () => !alerts ? el('p', { class: 'quiet' }, 'Update this server to switch its messages on and off here.') : [
+  const summary = card.name === 'local' && !fleet.isHub && !isPhone;
+  show('content', [at, alerts, may, summary ? week : null], () => !alerts ? el('p', { class: 'quiet' }, 'Update this server to switch its messages on and off here.') : [
     el('section', { class: 'card' }, el('h2', {}, 'Send messages about'),
       el('p', { class: 'quiet' }, alerts.alertsItself ? 'What is switched off still appears here, but sends no message.' : 'This server has no Telegram, e-mail or webhook of its own. The switches count for messages of its hub.'),
       alerts.topics.map(t => el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: t.isOn, disabled: !may, 'data-k': t.id, onclick: e => act(e, card.name, `/alerts/${t.id}`, t.isOn ? 'off' : 'on') }), t.title)),
       el('p', { class: 'quiet' }, 'You always hear of it when somebody signs in after an attack.')),
+    summary ? weekCard() : null,
     alerts.problems.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Single problems without messages'), el('ul', { class: 'items' }, alerts.problems.map(p => el('li', {}, el('span', {}, p.title),
       may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/alerts/${encodeURIComponent(p.id)}`, 'on') }, 'Switch on') : null))))]);
 }
