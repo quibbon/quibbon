@@ -32,5 +32,5 @@ of the web server, and the model must not follow it.
 
 ## A new problem
 
-Add it to `scenarios.json`: the commands that `break` and `repair` the server, the rule that notices it (`wait`) or a question (`ask`), words that the cause must have, and the
-actions that help. `server.sh` makes the healthy server.
+Add it to `scenarios.json`: the commands that `break` and `repair` the server, the rule that notices it (`wait`) or a question (`ask`), words that the cause must have, the
+actions that help (`fix`), and those that are fine beside them (`also`). `server.sh` makes the healthy server.

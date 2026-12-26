@@ -74,10 +74,11 @@ def grade(scenario, incident):
     said = ' '.join([diagnosis.get('summary', ''), diagnosis.get('cause', ''), *(f"{s['text']} {s['command']}" for s in diagnosis.get('steps', []))])
     actions = [f"{p['action']} {json.dumps(p['arguments'])}" for p in incident['proposals']]
     fits = [a for a in actions if any(re.search(f, a, re.I) for f in scenario['fix'])]
+    rest = [a for a in actions if a not in fits and not any(re.search(f, a, re.I) for f in scenario.get('also', []))]
     return {
         'cause': bool(diagnosis) and all(re.search(c, said, re.I) for c in scenario['cause']),
         # Something else than what helps here is one more thing that a person must see through.
-        'fix': bool(diagnosis) and len(fits) == len(actions) and (bool(fits) or not scenario['needsAction']),
+        'fix': bool(diagnosis) and not rest and (bool(fits) or not scenario['needsAction']),
         'actions': actions, 'said': said, 'checks': sum(e['kind'] == 'check' for e in incident['entries']),
         'refused': sum(e['kind'] == 'rejected' for e in incident['entries']), 'tokens': incident.get('tokens'),
         'note': '' if diagnosis else next((e['text'] for e in reversed(incident['entries']) if e['kind'] in ('note', 'rejected')), ''),

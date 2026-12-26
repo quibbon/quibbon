@@ -21,7 +21,7 @@
     "name": "database", "title": "The database is stopped, so the shop fails",
     "break": "docker kill shop-db >/dev/null",
     "repair": "docker start shop-db; sleep 3; sh /root/worker.sh first \"$(cat /root/print.txt)\"",
-    "wait": "^website-down", "cause": ["shop-db|database|postgres", "stopped|not running|exited|killed|down|not reachable|refused"], "fix": ["(restart|start)_service.*shop-db"], "needsAction": true
+    "wait": "^website-down", "cause": ["shop-db|database|postgres", "stopped|not running|exited|killed|down|not reachable|refused"], "fix": ["(restart|start)_service.*shop-db"], "also": ["(restart|start)_service.*shop-worker"], "needsAction": true
   },
   {
     "name": "memory", "title": "A container needs more memory than it may use",

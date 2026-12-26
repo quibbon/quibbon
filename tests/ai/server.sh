@@ -97,7 +97,7 @@ cat >/etc/guardkeep/guardkeep.json <<'EOF'
     "intervalSeconds": 5,
     "services": ["nginx", "orders", "docker:shop-db", "docker:shop-worker"],
     "websites": [{ "name": "shop", "url": "https://shop.test/", "contains": "welcome", "downMinutes": 0.3, "log": "nginx-error", "service": "nginx" }],
-    "containers": { "restartsPerHour": 3 },
+    "containers": { "restartsPerHour": 3, "ignoreImages": ["shop-db", "shop-worker"] },
     "security": { "enabled": false }, "webErrors": { "enabled": false }, "tellNew": false,
     "system": { "securityUpdateDays": 3650, "rebootDays": 3650 },
     "disks": [{ "path": "/srv/orders", "percent": 90 }]

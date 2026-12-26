@@ -1,6 +1,6 @@
 # Runs in the test server. "bridge" passes the questions of Guardkeep to trial.py over this program's input and output, so no port has to be opened.
 # Otherwise it uses the dashboard: "fresh" forgets everything, "wait RULE" waits for a problem, "ask TEXT" asks.
-import http.cookiejar, http.server, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
+import glob, http.cookiejar, http.server, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
@@ -67,6 +67,9 @@ def fresh():
             shutil.rmtree(path) if os.path.isdir(path) else os.path.exists(path) and os.remove(path)
     for log in ('access.log', 'error.log'):
         open('/var/log/nginx/' + log, 'w').close()
+    # The database would still tell of the wrong password of an earlier problem.
+    for log in glob.glob('/var/lib/docker/containers/*/*-json.log'):
+        open(log, 'w').close()
     subprocess.run(['journalctl', '--rotate', '-q'], check=True)
     subprocess.run(['journalctl', '--vacuum-time=1s', '-q'], check=True)
     subprocess.run(['systemctl', 'start', 'guardkeep-helper.socket', 'guardkeep.service'], check=True)
