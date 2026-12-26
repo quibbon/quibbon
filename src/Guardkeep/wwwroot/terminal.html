@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{server} · Terminal</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/xterm.css">
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; }
+  #bar { display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
+  #bar b { flex: 1; }
+  #screen { flex: 1; min-height: 0; background: #101413; padding: .5rem; }
+  #open { width: min(28rem, calc(100% - 2rem)); margin: 12vh auto 0; display: grid; gap: .7rem; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1.6rem; }
+</style>
+</head>
+<body data-account="{account}" data-password="{password}">
+<form id="open">
+  <h1>Terminal on {server}</h1>
+  <p>It opens as the account <b>{account}</b>. Everybody who gets the alerts of this server is told.</p>
+  <label for="token">Token of the dashboard</label>
+  <input id="token" type="password" autocomplete="off" required autofocus>
+  <p id="hint" class="quiet"></p>
+  <p id="problem" class="bad" role="alert"></p>
+  <div class="row" style="align-items: center"><button class="primary">Open the terminal</button><a href="/" class="quiet">Back to the dashboard</a></div>
+</form>
+<div id="bar" hidden><b>{server}</b><span id="state" class="quiet" role="status"></span><button id="close" class="small">Close</button></div>
+<div id="screen" hidden></div>
+<script src="/xterm.js"></script>
+<script src="/xterm-fit.js"></script>
+<script src="/terminal.js"></script>
+</body>
+</html>

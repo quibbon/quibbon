@@ -37,6 +37,7 @@ public sealed class Settings
     public List<AutomationSettings> Automations { get; set; } = [];
     public UpdateSettings Updates { get; set; } = new();
     public MemorySettings Memory { get; set; } = new();
+    public TerminalSettings Terminal { get; set; } = new();
 
     /// <summary>The applications that Guardkeep looks after with a kit, each in one place.</summary>
     public List<KitUse> Kits { get; set; } = [];
@@ -577,6 +578,21 @@ public sealed class RebootSettings
 {
     public string From { get; set; } = "03:00";
     public string To { get; set; } = "05:00";
+}
+
+/// <summary>A terminal on the dashboard of this server, for a person. The AI, a hub and a phone cannot use it.</summary>
+public sealed class TerminalSettings
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>The account it opens. Never root: what needs its rights goes through <c>sudo</c>.</summary>
+    public string Account { get; set; } = "";
+
+    /// <summary>Whether it asks for the password of the account, so that somebody who got into the dashboard still has no shell.</summary>
+    public bool AskPassword { get; set; } = true;
+
+    /// <summary>It closes when nothing was typed for so long.</summary>
+    public int IdleMinutes { get; set; } = 30;
 }
 
 /// <summary>Lets the LLM propose any command. A person has to approve the exact text of each one, whatever the modes say.</summary>

@@ -201,7 +201,7 @@ services.AddSingleton<OverviewProbe>().AddSingleton<FirstChecks>();
 if (useHelper)
 {
     services.AddSingleton(new HelperClient(settings, HelperProtocol.DefaultEndpoint));
-    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>().AddSingleton<IWatched, RemoteWatched>().AddSingleton<ITimeline, RemoteTimeline>();
+    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>().AddSingleton<IWatched, RemoteWatched>().AddSingleton<ITimeline, RemoteTimeline>().AddSingleton<ITerminals, RemoteTerminals>();
     // The last registration counts.
     services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(ServerParts.SystemServices(p.GetRequiredService<IProcessRunner>()), new RemoteContainers(p.GetRequiredService<HelperClient>())));
 }
@@ -209,7 +209,7 @@ else
 {
     services.AddSingleton<IHarness>(p => p.GetRequiredService<Harness>()).AddSingleton<IBlocks>(p => p.GetRequiredService<BlockList>()).AddSingleton<IAttackReader>(p => p.GetRequiredService<AttackReader>()).AddSingleton<IChanges>(p => p.GetRequiredService<ServerChanges>()).AddSingleton<IWatched>(p => p.GetRequiredService<WatchedKeeper>());
     if (!settings.Harness.DryRun) services.AddHostedService<BlockService>();
-    services.AddHostedService<RestoreService>().AddSingleton<ITimeline>(p => p.GetRequiredService<Timeline>());
+    services.AddHostedService<RestoreService>().AddSingleton<ITimeline>(p => p.GetRequiredService<Timeline>()).AddSingleton<ITerminals>(p => p.GetRequiredService<Terminals>());
     if (settings.Monitor.Changes.Enabled) services.AddHostedService<TimelineService>();
 }
 

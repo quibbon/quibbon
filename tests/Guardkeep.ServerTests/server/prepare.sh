@@ -100,7 +100,7 @@ for old, new in [
     ('"kits": [', '"kits": [{ "kit": "ready", "name": "flag" },'),
     ('"llm": {}', '"llm": { "provider": "openai", "baseUrl": "http://127.0.0.1:9999/v1", "model": "stand-in" }'),
     ('"dryRun": true', '"dryRun": false, "anyCommand": { "enabled": true }'),
-    ('"harness": {', '"webhooks": [{ "name": "receiver", "url": "http://127.0.0.1:9999/hook" }], "hub": { "enabled": true }, "phone": { "url": "https://sre.shop.test:5443", "certificate": "/etc/guardkeep/phone.crt", "key": "/etc/guardkeep/phone.key", "public": true }, "harness": {'),
+    ('"harness": {', '"terminal": { "enabled": true, "account": "shop" }, "webhooks": [{ "name": "receiver", "url": "http://127.0.0.1:9999/hook" }], "hub": { "enabled": true }, "phone": { "url": "https://sre.shop.test:5443", "certificate": "/etc/guardkeep/phone.crt", "key": "/etc/guardkeep/phone.key", "public": true }, "harness": {'),
     ('"intervalSeconds": 15', '"intervalSeconds": 5'),
 ]:
     assert text.count(old) == 1, old

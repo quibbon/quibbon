@@ -57,7 +57,7 @@ public static class Dashboard
     /// <c>RepositoryUrl</c> in Directory.Build.props to their own.</summary>
     internal static readonly string Source = typeof(Dashboard).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "RepositoryUrl")?.Value ?? "";
 
-    private const string By = "dashboard";
+    internal const string By = "dashboard";
 
     private sealed record Login(string Token);
 
@@ -149,6 +149,7 @@ public static class Dashboard
         MapCall(server.MapPost, "/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
         MapCall(server.MapPost, "/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));
 
+        if (app.Services.GetService<Settings>()?.Terminal is { Enabled: true } terminal) TerminalPage.Map(app, api, token, terminal);
         if (pages is not null) MapStatus(api, pages, app.Services.GetRequiredService<Settings>());
         if (app.Services.GetService<Weekly>() is { } weekly) MapWeekly(api, weekly);
         if (app.Services.GetService<Hub>() is { } known) MapHub(api, known, app.Services.GetRequiredService<Rollout>());
@@ -167,8 +168,10 @@ public static class Dashboard
 
     /// <param name="phone">The name of the phone that asks, or empty.</param>
     internal static IResult ServersOf(IServiceProvider services, string phone) => Json(services.GetService<Hub>() is { } hub
-        ? new { IsHub = true, Phone = phone, services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, Servers = hub.Members.Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside, hub.GroupOf(m.Name))).ToList() }
-        : new { IsHub = false, Phone = phone, Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
+        ? new { IsHub = true, Phone = phone, Terminal = HasTerminal(services, phone), services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, Servers = hub.Members.Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside, hub.GroupOf(m.Name))).ToList() }
+        : new { IsHub = false, Phone = phone, Terminal = HasTerminal(services, phone), Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
+
+    private static bool HasTerminal(IServiceProvider services, string phone) => phone.Length == 0 && services.GetRequiredService<Settings>().Terminal.Enabled;
 
     internal static IServer? Find(IServiceProvider services, string server) => services.GetService<Hub>() is not { } hub ? server == Hub.Local ? services.GetRequiredService<LocalServer>() : null
         : server == Hub.All ? services.GetRequiredService<FleetLead>() : hub.Find(server)?.Server;
@@ -267,7 +270,7 @@ public static class Dashboard
     private static JsonHttpResult<T> Json<T>(T value) => TypedResults.Json(value, IncidentStore.Json);
 
     /// <param name="change">Changes the text of the file before it is served.</param>
-    internal static void MapFile(WebApplication app, string route, string name, string type, Func<string, string>? change = null)
+    internal static void MapFile(WebApplication app, string route, string name, string type, Func<string, string>? change = null, Action<HttpResponse>? headers = null)
     {
         using var stream = typeof(Dashboard).Assembly.GetManifestResourceStream($"wwwroot/{name}") ?? throw new InvalidOperationException($"{name} is not compiled in.");
         using var copy = new MemoryStream();
@@ -275,6 +278,10 @@ public static class Dashboard
         // The name that people see is only written down once.
         var content = type.StartsWith("text/html", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(copy.ToArray()).Replace("{product}", Product, StringComparison.Ordinal).Replace("{source}", Source, StringComparison.Ordinal)) : copy.ToArray();
         if (change is not null) content = Encoding.UTF8.GetBytes(change(Encoding.UTF8.GetString(content)));
-        app.MapGet(route, () => TypedResults.Bytes(content, type));
+        app.MapGet(route, (HttpContext context) =>
+        {
+            headers?.Invoke(context.Response);
+            return TypedResults.Bytes(content, type);
+        });
     }
 }

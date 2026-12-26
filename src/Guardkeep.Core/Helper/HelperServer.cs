@@ -13,9 +13,10 @@ namespace Guardkeep.Helper;
 /// The side with the rights. It offers the configured checks and actions and nothing else, and validates every request itself: the
 /// service that sends them talks to the network and the LLM, so it is not trusted.
 /// </summary>
-public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, IWatched watched, Action<Exception> unexpected, ITimeline? timeline = null)
+public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, IWatched watched, Action<Exception> unexpected, ITimeline? timeline = null, ITerminals? terminals = null)
 {
     private const int MaxConnections = 16;
+    private const string OtherSettings = "Guardkeep and its helper started with different settings. Restart both, and keep harness, diagnostics and services in the settings file, not in environment variables.";
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
     private readonly string _fingerprint = HelperProtocol.Fingerprint(settings);
 
@@ -53,6 +54,12 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
                     request = await HelperProtocol.ReadAsync<HelperRequest>(stream, limit.Token);
                 }
 
+                if (request.Operation == HelperOperation.Terminal)
+                {
+                    await ServeTerminalAsync(stream, request, cancellation);
+                    return;
+                }
+
                 // Not tied to the connection: an approved action runs to its end even when the service restarts.
                 var response = await AnswerAsync(request, cancellation);
                 await HelperProtocol.WriteAsync(stream, response, cancellation);
@@ -72,10 +79,47 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
         }
     }
 
+    private async Task ServeTerminalAsync(Stream stream, HelperRequest request, CancellationToken cancellation)
+    {
+        ITerminal terminal;
+        try
+        {
+            if (request.Settings != _fingerprint) throw new IOException(OtherSettings);
+            if (terminals is null) throw new RejectedException("There is no such operation.");
+            terminal = await terminals.OpenAsync(request.Size ?? new TerminalInput(), request.By, cancellation);
+        }
+        catch (Exception e) when (e is RejectedException or IOException or ProcessFailedException)
+        {
+            await HelperProtocol.WriteAsync(stream, e is RejectedException ? new HelperResponse(Refused: e.Message) : new HelperResponse(Failed: e.Message), cancellation);
+            return;
+        }
+
+        await using var _ = terminal;
+        await HelperProtocol.WriteAsync(stream, new HelperResponse { Succeeded = true }, cancellation);
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        var typing = TypeAsync();
+        var showing = ShowAsync();
+        // Whichever side is done ends it for the other one.
+        await Task.WhenAny(typing, showing);
+        await end.CancelAsync();
+        await Task.WhenAll(typing, showing);
+
+        async Task TypeAsync()
+        {
+            while (true) await terminal.SendAsync(await HelperProtocol.ReadAsync<TerminalInput>(stream, end.Token), end.Token);
+        }
+
+        async Task ShowAsync()
+        {
+            var buffer = new byte[32 * 1024];
+            while (await terminal.ReadAsync(buffer, end.Token) is > 0 and var count) await stream.WriteAsync(buffer.AsMemory(0, count), end.Token);
+        }
+    }
+
     internal async Task<HelperResponse> AnswerAsync(HelperRequest request, CancellationToken cancellation)
     {
         if (request.Settings != _fingerprint)
-            return new HelperResponse(Failed: "Guardkeep and its helper started with different settings. Restart both, and keep harness, diagnostics and services in the settings file, not in environment variables.");
+            return new HelperResponse(Failed: OtherSettings);
         var context = new ActionContext(request.Evidence);
         try
         {

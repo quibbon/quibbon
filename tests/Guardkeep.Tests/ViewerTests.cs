@@ -22,6 +22,7 @@ public class ViewerTests
     private HttpClient _browser = null!;
     private int _viewerPort;
     private int _reached;
+    private readonly TaskCompletionSource _left = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [SetUp]
     public async Task SetUp()
@@ -38,6 +39,14 @@ public class ViewerTests
         _dashboard.Run(async context =>
         {
             Interlocked.Increment(ref _reached);
+            if (context.Request.Path == "/terminal")
+            {
+                await context.Response.WriteAsync("shop$ ");
+                await context.Response.Body.FlushAsync();
+                await Task.Delay(Timeout.Infinite, context.RequestAborted).ContinueWith(_ => _left.TrySetResult(), TaskScheduler.Default);
+                return;
+            }
+
             using var reader = new StreamReader(context.Request.Body);
             var body = await reader.ReadToEndAsync();
             context.Response.StatusCode = context.Request.Path == "/missing" ? 404 : 200;
@@ -103,6 +112,22 @@ public class ViewerTests
         // As many at once as a browser makes, and more.
         var all = await Task.WhenAll(Enumerable.Range(0, 40).Select(i => AskAsync("home.localhost", $"/{i}")));
         Assert.That(all.Select(a => a.Text), Is.EqualTo(Enumerable.Range(0, 40).Select(i => $"GET /{i}   0")));
+    }
+
+    [Test]
+    public async Task What_a_terminal_writes_comes_at_once_and_it_ends_with_the_page()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{_viewerPort}/terminal");
+        request.Headers.Host = $"home.localhost:{_viewerPort}";
+        using (var response = await _browser.SendAsync(request, HttpCompletionOption.ResponseHeadersRead))
+        {
+            var buffer = new byte[100];
+            await using var stream = await response.Content.ReadAsStreamAsync();
+            var count = await stream.ReadAsync(buffer).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(Encoding.UTF8.GetString(buffer, 0, count), Is.EqualTo("shop$ "));
+        }
+
+        await _left.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Test]

@@ -305,12 +305,13 @@ function showPage() {
     return showFleet();
   }
 
-  show('head', [card.name, health(card), card.os, card.version, card.upSince, state?.dryRun, state?.llm, card.managed, fleet.servers[0].version], () => [
+  show('head', [card.name, health(card), card.os, card.version, card.upSince, state?.dryRun, state?.llm, card.managed, fleet.servers[0].version, fleet.terminal], () => [
     el('div', {}, el('h1', {}, title), el('p', {}, dot(health(card).dot), ' ', health(card).text),
       el('p', { class: 'quiet' }, [card.name === 'local' && fleet.isHub ? 'Hub' : null, card.os || card.system, card.upSince ? `started ${since(card.upSince)}` : null, state?.llm ? `AI: ${state.llm}` : null,
         !card.version ? null : card.version === fleet.servers[0].version ? null : `version ${card.version}, the hub has ${fleet.servers[0].version}`].filter(Boolean).join(' · ')),
       state?.dryRun ? el('p', { class: 'warn' }, 'Dry run: nothing is changed.') : null,
-      card.managed ? null : el('p', { class: 'quiet' }, 'The hub may look at this server but not act. To change that, run on the server the command with which it joined the hub again, with ', el('code', {}, card.system === 'Windows' ? '-Manage' : '--manage'), ' at the end. Nothing has to be added here again.'))]);
+      card.managed ? null : el('p', { class: 'quiet' }, 'The hub may look at this server but not act. To change that, run on the server the command with which it joined the hub again, with ', el('code', {}, card.system === 'Windows' ? '-Manage' : '--manage'), ' at the end. Nothing has to be added here again.')),
+    card.name === 'local' && fleet.terminal ? el('a', { href: '/terminal', target: '_blank', rel: 'noopener', 'data-k': 'terminal' }, 'Terminal') : null]);
   const waitingHere = card.waiting;
   show('tabs', [at.server, at.tab, state === null, waitingHere, state?.hasTimeline], () => state === null ? [] : Object.entries(tabs).filter(([id]) => id !== 'changes' || state.hasTimeline).map(([id, name]) => el('a', { href: link(at.server, id), 'data-k': id, 'aria-current': id === at.tab ? 'page' : null }, name, id === 'problems' && waitingHere > 0 ? [' ', el('span', { class: 'count' }, waitingHere)] : null)));
   if (state === null) return show('content', ['away', card.name, card.problem], () => el('section', { class: 'card' }, el('h2', {}, 'No connection to this server'), el('p', {}, card.problem || 'It appears here again as soon as it is connected.'), isPhone ? null : removal(card)));

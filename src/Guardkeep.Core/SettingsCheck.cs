@@ -59,6 +59,14 @@ public static class SettingsCheck
         }
 
         CheckWatches(settings.Monitor, Require);
+        if (settings.Terminal.Enabled)
+        {
+            Require(OperatingSystem.IsLinux(), "terminal: it works on Linux only.");
+            Require(settings.Terminal.Account.Length > 0 && KitFiles.IsAccount(settings.Terminal.Account) && settings.Terminal.Account != "root", "terminal.account must be the name of an ordinary account, not root. Use sudo in the terminal.");
+            Require(settings.Terminal.IdleMinutes is >= 1 and <= 720, "terminal.idleMinutes must be between 1 and 720.");
+            Require(!settings.Dashboard.AllowInsecureHttp, "terminal: not together with dashboard.allowInsecureHttp, because everybody on the way could read the token.");
+        }
+
         Require(settings.Memory.Store == MemoryStores.None || MemoryStores.Known.ContainsKey(settings.Memory.Store), $"memory.store must be one of {string.Join(", ", MemoryStores.Known.Keys)}, or {MemoryStores.None}.");
         // A hub gets the whole memory in one message.
         Require(settings.Memory.NotesAtStart is >= 0 and <= 50, "memory.notesAtStart must be between 0 and 50.");

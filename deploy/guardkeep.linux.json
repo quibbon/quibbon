@@ -123,6 +123,9 @@
   // and a certificate; docs/install.md has the steps.
   // "phone": { "url": "https://sre.example.com:5443", "certificate": "/etc/guardkeep/phone.crt", "key": "/etc/guardkeep/phone.key", "public": false },
 
+  // A terminal on the dashboard, for you and never for the AI. It opens as this account, asks for its password, and needs sudo for the rest.
+  "terminal": { "enabled": false, "account": "", "askPassword": true, "idleMinutes": 30 },
+
   "telegram": { "chatId": 0 },
 
   // The same alerts by e-mail, with STARTTLS, and to URLs. The password belongs into GUARDKEEP_EMAIL__PASSWORD. "format" is json, slack, discord or ntfy.

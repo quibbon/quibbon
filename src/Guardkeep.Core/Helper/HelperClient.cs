@@ -32,6 +32,32 @@ public sealed class HelperClient(Settings settings, string endpoint)
             throw new HelperException(sent ? "The connection to the Guardkeep helper broke." : $"The Guardkeep helper cannot be reached: {e.Message}", sent);
         }
 
+        return Checked(response);
+    }
+
+    /// <summary>Sends a request whose connection goes on after the answer.</summary>
+    /// <exception cref="RejectedException">The helper does not allow it.</exception>
+    /// <exception cref="HelperException">The helper cannot be reached, or it failed.</exception>
+    public async Task<Stream> OpenAsync(HelperRequest request, CancellationToken cancellation)
+    {
+        Stream? stream = null;
+        try
+        {
+            stream = await HelperTransport.ConnectAsync(endpoint, cancellation);
+            await HelperProtocol.WriteAsync(stream, request with { Settings = _fingerprint }, cancellation);
+            Checked(await HelperProtocol.ReadAsync<HelperResponse>(stream, cancellation));
+            return stream;
+        }
+        catch (Exception e)
+        {
+            if (stream is not null) await stream.DisposeAsync();
+            if (e is HelperException || e is not (IOException or JsonException or TimeoutException or UnauthorizedAccessException or System.Net.Sockets.SocketException)) throw;
+            throw new HelperException($"The Guardkeep helper cannot be reached: {e.Message}");
+        }
+    }
+
+    private static HelperResponse Checked(HelperResponse response)
+    {
         if (response.Refused is { } refused) throw new RejectedException(refused);
         return response.Failed is { } failed ? throw new HelperException(failed) : response;
     }
@@ -112,6 +138,36 @@ public sealed class RemoteChanges(HelperClient helper) : IChanges
 
     public async Task<bool> UndoAsync(string id, CancellationToken cancellation) =>
         (await helper.SendAsync(new HelperRequest(HelperOperation.Undo, "", id), cancellation)).Succeeded;
+}
+
+/// <summary>The helper decides whether there is a terminal, and for whom.</summary>
+public sealed class RemoteTerminals(HelperClient helper) : ITerminals
+{
+    public async Task<ITerminal> OpenAsync(TerminalInput size, string by, CancellationToken cancellation) =>
+        new Remote(await helper.OpenAsync(new HelperRequest(HelperOperation.Terminal, "") { Size = size, By = by }, cancellation));
+
+    private sealed class Remote(Stream stream) : ITerminal
+    {
+        private readonly SemaphoreSlim _writing = new(1, 1);
+
+        public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellation) => stream.ReadAsync(buffer, cancellation);
+
+        public async Task SendAsync(TerminalInput input, CancellationToken cancellation)
+        {
+            await _writing.WaitAsync(cancellation);
+            try
+            {
+                // Half a message would confuse everything after it, so a page that goes away does not stop it.
+                await HelperProtocol.WriteAsync(stream, input, CancellationToken.None);
+            }
+            finally
+            {
+                _writing.Release();
+            }
+        }
+
+        public ValueTask DisposeAsync() => stream.DisposeAsync();
+    }
 }
 
 /// <summary>The helper looks by itself, and again before the check for the AI.</summary>

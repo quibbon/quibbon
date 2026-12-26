@@ -1,8 +1,11 @@
 using System.Runtime.Versioning;
 using System.Security.Principal;
+using System.Text;
+using System.Threading.Channels;
 using Guardkeep.Actions;
 using Guardkeep.Helper;
 using Guardkeep.Incidents;
+using Guardkeep.Platform;
 using Guardkeep.Probes;
 using Guardkeep.Watches;
 
@@ -18,11 +21,12 @@ public class HelperTests
     private string _endpoint = "";
     private Task _running = null!;
     private WatchedKeeper? _watched;
+    private FakeTerminals? _terminals;
 
     [SetUp]
     public void SetUp()
     {
-        (_folder, _stop, _running) = (new TempFolder(), new CancellationTokenSource(), Task.CompletedTask);
+        (_folder, _stop, _running, _terminals) = (new TempFolder(), new CancellationTokenSource(), Task.CompletedTask, null);
         _endpoint = OperatingSystem.IsWindows() ? $"guardkeep-test-{Guid.NewGuid():N}" : Path.Combine(_folder.Path, "helper.sock");
     }
 
@@ -48,7 +52,7 @@ public class HelperTests
     {
         var blocks = new BlockList(_firewall, Path.Combine(_folder.Path, "blocks.json"), Audit, _clock);
         _watched = new WatchedKeeper(helperSettings, new WatchedList(helperSettings, Path.Combine(_folder.Path, "watched.json")), _services, _ => Task.FromResult(new FoundHere(["nginx", "docker:shop"], ["shop.example.com"], "nginx", [])), Audit.Write);
-        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), _watched, e => Assert.Fail(e.ToString()));
+        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), _watched, e => Assert.Fail(e.ToString()), terminals: _terminals);
         var listener = HelperTransport.Listen(_endpoint);
         _running = Task.Run(async () =>
         {
@@ -114,6 +118,75 @@ public class HelperTests
         var again = Live();
         _ = new WatchedList(again, Path.Combine(_folder.Path, "copy.json"));
         Assert.That(again.Monitor.Services, Does.Contain("docker:shop"));
+    }
+
+    [Test]
+    public async Task A_terminal_goes_through_the_helper_and_ends_with_the_connection()
+    {
+        _terminals = new FakeTerminals();
+        var (_, _, client) = Start(Live(), Live());
+        var buffer = new byte[100];
+
+        await using (var terminal = await new RemoteTerminals(client).OpenAsync(new TerminalInput("", 30, 90), "ale", default))
+        {
+            Assert.That(_terminals.Asked, Is.EqualTo("30x90 ale"));
+            await terminal.SendAsync(new TerminalInput("ls é\r"), default);
+            Assert.That(Encoding.UTF8.GetString(buffer, 0, await terminal.ReadAsync(buffer, default)), Is.EqualTo("ls é\r"));
+        }
+
+        await _terminals.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await using var second = await new RemoteTerminals(client).OpenAsync(new TerminalInput(), "ale", default);
+        await second.SendAsync(new TerminalInput("exit"), default);
+        Assert.That(await second.ReadAsync(buffer, default), Is.Zero, "The shell ended.");
+    }
+
+    [Test]
+    public void Without_a_terminal_in_the_settings_the_helper_refuses_one()
+    {
+        var (_, _, client) = Start(Live(), Live());
+        Assert.ThrowsAsync<RejectedException>(() => new RemoteTerminals(client).OpenAsync(new TerminalInput(), "ale", default));
+        var off = new Terminals(new TerminalSettings { Account = "shop" }, new ProcessRunner(), Audit, _clock);
+        Assert.ThrowsAsync<RejectedException>(() => off.OpenAsync(new TerminalInput(), "ale", default));
+    }
+
+    [Test]
+    public void Only_without_a_password_the_shell_is_started_by_root()
+    {
+        var settings = new TerminalSettings { Enabled = true, Account = "shop" };
+        Assert.That(Terminals.Arguments(settings, "unit", "/dev/pts/7"), Does.Contain("--uid=nobody").And.Contain("--property=TTYPath=/dev/pts/7"));
+        Assert.That(Terminals.Arguments(settings, "unit", "/dev/pts/7").TakeLast(4), Is.EqualTo(new[] { "--", "su", "-l", "shop" }));
+        settings.AskPassword = false;
+        Assert.That(Terminals.Arguments(settings, "unit", "/dev/pts/7").TakeLast(4), Is.EqualTo(new[] { "--", "runuser", "-l", "shop" }));
+    }
+
+    /// <summary>Its shell writes what is typed, until that is "exit".</summary>
+    private sealed class FakeTerminals : ITerminals
+    {
+        public string Asked { get; private set; } = "";
+        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ITerminal> OpenAsync(TerminalInput size, string by, CancellationToken cancellation)
+        {
+            Asked = $"{size.Rows}x{size.Columns} {by}";
+            return Task.FromResult<ITerminal>(new Echo(Closed));
+        }
+
+        private sealed class Echo(TaskCompletionSource closed) : ITerminal
+        {
+            private readonly Channel<string> _typed = Channel.CreateUnbounded<string>();
+
+            public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellation) =>
+                await _typed.Reader.ReadAsync(cancellation) is var text && text == "exit" ? 0 : Encoding.UTF8.GetBytes(text, buffer.Span);
+
+            public async Task SendAsync(TerminalInput input, CancellationToken cancellation) => await _typed.Writer.WriteAsync(input.Text, cancellation);
+
+            public ValueTask DisposeAsync()
+            {
+                closed.TrySetResult();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     [Test]

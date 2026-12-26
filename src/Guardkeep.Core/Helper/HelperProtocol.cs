@@ -49,6 +49,9 @@ public enum HelperOperation
 
     /// <summary>What changed on the server lately.</summary>
     Timeline,
+
+    /// <summary>Open the terminal. After the answer, the connection carries what it writes, and to the helper what is typed.</summary>
+    Terminal,
 }
 
 /// <param name="Settings">The sender's <see cref="HelperProtocol.Fingerprint"/>.</param>
@@ -60,6 +63,7 @@ public sealed record HelperRequest(HelperOperation Operation, string Settings, s
     public string Preview { get; init; } = "";
     public string By { get; init; } = "";
     public WatchedChange? Change { get; init; }
+    public TerminalInput? Size { get; init; }
 }
 
 /// <param name="Refused">The request is not allowed.</param>
@@ -93,7 +97,7 @@ public static class HelperProtocol
     /// <summary>Both sides describe actions from their own copy of the settings. This tells whether the copies are the same, so that nobody
     /// sees "dry run" while the helper is live. What the dashboard chose is not in it, because the service takes that over from the helper.</summary>
     public static string Fingerprint(Settings settings) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { settings.Harness, 
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { settings.Harness, settings.Terminal,
             Services = settings.Monitor.InFile?.Services ?? settings.Monitor.Services, settings.Diagnostics, settings.Attacks, Backups = settings.Monitor.InFile?.Backups ?? settings.Monitor.Backups, settings.Monitor.System, settings.Monitor.Security, settings.Monitor.Containers, settings.Monitor.WebErrors, settings.Monitor.WebConfiguration, settings.Monitor.Changes, Kits = settings.KitPlaces,
             // The action that renews a certificate knows them by these.
             Websites = (settings.Monitor.InFile?.Websites ?? settings.Monitor.Websites).Select(w => new { w.Name, w.Url, w.Service }),

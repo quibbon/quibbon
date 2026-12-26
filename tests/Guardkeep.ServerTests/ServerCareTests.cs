@@ -175,6 +175,21 @@ public class ServerCareTests
     }
 
     [Test]
+    public async Task The_terminal_is_one_of_the_account_and_ends_with_the_page()
+    {
+        const string SignIn = "'assword:>only-for-this-test'";
+        Assert.That(await ShellAsync("python3 /root/terminal.py wrong"), Does.StartWith("403"));
+        Assert.That(await ShellAsync("python3 /root/terminal.py 'assword:>something-else' 'nothing>exit'"), Does.Contain("Authentication failure").And.EndsWith("closed"));
+
+        var seen = await ShellAsync($"python3 /root/terminal.py {SignIn} '$ >id -un; stty size; echo first-$((1+1))' 'first-2>size' '>stty size; echo second-$((1+1))' 'second-2>exit'");
+        Assert.That(seen.ReplaceLineEndings("\n"), Does.Contain("shop\n33 101\n").And.Contain("44 120\n").And.EndsWith("closed"));
+
+        Assert.That(await ShellAsync($"python3 /root/terminal.py {SignIn} '$ >sleep 4711'"), Does.EndWith("open"));
+        await UntilAsync(async () => (await ShellAsync("pgrep -x -a sleep || true")).Contains("4711") == false);
+        await ShellAsync("grep terminal-opened /var/lib/guardkeep-helper/audit.jsonl | grep -q shop && ! grep -q only-for-this-test /var/lib/guardkeep-helper/audit.jsonl");
+    }
+
+    [Test]
     public async Task A_reboot_is_an_appointment_that_anybody_can_cancel()
     {
         Assert.That(await ActAsync("RUN reboot_server {}"), Does.StartWith("The server reboots at"));

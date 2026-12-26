@@ -176,6 +176,8 @@ internal static class ServerParts
         var actions = settings.KitPlaces.SelectMany(p => p.Kit.Actions.Where(a => p.Has(a.Name)).Select(a => KitParts.NameOf(p.Kit, a.Name))).Distinct();
         foreach (var name in actions) services.AddSingleton<IServerAction>(p => KitParts.Actions(settings, p.GetRequiredService<KitRunner>()).First(a => a.Name == name));
 
+        services.AddSingleton(p => new Terminals(settings.Terminal, p.GetRequiredService<IProcessRunner>(), p.GetRequiredService<AuditLog>(), p.GetRequiredService<TimeProvider>()));
+
         // Last in the list, because everything else is better.
         if (settings.Harness.AnyCommand.Enabled) services.AddSingleton<IServerAction, AnyCommandAction>();
     }
@@ -261,12 +263,12 @@ public sealed class RestoreService(RestoreTests tests, ILogger<RestoreService> l
     }
 }
 
-public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, WatchedKeeper watched, Timeline timeline, ILogger<HelperService> logger) : BackgroundService
+public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, WatchedKeeper watched, Timeline timeline, Terminals terminals, ILogger<HelperService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("The helper is ready. Actions: {Mode}.", settings.Harness.DryRun ? "dry run, nothing is changed" : "live");
-        var server = new HelperServer(settings, ServerParts.Catalog(services, settings, p => p), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"), timeline);
+        var server = new HelperServer(settings, ServerParts.Catalog(services, settings, p => p), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"), timeline, terminals);
         await server.RunAsync(listener, stoppingToken);
     }
 }

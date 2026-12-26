@@ -47,6 +47,8 @@ public class SettingsTests
 
         var folder = Path.GetTempPath();
         Finds("plain HTTP", s => s.Dashboard.Url = "http://0.0.0.0:5088");
+        foreach (var account in (string[])["", "root", "-x", "a b"]) Finds("terminal.account", s => s.Terminal = new TerminalSettings { Enabled = true, Account = account });
+        Finds("terminal: not together", s => (s.Terminal, s.Dashboard.AllowInsecureHttp) = (new TerminalSettings { Enabled = true, Account = "shop" }, true));
         Finds("not a valid name for a service", s => s.Monitor.Services.Add("--force"));
         Finds("whole drive", s => s.Harness.Cleanup.Add(new CleanupTarget { Name = "all", Path = Path.GetPathRoot(folder)!, Pattern = "*" }));
         Finds("file name pattern", s => s.Harness.Cleanup.Add(new CleanupTarget { Name = "up", Path = folder, Pattern = "../*" }));

@@ -42,6 +42,7 @@ The LLM gets one prompt and returns one JSON object. No provider gets tools. Thi
 | A command smuggled into a value | No shell is used, except for `anyCommand`. Values must match your pattern and stay inside one argument. Batch files cannot take values. |
 | An action hits the wrong process or query | Its id must appear in a check, for kits in one that runs right before the action. The preview names program, user and start. |
 | `anyCommand` is on | Off by default. A person approves the full text each time, never through the hub unless allowed. Text with invisible or look-alike characters is refused, and Telegram shows no button when a command does not fit. |
+| The terminal on the dashboard is on | Off by default, and only the settings file switches it on. It is for people: the LLM, the harness, a hub and a phone have no way to it. It asks for the token again and for the password of an account that is not root, tells everybody who gets alerts, writes to the audit log that it was opened but not what was typed, and closes when nobody types. The account comes from the settings file of the helper, not from the request. Somebody who broke into the part with the dashboard could still read a password that is typed there. |
 | The wrong address gets blocked | It must be public, not on the never-block list, and must appear in a check of that incident. Every block ends. |
 | Cleanup deletes too much | Only the configured folder, pattern and age. Links are not followed. |
 | A bad configuration change | One value per setting, a backup, your check command, and the old file returns if a step fails. |
@@ -262,8 +263,7 @@ What this means if a machine, or its key, is taken over:
 
 ## Roadmap
 
-**Next, reach:** a terminal in the browser for people, installation with one
-command, groups of servers, kits for Windows.
+**Next, reach:** kits for Windows.
 
 ### Possible later
 

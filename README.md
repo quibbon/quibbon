@@ -303,6 +303,22 @@ You then approve the exact text of each command, and `auto` is not possible. It 
 only on the server's own dashboard or in its own Telegram chat, unless you also set `allowFromHub`. Your reading is then the only protection:
 a wrong command, or one that somebody talked the LLM into through a log, does whatever it says.
 
+## A terminal in the browser
+
+For what no action covers, the dashboard of a Linux server can open a terminal. It is off until you name an ordinary account in the settings file:
+
+```json
+"terminal": { "enabled": true, "account": "anna" }
+```
+
+After a restart of Guardkeep, "Terminal" stands beside the name of the server. It asks for the token of the dashboard again, and then for the
+password of that account, so somebody who gets into the dashboard still has no shell. An account without a password, as with many cloud servers, needs
+one first (`sudo passwd anna`), or `"askPassword": false`: then the token alone is enough. Root is not possible; use `sudo` in the terminal.
+
+Each time it is opened, the alerts tell it, and the audit log keeps when. What you type is not written down. It closes with the page, or after 30 minutes
+without typing (`idleMinutes`). It works on the server's own dashboard only, also through the viewer, but not through a hub or on the phone, and the AI cannot use
+it. Behind a proxy of your own, switch its buffering off for `/api/terminal`; for nginx, Guardkeep does that itself.
+
 ## New ways into the server
 
 On Linux, Guardkeep remembers who can come in: accounts, administrators, SSH keys, sudo rules, and TCP ports that other machines can reach. What is
@@ -578,7 +594,7 @@ the start of a container, the Docker engine does not work with Testcontainers; u
 
 [AGPL-3.0](LICENSE). You may use, change and share Guardkeep. If you distribute it, or let others use a changed version over a
 network, you must offer them the source code under the same license. The dashboard links to it: set `RepositoryUrl` in `Directory.Build.props` to
-the address of your version. The packages also contain .NET and a library for QR codes, with their licenses in the folder `licenses`.
+the address of your version. The packages also contain .NET, a library for QR codes and xterm.js, with their licenses in the folder `licenses`.
 
 ## Security
 
