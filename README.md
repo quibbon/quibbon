@@ -1,0 +1,356 @@
+# Guardkeep
+
+Looks after Linux and Windows servers, one or many. It watches services, Docker containers, websites, CPU, memory and disk. When something breaks, an LLM finds the
+cause and suggests a fix. The fix runs only through a **harness**: a short list of actions you configure and approve.
+
+```
+ rules (no LLM) ──► incident ──► LLM + read-only checks ──► proposals ──► you approve ──► harness ──► rules confirm it is fixed
+```
+
+- **The LLM cannot run commands.** It can ask for read-only checks and name an action from your list. Only if you switch on
+  [any command](#any-command) can it also suggest one, and you approve each by its exact text.
+- **Any LLM.** A local one (Ollama, llama.cpp, LM Studio, vLLM), any OpenAI-compatible URL, the Claude API, Claude Code or Codex.
+- **No tokens while the server is healthy.** Plain rules decide when the LLM is needed.
+- **Dry run until you say so.** A new installation shows what it would do and changes nothing.
+
+[docs/design.md](docs/design.md) has the design, the safety model and the roadmap.
+
+## How far it is
+
+Guardkeep is young, and its settings can still change between versions. Start with a server that is not your most important one, and leave it in dry
+run until you have seen what it suggests.
+
+| | |
+|---|---|
+| Linux on Intel or AMD | runs on real servers with Debian and Ubuntu. Every version is tried on test servers |
+| Linux on ARM | the program starts in an emulator, and was **not tried on a real server** |
+| Windows | the program and its tests run on Windows. **The installer was never tried on a real Windows server**, and some checks and actions exist only on Linux |
+| Other Linux systems | with systemd and glibc it should work, but nobody has tried it. Alpine does not work |
+
+## Install
+
+On a Linux server:
+
+```
+curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh
+```
+
+This downloads the newest version, compares it with its checksum and starts the installer. The server needs no .NET. If you want to look first, or for
+Windows, take the package from the [releases](https://github.com/algiro/guardkeep/releases) and follow [docs/install.md](docs/install.md).
+
+The installer looks at the server, writes settings that fit it, starts in dry run and shows what works. The same command updates Guardkeep.
+Afterwards, `sudo guardkeep` lists what you can do. [docs/install.md](docs/install.md) has the details, Windows, updates and removal.
+
+It installs two services. `guardkeep`, with the dashboard and the LLM, runs under an account without rights. `guardkeep-helper` has full rights,
+is not reachable over the network, and can only do what the settings file lists.
+
+The dashboard listens on the server itself only. [Open it from your PC](docs/install.md#open-the-dashboard-from-your-pc) with the viewer, or
+through an SSH tunnel or an HTTPS reverse proxy.
+
+For a local LLM, install [Ollama](https://ollama.com) with a model first, for example `ollama pull qwen3:8b`. The installer finds it.
+
+## Choose the LLM
+
+| `llm.provider` | What it uses | Also set |
+|---|---|---|
+| `openai` | any OpenAI-compatible URL | `baseUrl`, `model`, and `apiKey` if the server wants one |
+| `claude` | the Claude API with an API key | `model`, `apiKey` |
+| `claude-cli` | your installed Claude Code and its own sign-in | `model` (optional), `cliPath` if it is not on the PATH |
+| `codex-cli` | your installed Codex and its own sign-in | `model` (optional), `cliPath` if it is not on the PATH |
+| `hub` | the LLM of the hub, see [Several servers](#several-servers) | |
+| `none` | nothing; monitoring and alerts still work | |
+
+Without a provider, a server that has joined a hub uses `hub`, and any other server has no LLM.
+
+- With a local LLM, no log leaves the server. Give it a context of at least 16,000 tokens (`OLLAMA_CONTEXT_LENGTH=16384` for Ollama) and
+  a `timeoutSeconds` that fits the machine.
+- With any other provider, the results of the checks are sent to it, including log lines with visitors' addresses. Common secret formats
+  are masked first, but that is a safety net and not a guarantee.
+- A CLI must be installed for all users and signed in under the account of the service. On Linux that is `guardkeep`, for example
+  `sudo -u guardkeep -H claude`. On Windows, `NT SERVICE\guardkeep` cannot sign in, so set the service `guardkeep` to log on as an ordinary user that
+  can. Guardkeep never touches that sign-in.
+
+## Watch for attacks
+
+`"attacks": { "enabled": true, "logs": ["nginx-access"] }` looks for password guessing over SSH (on Windows, in all failed logins), and in the
+named web server logs for scanners and floods. The names are those in `diagnostics.logs`, and the logs must be in the common or combined
+format of nginx and Apache. The logs of IIS and the JSON of Caddy and Traefik are not understood yet.
+
+An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing. A
+public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.
+
+The setup turns this on, except where fail2ban, CrowdSec or Homunculus.Sec already runs. A server that is updated keeps its settings, so
+there it stays off until you add the line.
+
+## Choose the actions
+
+| Action | What you configure |
+|---|---|
+| `restart_service` | the services in `monitor.services`, and containers as `docker:name` |
+| `clean_disk` | `harness.cleanup`: folder, file name pattern and minimum age |
+| `block_address` | `harness.firewall`: addresses never to block, longest block |
+| `change_app_setting` | `harness.appSettings`: file, place in it, permitted values, check command, service to restart |
+| `start_service`, `stop_service` | the same services. Stopped on purpose, for some hours if you like, one causes no alarm. |
+| `reload_service` | nginx, Apache and Caddy among those services; the configuration is tested first |
+| `restart_failed_unit` | nothing: only units that systemd reports as failed |
+| `install_security_updates` | nothing: only waiting security updates, and never if a package would be removed (apt) |
+| `reboot_server` | `harness.reboot`: the hours in which it may happen |
+| `renew_certificate` | nothing: the https sites in `monitor.websites`, with certbot |
+| `run_backup` | `run` and `runAs` of a backup in `monitor.backups` |
+| `end_process` | nothing: only a process that a check showed, and none that the server needs |
+| `trim_container_log` | the containers in `monitor.services` |
+| `accept_change`, `lock_account`, `disable_ssh_key`, `end_session`, `isolate_container`, `close_port` | see [New ways into the server](#new-ways-into-the-server) |
+| those of a kit | `kits`, see [docs/kits.md](docs/kits.md) |
+| your own | `harness.custom`: a fixed program with checked values in marked places |
+
+`harness.modes` sets each one to `ask` (the default), `auto` or `off`. `stop_service`, `reboot_server`, `end_process`, `trim_container_log`, those for new ways into the server, and
+the risky actions of kits always ask. After every action, Guardkeep measures again and tells you whether it helped. The files in
+[deploy](deploy) show every setting. For an action that needs more than one command, implement `IServerAction` and register it in
+`ServerParts.cs`.
+
+### Any command
+
+By default, the LLM can only suggest the actions above. If you want it to suggest any command when none of them helps, switch that on:
+
+```json
+"harness": { "anyCommand": { "enabled": true } }
+```
+
+You then approve the exact text of each command, and `auto` is not possible. It runs as root, or as the account in `runAs`. This is approved
+only on the server's own dashboard or in its own Telegram chat, unless you also set `allowFromHub`. Your reading is then the only protection:
+a wrong command, or one that somebody talked the LLM into through a log, does whatever it says.
+
+## New ways into the server
+
+On Linux, Guardkeep remembers who can come in: accounts, administrators, SSH keys, sudo rules, and TCP ports that other machines can reach. What is
+there at its first start counts as known, so look through it once: ask on the dashboard "Who can sign in here, and which ports are open?"
+
+Everything that is added later is reported within some minutes. Only you know whether it was intended, so the report always comes with that
+question, on the dashboard and in Telegram. Approve it, and Guardkeep does not ask again. If it was not you, these actions help. They always ask,
+and "Undo" on the dashboard takes them back:
+
+| Action | What it does | What it refuses |
+|---|---|---|
+| `lock_account` | nobody can sign in with the account, neither with a password nor with an SSH key | root, and the last administrator who can sign in |
+| `disable_ssh_key` | switches off one key of one account | the last key with which an administrator can sign in |
+| `close_port` | closes a port for other machines, also after a reboot. It needs `harness.firewall.enabled` | the ports of SSH, Guardkeep and Tailscale |
+| `isolate_container` | takes a container off its networks, but lets it run for a later look | containers that use the network of the server itself |
+| `end_session` | ends one login session. This one has no undo | |
+
+Guardkeep looks for keys in `.ssh/authorized_keys` of each account, and not in other places that `sshd_config` may name. Set `monitor.security.ignorePorts`
+for ports that come and go, or `monitor.security.enabled` to `false`.
+
+## Backups, updates, certificates and applications
+
+Guardkeep also watches what usually goes wrong unnoticed. Most of it needs no settings:
+
+| What | Problem | Settings |
+|---|---|---|
+| Security updates (apt) | one waits for 3 days | `monitor.system.securityUpdateDays` |
+| Reboot | needed for a day | `monitor.system.rebootDays` |
+| Services and jobs of systemd | one failed, listed or not | `monitor.system.ignoreUnits` for those that do not matter |
+| Inodes, swap, clock, health of the disks | almost used up, not synchronized, a disk warns (needs `smartmontools`) | `monitor.system` |
+| Certificates of the websites | less than 14 days left | `monitor.certificates.days` |
+| Websites | down, slow, or without the text in `contains` | `monitor.websites` |
+| Containers | restarts again and again, runs out of memory, has a huge log | `monitor.containers` |
+| Backups | a new file is missing, empty, or much smaller than the last | `monitor.backups` |
+| Requests to a web server | more than 10% failed within 5 minutes, and at least 10 | `monitor.webErrors`; it reads the access logs in `diagnostics.logs` |
+| Configuration of nginx, Apache and Caddy | it has mistakes, so the server would not start again | `monitor.webConfiguration` |
+| Numbers on a status page | above or below your limit | `monitor.values`, see [below](#status-pages-and-prometheus) |
+| Databases and other applications | what the kit measures | `kits` |
+
+Kits come with Guardkeep for PostgreSQL, MySQL, MariaDB, Redis with Valkey, and PM2. Those for databases look at connections, long queries, forgotten
+transactions, locks, memory, saving and replication, and can end one query after you approve it. The one for PM2 finds Node.js apps that were
+given up or start again and again, shows their logs, and can restart, reload and stop one app. `sudo guardkeep kits` shows which of them fit what runs on your
+server, ready to paste into the settings.
+
+Backups are a list, one entry for each job:
+
+```json
+"backups": [
+  { "name": "shop", "path": "/home/me/backups/shop", "files": ["shop_db-*.dump", "users-*.sql"], "maxAgeHours": 26 },
+  { "name": "photos", "path": "/mnt/backup/photos", "maxAgeHours": 170, "run": ["/usr/local/bin/backup-photos"], "runAs": "me" }
+]
+```
+
+Each pattern in `files` needs a fresh file of its own, so a missing dump of one database is not hidden by the others. Guardkeep reads only names,
+sizes and dates. That a backup can be restored is something only a test restore shows. With `run`, the action `run_backup` can start it.
+
+### Status pages and Prometheus
+
+Many applications publish numbers about themselves on a web page. Guardkeep can read one number from such a page and compare it with your limit:
+
+```json
+"values": [
+  { "name": "nginx connections", "url": "http://127.0.0.1:8081/status", "find": "Active connections:", "above": 800 },
+  { "name": "Free Apache workers", "url": "http://127.0.0.1/server-status?auto", "find": "IdleWorkers:", "below": 5 },
+  { "name": "Busy PHP workers", "url": "http://127.0.0.1:8081/fpm-status", "find": "active processes:", "of": "total processes:", "above": 90 },
+  { "name": "Java memory", "url": "http://127.0.0.1:9000/metrics", "find": "jvm_memory_used_bytes{area=\"heap\"", "of": "jvm_memory_max_bytes{area=\"heap\"", "above": 90 }
+]
+```
+
+`find` is the start of the line, and the number follows it. If several lines fit, it is their sum. With `of`, the value is a percentage.
+`minutes` (5) is how long it must last. Publish such pages only on the server itself, because they tell strangers a lot.
+
+## Disks
+
+`monitor.disk` is the limit for every disk. A disk that needs another one goes into `monitor.disks`, by where it is mounted:
+
+```json
+"disk": { "percent": 90 },
+"disks": [
+  { "path": "/", "percent": 85 },
+  { "path": "/media/backup", "freeGb": 50, "required": true },
+  { "path": "/boot/efi", "enabled": false }
+]
+```
+
+`freeGb` is a problem when less is free, which suits large disks. With `required`, you also hear when the disk is no longer mounted.
+`sudo guardkeep check` shows whether Guardkeep sees each of them.
+
+## Automations
+
+Guardkeep works at fixed times too, and sends a short report after each run:
+
+```json
+"automations": [
+  { "name": "Nightly security review", "kind": "security", "at": "03:00" },
+  { "name": "Weekly cleanup", "kind": "cleanup", "at": "04:00", "days": ["Sunday"] },
+  { "name": "Backups", "at": "07:00", "task": "Check in the log of the backup whether the last one is complete." }
+]
+```
+
+| `kind` | What it does |
+|---|---|
+| `security` | reviews the logins, the web server logs in `attacks.logs`, and the problems of the last 24 hours |
+| `cleanup` | looks at what uses the disk space, and proposes the cleanup targets that have something to delete |
+| none | what you write in `task`, which needs an LLM |
+
+The two routines collect their facts themselves. Without an LLM, or when it cannot be reached, their report has only the numbers, and the
+cleanup still proposes what the settings know. Each run with an LLM uses tokens.
+
+Use `at` (with `days` if you like) in the time zone of the server, or `everyMinutes`. When all is fine, Telegram delivers the report without
+a sound. With `"report": false`, you only hear of a run when something needs you. A fix is a proposal, as for any other problem. With
+`"mayAct": true`, actions whose mode is `auto` run without asking.
+
+**On the dashboard,** "New task" under "Tasks" of a server makes an automation without the settings file. You can change, pause and delete it there, and pause those of the
+settings file. A task made there never runs an action without asking, whatever the mode of the action.
+
+A server without Telegram sends its reports through the Telegram of its hub. To approve a fix there, use the dashboard.
+
+## Several servers
+
+Install Guardkeep on every server. One of them becomes the hub, whose dashboard shows them all: set `"hub": { "enabled": true }` there and
+restart it. [Connect a server to a hub](docs/install.md#connect-a-server-to-a-hub) has the steps.
+
+Hub and servers talk over TLS, and each one accepts only the exact key of the other. This needs no VPN, SSH tunnel, domain or reverse proxy.
+Normally the hub calls the servers, so the hub can stay at home behind a router without an open port.
+
+`access` decides on each server what the hub may do. To change it, run `sudo guardkeep join-hub <id of the hub>` there again, with or without `--manage`:
+
+| `access` | The hub can |
+|---|---|
+| `view` (the default) | see the server and its incidents, and run the read-only checks |
+| `manage` | also ask, approve and suggest actions, only within that server's own harness |
+
+On the page "All servers" you can ask about all of them. The LLM of the hub then uses the checks of every server, so **their results, with
+log lines, go to that LLM**. What it suggests always waits for your approval.
+
+**Security updates on several servers.** "Look for updates" on that page asks every server with `manage` what it would install. You choose the servers,
+and they follow one after the other. After each, the hub watches it for five minutes, and a new problem stops the rest. No server reboots by itself.
+This works on Debian and Ubuntu, and needs at least Guardkeep 0.12.0 on the servers.
+
+**One LLM for all servers.** A server that joins a hub uses the LLM of the hub, unless it has one of its own. It still finds problems with its
+own rules, runs the checks itself, and keeps its incidents. The hub only gives the answers of the LLM. So the log lines that an investigation
+needs go to the hub, and to an outside service if the hub's LLM is one. With `view`, nothing that the LLM suggests runs without your approval
+on the server. `hub.maxAnswersPerHour` (120) limits what each server can use.
+
+**Websites from outside.** Once a minute, the hub visits the websites that its servers watch, from its own network, as a visitor would. That
+finds what a server cannot see itself, such as a closed firewall, a wrong DNS entry or an expired certificate. A site that is down for
+visitors for at least two minutes opens an incident on the page "All servers", and the hub alerts you. This needs a hub in another network
+than the server. The hub only goes to public addresses. When a site fails, it first connects to one.one.one.one and dns.google to see
+whether its own internet works. `"checkWebsites": false` in `hub` turns all of this off.
+
+**When the hub is away,** each server goes on watching. Without an LLM of its own, its diagnosis waits for the hub, and after 10 minutes the
+incident is marked as needing you. Alerts then only reach you if the server has its own Telegram bot, e-mail or webhook.
+Such a server also tells you once when it has not heard from the hub for 10 minutes, and again when the hub is back. So give at least one server
+alerts of its own. It first connects to one.one.one.one and dns.google to see whether its own internet works. `fleet.hubAwayMinutes` changes the time,
+and 0 turns this off.
+
+The hub tells you when a server is gone, and about incidents that need you on servers
+without alerts of their own. Give each server its own bot, or only the hub one: two servers cannot share a bot.
+
+## On your phone
+
+The dashboard can be an app on your phone, with alerts on the locked screen. You add the phone with a QR code, and from then on your face,
+finger or screen lock opens it. There you see your servers, ask the AI, and approve or decline what it suggests. Each approval asks for your
+face, finger or screen lock again. It works in the network of the hub, such as your WiFi at
+home, or from everywhere if the hub has a public address and you allow it. The alerts arrive everywhere. A browser on a PC can use it too.
+
+It needs a domain name and a certificate, because phones accept nothing less. [Set up your phone](docs/install.md#set-up-your-phone) has the steps.
+
+An alert goes through the maker of the phone's browser, such as Google, encrypted so that only your phone can read it. It names the server and
+the problem, without addresses and log lines, because a locked screen can be read by others.
+
+## Telegram
+
+[Set up Telegram](docs/install.md#set-up-telegram) has the steps. You get alerts with buttons
+to run or decline each proposal, and you can reply to an alert to ask about it. Only your chat is obeyed.
+
+## E-mail and webhooks
+
+Alerts can also go to e-mail and to any number of URLs. They only inform: you approve on the dashboard or in Telegram.
+
+```json
+"email": { "host": "smtp.example.com", "port": 587, "user": "me@example.com", "from": "me@example.com", "to": ["me@example.com"] },
+"webhooks": [
+  { "name": "phone", "url": "https://ntfy.sh/a-long-secret-topic", "format": "ntfy" },
+  { "name": "team", "url": "https://hooks.slack.com/services/...", "format": "slack" },
+  { "name": "home", "url": "http://homeassistant.local:8123/api/webhook/guardkeep", "format": "json" }
+]
+```
+
+`format` is `slack`, `discord`, `ntfy` or `json`. With `json`, the receiver gets the fields `server`, `title`, `text`, `level` (`ok`, `warning` or
+`problem`) and `incident`. A webhook can have `headers`, such as `Authorization`. Put the password of the mailbox into `GUARDKEEP_EMAIL__PASSWORD`; the connection is always encrypted with
+STARTTLS, so port 465 does not work. `sudo guardkeep check` sends a test to each of them.
+
+**Too many messages?** Under "Messages" of a server, the dashboard switches them off for a kind of problem, such as updates or websites. "No messages about
+this" on a problem does it for this one alone. Guardkeep still finds and investigates it, and shows it on the dashboard. It tells you when messages are switched off, and always when
+somebody signs in after an attack.
+
+Alerts name your server and describe its problems, and whoever runs the receiver can read them. A topic on ntfy.sh is open to everybody who knows its name.
+
+## Develop
+
+You need the .NET 10 SDK. This runs Guardkeep on your own computer, without installing it:
+
+```
+dotnet run --project src/Guardkeep -- guardkeep.json --setup   # writes settings that fit this machine; look through them
+dotnet run --project src/Guardkeep -- guardkeep.json
+```
+
+Open http://127.0.0.1:5088. The token is in the file that Guardkeep names when it starts. Set `dataPath` in the settings to a folder you may
+write to, because the default (`/var/lib/guardkeep`, `C:\ProgramData\guardkeep\data`) needs administrator rights.
+
+`dotnet publish src/Guardkeep -r linux-x64` makes the package for a server, with its installer, in `publish/`. `linux-arm64` and `win-x64` work in the
+same way. The tests:
+
+```
+dotnet test tests/Guardkeep.Tests
+dotnet test tests/Guardkeep.ServerTests
+```
+
+The second one needs Docker. With [Testcontainers](https://dotnet.testcontainers.org), it starts a Linux server with systemd, nginx, Docker
+and PostgreSQL, installs the real package on it, and tries the checks and actions there. The container is privileged, because systemd and
+Docker run inside it. It does not get access to your own Docker. The first run downloads about 1 GB. If the tests stop at
+the start of a container, the Docker engine does not work with Testcontainers; use Docker Desktop or a standard Docker on Linux.
+
+## License
+
+[AGPL-3.0](LICENSE). You may use, change and share Guardkeep. If you distribute it, or let others use a changed version over a
+network, you must offer them the source code under the same license. The dashboard links to it: set `RepositoryUrl` in `Directory.Build.props` to
+the address of your version. The packages also contain .NET and a library for QR codes, with their licenses in the folder `licenses`.
+
+## Security
+
+Please report holes in private. [SECURITY.md](SECURITY.md) says how.

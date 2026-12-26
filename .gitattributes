@@ -1,0 +1,5 @@
+# Linux cannot read these with Windows line endings, whatever system they were checked out on.
+*.sh text eol=lf
+*.service text eol=lf
+*.socket text eol=lf
+*.cmd text eol=crlf

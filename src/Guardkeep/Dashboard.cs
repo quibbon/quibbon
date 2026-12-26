@@ -1,0 +1,201 @@
+using System.Reflection;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using Guardkeep.Fleet;
+using Guardkeep.Incidents;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http.HttpResults;
+
+namespace Guardkeep;
+
+/// <summary>One long random token opens the dashboard. It is made on the first start and only readable on the server itself.</summary>
+public static class DashboardAuth
+{
+    public static string LoadOrCreateToken(string path)
+    {
+        if (File.Exists(path) && File.ReadAllText(path).Trim() is { Length: >= 32 } token) return token;
+        token = RandomNumberGenerator.GetHexString(48, lowercase: true);
+        File.WriteAllText(path, token);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        return token;
+    }
+
+    /// <param name="id">Of this Guardkeep.</param>
+    public static void AddTo(IServiceCollection services, string id)
+    {
+        services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+        {
+            // Browsers share cookies between the ports of one address, and with SSH tunnels every server is 127.0.0.1.
+            options.Cookie.Name = $"guardkeep-{id[..8]}";
+            options.Cookie.HttpOnly = true;
+            // Strict, together with JSON-only requests, keeps other websites from pressing buttons here.
+            options.Cookie.SameSite = SameSiteMode.Strict;
+            options.ExpireTimeSpan = TimeSpan.FromDays(7);
+            options.Events.OnRedirectToLogin = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            };
+        });
+        services.AddAuthorization();
+    }
+
+    public static bool Matches(string given, string token) =>
+        CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(given)), SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+}
+
+public static class Dashboard
+{
+    /// <summary>The name in the browser. The command and the folders are called guardkeep.</summary>
+    public const string Product = "Guardkeep";
+
+    /// <summary>The license wants everybody who uses a changed Guardkeep over a network to find its source code. Whoever changes it sets
+    /// <c>RepositoryUrl</c> in Directory.Build.props to their own.</summary>
+    internal static readonly string Source = typeof(Dashboard).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "RepositoryUrl")?.Value ?? "";
+
+    private const string By = "dashboard";
+
+    private sealed record Login(string Token);
+
+    private sealed record Message(string? Text);
+
+    /// <param name="Line">What the server showed: its id, with its address if the hub is to call it.</param>
+    private sealed record NewServer(string Name, string Line);
+
+    /// <param name="Plan">The id of the list that the person has seen.</param>
+    private sealed record StartUpdates(string? Plan, List<string>? Servers);
+
+    internal static void AddSafetyHeaders(HttpResponse response)
+    {
+        response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+        response.Headers.XContentTypeOptions = "nosniff";
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        response.Headers.CacheControl = "no-store";
+    }
+
+    public static void Map(WebApplication app, string token)
+    {
+        app.Use(async (context, next) =>
+        {
+            AddSafetyHeaders(context.Response);
+            await next();
+        });
+        app.UseAuthentication();
+        app.UseAuthorization();
+
+        MapFile(app, "/", "index.html", "text/html; charset=utf-8");
+        MapFile(app, "/app.js", "app.js", "text/javascript; charset=utf-8");
+        MapFile(app, "/icon.svg", "icon.svg", "image/svg+xml");
+        MapFile(app, "/app.css", "app.css", "text/css; charset=utf-8");
+
+        app.MapPost("/api/login", async Task<IResult> (Login login, HttpContext context) =>
+        {
+            if (!DashboardAuth.Matches(login.Token.Trim(), token))
+            {
+                await Task.Delay(500);
+                return TypedResults.Unauthorized();
+            }
+
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, By)], CookieAuthenticationDefaults.AuthenticationScheme);
+            await context.SignInAsync(new ClaimsPrincipal(identity), new AuthenticationProperties { IsPersistent = true });
+            return TypedResults.NoContent();
+        });
+
+        var api = app.MapGroup("/api").RequireAuthorization();
+        api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync());
+
+        // On a hub, {server} is one of its servers, "local", or "fleet" for all together. Without a hub there is only "local".
+        api.MapGet("/servers", (IServiceProvider services) => ServersOf(services, phone: ""));
+        var server = api.MapGroup("/servers/{server}");
+        MapReading(server);
+        MapCall(server.MapPost, "/incidents/{id}/proposals/{proposal}/approve", (route, _) => new(ServerOperation.Approve, route("id")) { Proposal = route("proposal") });
+        MapCall(server.MapPost, "/incidents/{id}/proposals/{proposal}/decline", (route, _) => new(ServerOperation.Decline, route("id")) { Proposal = route("proposal") });
+        MapCall(server.MapPost, "/automations/{name}/run", (route, _) => new(ServerOperation.RunAutomation, route("name")));
+        MapCall(server.MapPost, "/automations", (_, text) => new(ServerOperation.SaveAutomation) { Text = text });
+        MapCall(server.MapPost, "/automations/{name}", (route, text) => new(ServerOperation.SaveAutomation, route("name")) { Text = text });
+        MapCall(server.MapPost, "/automations/{name}/delete", (route, _) => new(ServerOperation.DeleteAutomation, route("name")));
+        MapCall(server.MapPost, "/automations/{name}/pause", (route, text) => new(ServerOperation.PauseAutomation, route("name")) { Text = text });
+        MapCall(server.MapPost, "/alerts/{name}", (route, text) => new(ServerOperation.SwitchAlerts, route("name")) { Text = text });
+        MapCall(server.MapPost, "/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
+        MapCall(server.MapPost, "/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));
+
+        if (app.Services.GetService<Hub>() is { } known) MapHub(api, known, app.Services.GetRequiredService<Rollout>());
+    }
+
+    /// <summary>What the page of a computer and the app on a phone have in common: looking, and asking the AI.</summary>
+    internal static void MapReading(RouteGroupBuilder server)
+    {
+        MapCall(server.MapGet, "/state", (_, _) => new(ServerOperation.State));
+        MapCall(server.MapGet, "/incidents/{id}", (route, _) => new(ServerOperation.Incident, route("id")));
+        MapCall(server.MapPost, "/incidents", (_, text) => new(ServerOperation.Ask) { Text = text });
+        MapCall(server.MapPost, "/incidents/{id}/messages", (route, text) => new(ServerOperation.Say, route("id")) { Text = text });
+    }
+
+    /// <param name="phone">The name of the phone that asks, or empty.</param>
+    internal static IResult ServersOf(IServiceProvider services, string phone) => Json(services.GetService<Hub>() is { } hub
+        ? new { IsHub = true, Phone = phone, services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, Servers = hub.Members.Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside)).ToList() }
+        : new { IsHub = false, Phone = phone, Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
+
+    internal static IServer? Find(IServiceProvider services, string server) => services.GetService<Hub>() is not { } hub ? server == Hub.Local ? services.GetRequiredService<LocalServer>() : null
+        : server == Hub.All ? services.GetRequiredService<FleetLead>() : hub.Find(server)?.Server;
+
+    internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
+        : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)
+        : TypedResults.StatusCode(response.Status);
+
+    private static void MapHub(RouteGroupBuilder api, Hub hub, Rollout updates)
+    {
+        api.MapPost("/hub/servers", IResult (NewServer added) => hub.Add(added.Name, added.Line) is { } message ? TypedResults.Conflict(new { message }) : TypedResults.NoContent());
+        api.MapPost("/hub/servers/{name}/remove", IResult (string name) => hub.Remove(name) ? TypedResults.NoContent() : TypedResults.NotFound());
+        api.MapPost("/hub/updates/look", async (IHostApplicationLifetime lifetime) =>
+        {
+            var (id, offers) = await updates.PlanAsync(lifetime.ApplicationStopping);
+            return Json(new { Plan = id, Servers = offers });
+        });
+        api.MapPost("/hub/updates/start", IResult (StartUpdates wanted) => updates.Start(wanted.Plan ?? "", wanted.Servers ?? []) is { } message ? TypedResults.Conflict(new { message }) : TypedResults.NoContent());
+        api.MapPost("/hub/updates/stop", IResult () => updates.Stop() ? TypedResults.NoContent() : TypedResults.Conflict());
+    }
+
+    /// <summary>Forwards one kind of request to the server in the route.</summary>
+    /// <param name="read">Makes the request from the values in the route and the text in the body.</param>
+    private static void MapCall(Func<string, Delegate, RouteHandlerBuilder> map, string pattern, Func<Func<string, string>, string, ServerRequest> read) =>
+        map(pattern, async Task<IResult> (string server, HttpContext context, IServiceProvider services, IHostApplicationLifetime lifetime) =>
+        {
+            if (Find(services, server) is not { } target) return TypedResults.NotFound();
+
+            // A slash is the only character that stays encoded in a route.
+            // Reading it as JSON also makes sure that another website cannot send it with a plain form.
+            var text = HttpMethods.IsPost(context.Request.Method) ? (await context.Request.ReadFromJsonAsync<Message>(context.RequestAborted))?.Text ?? "" : "";
+            var request = read(name => ((string)context.Request.RouteValues[name]!).Replace("%2F", "/", StringComparison.OrdinalIgnoreCase), text) with { By = context.User.Identity!.Name! };
+            // Not tied to the request: closing the browser must not interrupt an action halfway.
+            return Answer(await target.CallAsync(request, lifetime.ApplicationStopping));
+        });
+
+    private static object Card(string name, bool online, DateTimeOffset lastSeen, bool managed, ServerSummary? summary, string problem = "", IReadOnlyList<OutsideStatus>? outside = null) => new
+    {
+        Outside = outside ?? [],
+        UpdateNotice = summary?.UpdateNotice ?? "",
+        name, online, lastSeen, managed, problem,
+        summary?.Version, summary?.Machine, summary?.System, summary?.DryRun, summary?.Cpu, summary?.Memory, summary?.FullestDisk,
+        summary?.Os, summary?.UpSince, summary?.DiskFree, summary?.NetworkIn, summary?.NetworkOut, summary?.Trend,
+        Problems = summary?.Open.Select(i => new { i.Id, i.Title, i.State, i.IsSilent, i.CanBeSilent, i.OpenedAt }) ?? [],
+        Open = summary?.Open.Count ?? 0,
+        Waiting = summary?.Open.Count(i => i is { IsSilent: false, State: IncidentState.WaitingForApproval or IncidentState.NeedsYou }) ?? 0,
+    };
+
+    private static JsonHttpResult<T> Json<T>(T value) => TypedResults.Json(value, IncidentStore.Json);
+
+    /// <param name="change">Changes the text of the file before it is served.</param>
+    internal static void MapFile(WebApplication app, string route, string name, string type, Func<string, string>? change = null)
+    {
+        using var stream = typeof(Dashboard).Assembly.GetManifestResourceStream($"wwwroot/{name}") ?? throw new InvalidOperationException($"{name} is not compiled in.");
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        // The name that people see is only written down once.
+        var content = type.StartsWith("text/html", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(copy.ToArray()).Replace("{product}", Product, StringComparison.Ordinal).Replace("{source}", Source, StringComparison.Ordinal)) : copy.ToArray();
+        if (change is not null) content = Encoding.UTF8.GetBytes(change(Encoding.UTF8.GetString(content)));
+        app.MapGet(route, () => TypedResults.Bytes(content, type));
+    }
+}

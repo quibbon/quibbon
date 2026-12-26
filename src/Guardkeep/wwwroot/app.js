@@ -1,0 +1,648 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const product = document.title;
+const stateText = {
+  queued: 'Waiting to be investigated', investigating: 'Investigating…', waitingForApproval: 'Waiting for your approval',
+  verifying: 'Checking whether it helped', needsYou: 'Needs you', answered: 'Answered', resolved: 'Resolved',
+};
+const stateClass = { waitingForApproval: 'warn', needsYou: 'warn', resolved: 'good' };
+const proposalText = { running: 'Running…', succeeded: 'Done', failed: 'Failed', declined: 'Declined', expired: 'No longer needed' };
+const waits = i => (i.state === 'waitingForApproval' || i.state === 'needsYou') && !i.isSilent;
+const isOpen = i => i.state !== 'resolved' && i.state !== 'answered';
+
+// The same page is the app on a phone, where phone.js sets this. There one can look, ask, and decide on proposals, and nothing else exists.
+let phone = null;
+const isPhone = document.body.classList.contains('phone');
+
+let timer = 0, turn = 0, fleet = null, state = null;
+// Where the person is. The address holds it after the #, so a reload and the back button work: server/tab, and the open investigation.
+let at = { server: '', tab: 'overview', of: '', incident: '' };
+
+// All text goes in through textContent: logs and file names can contain anything.
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === 'onclick') node.addEventListener('click', value);
+    else if (value !== undefined && value !== null && value !== false) node.setAttribute(name, value === true ? '' : value);
+  }
+  node.append(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+// Builds a part of the page again only when its data changed, so that opened details and the focus stay.
+function show(id, data, build) {
+  const node = $(id), key = JSON.stringify(data) ?? '';
+  if (node.dataset.key === key) return false;
+  node.dataset.key = key;
+  const focused = node.contains(document.activeElement) ? document.activeElement.dataset.k : undefined;
+  node.replaceChildren(...[build()].flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
+  if (focused) [...node.querySelectorAll('[data-k]')].find(n => n.dataset.k === focused)?.focus();
+  return true;
+}
+
+// What the LLM wrote: paragraphs, lists and `names`, some models also 'sudo commands', **bold** and blocks of code. Everything else stays text, so no
+// link, picture or script can come out of a log that it read.
+function prose(text) {
+  const inline = line => line.split(/(`[^`]+`|\*\*[^*]+\*\*|'sudo [^'\n]+')/).filter(p => p !== '').map(p =>
+    p.length > 2 && (p.startsWith('`') && p.endsWith('`') || p.startsWith("'sudo ")) ? el('code', {}, p.slice(1, -1)) : p.length > 4 && p.startsWith('**') && p.endsWith('**') ? el('b', {}, p.slice(2, -2)) : p);
+  const parts = [];
+  let list = null, lines = [], code = null;
+  const flush = () => { if (lines.length > 0) parts.push(el('p', {}, ...inline(lines.join('\n')))); lines = []; };
+  for (const line of text.replaceAll('\r', '').split('\n')) {
+    if (line.trim().startsWith('```')) {
+      if (code === null) { flush(); list = null; code = []; } else { parts.push(el('pre', {}, code.join('\n'))); code = null; }
+      continue;
+    }
+    if (code !== null) { code.push(line); continue; }
+    const item = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/.exec(line);
+    if (item) {
+      flush();
+      const kind = item[1] ? 'OL' : 'UL';
+      if (list?.tagName !== kind) parts.push(list = el(kind, item[1] ? { start: item[1] } : {}));
+      list.append(el('li', {}, ...inline(item[2])));
+      continue;
+    }
+    if (line.trim() === '') { flush(); continue; }
+    if (list !== null && lines.length === 0 && /^\s/.test(line)) { list.lastChild.append('\n', ...inline(line.trim())); continue; }
+    list = null;
+    lines.push(line.replace(/^#+\s+/, ''));
+  }
+  if (code !== null) parts.push(el('pre', {}, code.join('\n')));
+  flush();
+  return el('div', { class: 'prose' }, ...parts);
+}
+
+function command(text) {
+  const line = el('code', {}, text);
+  return el('div', { class: 'command' }, line, el('button', { type: 'button', onclick: async e => {
+    const button = e.target;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = 'Copied';
+    } catch {
+      // Some browsers do not allow it, or only on https and on this computer. The old way needs a selection.
+      getSelection().selectAllChildren(line);
+      button.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C';
+    }
+    setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+  } }, 'Copy'));
+}
+
+/** @param {Node[]} fixes What waits for approval, right below the answer. */
+function diagnosis(d, fixes) {
+  const steps = d.steps ?? [];
+  return el('div', { class: 'answer' }, el('div', { class: 'summary' }, prose(d.summary)), ...fixes,
+    steps.length > 0 ? el('section', {}, el('h3', {}, 'What to do'), el('ol', {}, steps.map(s => el('li', {}, prose(s.text), s.command ? command(s.command) : null))),
+      steps.some(s => s.command) ? el('p', { class: 'quiet' }, `The AI wrote these commands and ${product} does not run them. Read each one before you do.`) : null) : null,
+    d.cause ? el('section', {}, el('h3', {}, 'Why'), prose(d.cause)) : null);
+}
+
+// Addresses and requests.
+
+const link = (server, tab = 'overview', of = '', incident = '') => '#' + [server, tab, ...(incident ? [of, incident] : [])].map(encodeURIComponent).join('/');
+const linkTo = (of, incident) => link(at.server, at.tab, of, incident);
+
+function readAddress() {
+  const [server = '', tab = 'overview', of = '', incident = ''] = location.hash.slice(1).split('/').map(p => { try { return decodeURIComponent(p); } catch { return ''; } });
+  const known = fleet.servers.some(s => s.name === server) || (fleet.isHub && server === 'fleet');
+  at = { server: known ? server : fleet.isHub ? 'fleet' : 'local', tab: known && tab in tabs && server !== 'fleet' ? tab : 'overview', of, incident };
+}
+
+async function call(path, body) {
+  const response = await fetch('/api' + path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (response.status === 401 && path !== '/login' && !path.startsWith('/phone/')) { showLogin(); throw new Error('Signed out'); }
+  return response;
+}
+
+const on = (server, path) => `/servers/${encodeURIComponent(server)}${path}`;
+const cardOf = name => fleet.servers.find(s => s.name === name);
+const isManaged = name => name === 'fleet' || cardOf(name)?.managed === true;
+const mayChange = card => card.managed && !isPhone;
+const labelOf = s => s.name === 'local' ? s.machine ?? 'This server' : s.name;
+const message = async response => (await response.json().catch(() => ({}))).message ?? 'That did not work. The service log has the details.';
+
+async function act(event, server, path, text) {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    if (phone && path.includes('/proposals/')) return await phone.decide(server, path);
+    const response = await call(on(server, path), text === undefined ? {} : { text });
+    if (!response.ok) alert(response.status === 409 ? (path.endsWith('/run') ? 'The last run is not finished yet.' : 'That is not waiting any more.') : await message(response));
+    if (path.endsWith('/run') && response.ok) location.hash = linkTo(server, (await response.json()).id);
+  } finally {
+    button.disabled = false;
+    refresh();
+  }
+}
+
+function showLogin() {
+  // In the viewer, the address begins with the name that the person gave the server.
+  if (location.hostname.endsWith('.localhost')) $('login-title').textContent = $('login-server').textContent = location.hostname.slice(0, -'.localhost'.length);
+  clearTimeout(timer);
+  turn++;
+  $('app').hidden = true;
+  $('login').hidden = false;
+  if (phone) return phone.showLogin();
+  $('token').focus();
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  // A slow answer for the page before must not replace this one.
+  const mine = ++turn;
+  try {
+    const list = await call('/servers');
+    if (!list.ok) throw new Error(list.status);
+    const news = await list.json();
+    if (mine !== turn) return;
+    fleet = news;
+    readAddress();
+    const response = await call(on(at.server, '/state'));
+    const read = response.ok ? await response.json() : null;
+    if (mine !== turn) return;
+    if (read === null && cardOf(at.server)?.online !== false) throw new Error(response.status);
+    state = read;
+    $('login').hidden = true;
+    $('app').hidden = false;
+    $('offline').hidden = true;
+    showPage();
+    await showPanel(mine);
+  } catch {
+    if (mine !== turn) return;
+    if ($('app').hidden) return showLogin();
+    $('offline').hidden = false;
+  }
+  timer = setTimeout(refresh, 3000);
+}
+
+// Words and numbers.
+
+const time = value => new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const percent = value => `${Math.round(value)}%`;
+const size = bytes => bytes >= 2 ** 40 ? `${(bytes / 2 ** 40).toFixed(1)} TB` : bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(bytes >= 2 ** 34 ? 0 : 1)} GB` : bytes >= 2 ** 20 ? `${(bytes / 2 ** 20).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+const speed = bytes => `${size(bytes)}/s`;
+const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+function since(value) {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(value)) / 60000));
+  return minutes < 1 ? 'now' : minutes < 60 ? `${minutes} min ago` : minutes < 48 * 60 ? `${Math.round(minutes / 60)} h ago` : `${Math.round(minutes / 1440)} days ago`;
+}
+
+function health(s) {
+  if (!s.online) return { dot: 'bad', text: s.version ? `offline, last seen ${since(s.lastSeen)}` : 'not connected yet' };
+  if (s.waiting > 0) return { dot: 'warn', text: s.waiting === 1 ? '1 problem needs you' : `${s.waiting} problems need you` };
+  return { dot: 'good', text: s.open > 0 ? count(s.open, 'open problem') : 'all fine' };
+}
+
+const dot = kind => el('span', { class: `dot ${kind}`, 'aria-hidden': 'true' });
+
+// Pictures.
+
+function meter(value) {
+  const fill = el('i');
+  fill.style.width = `${Math.min(100, Math.max(0, value))}%`;
+  return el('span', { class: `meter ${value >= 95 ? 'bad' : value >= 85 ? 'warn' : ''}` }, fill);
+}
+
+function drawing(lines, top, kind) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  for (const [name, value] of [['viewBox', '0 0 100 100'], ['preserveAspectRatio', 'none'], ['aria-hidden', 'true'], ['class', kind]]) svg.setAttribute(name, value);
+  for (const { values, name } of lines) {
+    const line = document.createElementNS(ns, 'polyline');
+    line.setAttribute('points', values.map((v, i) => `${(i / Math.max(1, values.length - 1) * 100).toFixed(2)},${(100 - Math.min(v, top) / top * 100).toFixed(2)}`).join(' '));
+    line.setAttribute('class', name);
+    line.setAttribute('vector-effect', 'non-scaling-stroke');
+    if (kind === 'trend') { line.setAttribute('fill', 'none'); line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '1.5'); }
+    svg.append(line);
+  }
+  return svg;
+}
+
+/** Lines over time on one scale. Pointing at them shows the values of that moment. */
+function chart(title, lines, times, top, format) {
+  const plot = el('div', { class: 'plot' }, [1, .5, 0].map(part => {
+    const grid = el('div', { class: 'grid' }, el('span', {}, format(top * part)));
+    grid.style.top = `${100 - part * 100}%`;
+    return grid;
+  }), drawing(lines, top, 'lines'));
+  const cross = el('div', { class: 'cross', hidden: true }), tip = el('div', { class: 'tip', hidden: true });
+  plot.append(cross, tip);
+  plot.addEventListener('pointermove', e => {
+    const box = plot.getBoundingClientRect();
+    const i = Math.round(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * (times.length - 1)), x = i / Math.max(1, times.length - 1);
+    cross.hidden = tip.hidden = false;
+    cross.style.left = `${x * 100}%`;
+    tip.style.left = x < .5 ? `calc(${x * 100}% + 8px)` : 'auto';
+    tip.style.right = x < .5 ? 'auto' : `calc(${100 - x * 100}% + 8px)`;
+    tip.replaceChildren(el('b', {}, new Date(times[i]).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })), ...lines.map(l => el('span', { class: `key ${l.name}` }, `${l.label} ${format(l.values[i])}`)));
+  });
+  plot.addEventListener('pointerleave', () => { cross.hidden = tip.hidden = true; });
+  const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, title), el('div', { class: 'legend' }, lines.map(l => el('span', { class: `key ${l.name}` }, `${l.label} ${format(l.values.at(-1))}`)))),
+    el('div', { class: 'chart', role: 'img', 'aria-label': `${title} since ${clock(times[0])}. ${lines.map(l => `${l.label}: now ${format(l.values.at(-1))}, highest ${format(Math.max(...l.values))}`).join('. ')}` },
+      plot, el('div', { class: 'span' }, el('span', {}, clock(times[0])), el('span', {}, clock(times.at(-1))))));
+}
+
+// The frame.
+
+const tabs = { overview: 'Overview', problems: 'Problems', tasks: 'Tasks', messages: 'Messages', safety: 'Safety' };
+
+function showPage() {
+  const card = cardOf(at.server), all = at.server === 'fleet';
+  const waiting = fleet.waiting + fleet.servers.reduce((sum, s) => sum + s.waiting, 0);
+  const title = all ? 'All servers' : labelOf(card);
+  document.title = `${waiting > 0 ? `(${waiting}) ` : ''}${title} · ${product}`;
+  $('top-title').textContent = title;
+  $('top-waiting').className = waiting > 0 ? 'count' : '';
+  $('top-waiting').textContent = waiting > 0 ? waiting : '';
+  $('version').textContent = fleet.servers[0].version ? `Version ${fleet.servers[0].version}` : '';
+  show('side-list', [at.server, fleet.isHub, fleet.waiting, fleet.servers.map(s => [s.name, s.machine, s.online, s.waiting])], () => [
+    fleet.isHub ? el('a', { class: 'place', href: link('fleet'), 'data-k': 'fleet', 'aria-current': all ? 'page' : null }, dot(fleet.waiting > 0 ? 'warn' : ''), el('span', {}, 'All servers'), fleet.waiting > 0 ? el('span', { class: 'count' }, fleet.waiting) : null) : null,
+    fleet.isHub ? el('h2', {}, 'Servers') : null,
+    fleet.servers.map(s => el('a', { class: 'place', href: link(s.name), 'data-k': s.name, 'aria-current': s.name === at.server ? 'page' : null }, dot(health(s).dot), el('span', {}, labelOf(s)),
+      s.online ? null : el('span', { class: 'quiet' }, 'offline'), s.waiting > 0 ? el('span', { class: 'count', title: health(s).text }, s.waiting) : null)),
+    fleet.isHub && !isPhone ? el('button', { class: 'plain', onclick: addServer }, 'Add a server') : null]);
+
+  $('helper-problem').hidden = !state?.helperProblem;
+  $('helper-problem').textContent = state?.helperProblem ? `${state.helperProblem} Checks and actions do not work until this is solved.` : '';
+  $('blocking-problem').hidden = !state?.isBlockingBroken;
+  $('blocking-problem').textContent = state?.isBlockingBroken ? state.blockingProblem : '';
+  $('update-notice').hidden = !state?.updateNotice;
+  $('update-notice').textContent = state?.updateNotice ?? '';
+  $('ask-form').hidden = state === null || !isManaged(at.server) || !(all || at.tab === 'overview' || at.tab === 'problems');
+  $('ask').placeholder = all ? 'Ask about all servers, for example: is anything wrong anywhere?' : `Ask about ${title}, for example: why is the website slow?`;
+  $('ask-label').textContent = all ? 'Ask about all servers' : `Ask about ${title}`;
+
+  if (all) {
+    show('head', 'fleet', () => [el('h1', {}, 'All servers'), isPhone ? null : el('button', { onclick: addServer, 'data-k': 'add' }, 'Add a server')]);
+    show('tabs', '', () => []);
+    return showFleet();
+  }
+
+  show('head', [card.name, health(card), card.os, card.version, card.upSince, state?.dryRun, state?.llm, card.managed, fleet.servers[0].version], () => [
+    el('div', {}, el('h1', {}, title), el('p', {}, dot(health(card).dot), ' ', health(card).text),
+      el('p', { class: 'quiet' }, [card.name === 'local' && fleet.isHub ? 'Hub' : null, card.os || card.system, card.upSince ? `started ${since(card.upSince)}` : null, state?.llm ? `AI: ${state.llm}` : null,
+        !card.version ? null : card.version === fleet.servers[0].version ? null : `version ${card.version}, the hub has ${fleet.servers[0].version}`].filter(Boolean).join(' · ')),
+      state?.dryRun ? el('p', { class: 'warn' }, 'Dry run: nothing is changed.') : null,
+      card.managed ? null : el('p', { class: 'quiet' }, 'The hub may look at this server but not act. To change that, run on the server the command with which it joined the hub again, with ', el('code', {}, card.system === 'Windows' ? '-Manage' : '--manage'), ' at the end. Nothing has to be added here again.'))]);
+  const waitingHere = card.waiting;
+  show('tabs', [at.server, at.tab, state === null, waitingHere], () => state === null ? [] : Object.entries(tabs).map(([id, name]) => el('a', { href: link(at.server, id), 'data-k': id, 'aria-current': id === at.tab ? 'page' : null }, name, id === 'problems' && waitingHere > 0 ? [' ', el('span', { class: 'count' }, waitingHere)] : null)));
+  if (state === null) return show('content', ['away', card.name, card.problem], () => el('section', { class: 'card' }, el('h2', {}, 'No connection to this server'), el('p', {}, card.problem || 'It appears here again as soon as it is connected.'), isPhone ? null : removal(card)));
+  ({ overview: showOverview, problems: showProblems, tasks: showTasks, messages: showMessages, safety: showSafety })[at.tab](card);
+}
+
+// All servers.
+
+function showFleet() {
+  const online = fleet.servers.filter(s => s.online && s.memory > 0);
+  const worst = key => online.reduce((most, s) => most === null || s[key] > most[key] ? s : most, null);
+  const figure = (label, key) => { const s = worst(key); return s === null ? null : el('div', {}, el('span', { class: 'quiet' }, label), el('b', {}, percent(s[key])), el('span', { class: 'quiet' }, labelOf(s))); };
+  const open = [...state.incidents.filter(isOpen).map(i => ({ ...i, of: 'fleet' })), ...fleet.servers.flatMap(s => (s.problems ?? []).map(i => ({ ...i, of: s.name })))];
+  open.sort((a, b) => waits(b) - waits(a) || new Date(b.openedAt ?? 0) - new Date(a.openedAt ?? 0));
+  const waiting = open.filter(waits).length;
+  const sites = fleet.servers.flatMap(s => s.outside.map(w => ({ ...w, server: labelOf(s) })));
+  const asked = state.incidents.filter(i => !isOpen(i)).slice(0, 8);
+
+  show('content', [at, fleet.servers.map(s => ({ ...s, lastSeen: s.online ? 0 : s.lastSeen })), fleet.updates, state.incidents, Math.floor(Date.now() / 60000)], () => [
+    el('div', { class: 'figures' },
+      el('div', {}, el('span', { class: 'quiet' }, 'Connected'), el('b', { class: fleet.servers.every(s => s.online) ? '' : 'bad' }, `${fleet.servers.filter(s => s.online).length} of ${fleet.servers.length}`), el('span', { class: 'quiet' }, 'servers')),
+      el('div', {}, el('span', { class: 'quiet' }, 'Needs you'), el('b', { class: waiting > 0 ? 'warn' : '' }, waiting), el('span', { class: 'quiet' }, count(open.length, 'open problem'))),
+      figure('Highest CPU', 'cpu'), figure('Highest memory', 'memory'), figure('Fullest disk', 'fullestDisk')),
+    open.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, waiting > 0 ? 'Needs you' : 'Open problems'), problems(open.slice(0, 12), true)),
+    el('section', { class: 'card servers', 'aria-label': 'Servers' },
+      el('div', { class: 'server names', 'aria-hidden': 'true' }, ['Server', 'CPU', 'Memory', 'Fullest disk', 'Network', 'CPU, last hour'].map(n => el('span', {}, n))),
+      fleet.servers.map(serverLine)),
+    updatesCard(fleet.updates),
+    sites.length === 0 && asked.length === 0 ? null : el('div', { class: 'pair' },
+      sites.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Websites, visited from the hub'), el('ul', { class: 'items' }, sites.map(w => el('li', {},
+        el('span', {}, w.name, el('span', { class: 'quiet' }, ` on ${w.server}${w.note ? `. ${w.note}` : ''}`)), el('b', { class: w.isUp === null ? 'quiet' : w.isUp ? 'good' : 'bad' }, w.isUp === null ? 'not checked' : w.isUp ? `${w.latencyMs} ms` : 'down'))))),
+      asked.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Earlier questions'), problems(asked.map(i => ({ ...i, of: 'fleet' })), false)))]);
+}
+
+const updateText = { waiting: 'waits for its turn', installing: 'installing…', watching: 'installed, now watched for new problems…', done: 'done', failed: 'stopped here', notStarted: 'not started' };
+const updateClass = { installing: 'warn', watching: 'warn', done: 'good', failed: 'bad' };
+
+function updatesCard(run) {
+  const busy = run && !run.finishedAt, name = s => cardOf(s.name) ? labelOf(cardOf(s.name)) : s.name;
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Security updates'),
+    isPhone ? null : busy ? el('button', { class: 'small', 'data-k': 'updates', disabled: run.isStopping, onclick: stopUpdates }, run.isStopping ? 'Stops after this server' : 'Stop after this server') : el('button', { class: 'small', 'data-k': 'updates', onclick: lookForUpdates }, 'Look for updates')),
+    run ? [el('p', { class: 'quiet' }, busy ? `Started ${time(run.startedAt)}` : `Last time: ${time(run.finishedAt)}`),
+      el('ul', { class: 'items wrap' }, run.servers.map(s => el('li', {}, el('span', {}, el('b', {}, name(s)), s.text ? el('p', { class: 'quiet' }, s.text) : null), el('span', { class: updateClass[s.step] ?? 'quiet' }, updateText[s.step]))))]
+      : el('p', { class: 'quiet' }, 'Install them on several servers, one after the other, after you have seen what each would install.'));
+}
+
+function serverLine(s) {
+  const value = (label, v, more) => el('span', { class: 'value' }, el('span', { class: 'label' }, label), percent(v), more ? el('small', {}, more) : null, meter(v));
+  const notes = [s.updateNotice, s.online && s.version !== fleet.servers[0].version && s.version ? `version ${s.version}, the hub has ${fleet.servers[0].version}` : null].filter(Boolean);
+  return el('a', { class: 'server', href: link(s.name), 'data-k': `line ${s.name}` },
+    el('span', { class: 'who' }, dot(health(s).dot), el('span', {}, el('b', {}, labelOf(s)), el('span', { class: 'quiet' }, health(s).text), notes.map(n => el('span', { class: 'warn quiet' }, n)))),
+    !s.online || !(s.memory > 0) ? el('span', { class: 'away quiet' }, s.online ? 'No measurements yet' : s.problem || 'No connection') : [
+      value('CPU', s.cpu), value('Memory', s.memory), value('Disk', s.fullestDisk, s.diskFree > 0 ? `${size(s.diskFree)} free` : null),
+      el('span', { class: 'net' }, s.networkIn == null ? null : [el('span', {}, `↓ ${speed(s.networkIn)}`), el('span', {}, `↑ ${speed(s.networkOut)}`)]),
+      (s.trend ?? []).length > 1 ? drawing([{ values: s.trend, name: '' }], 100, 'trend') : el('span')]);
+}
+
+/** @param {boolean} named Whether each line says its server. */
+function problems(list, named) {
+  return el('ul', { class: 'items' }, list.map(i => el('li', {}, el('a', { class: 'problem', href: linkTo(i.of, i.id), 'data-k': `${i.of} ${i.id}`, 'aria-current': String(i.id === at.incident) },
+    dot(waits(i) ? 'warn' : i.state === 'resolved' ? 'good' : ''),
+    el('span', {}, el('b', {}, i.title), el('span', { class: waits(i) ? 'warn' : 'quiet' }, stateText[i.state]),
+      el('span', { class: 'quiet' }, [named ? (i.of === 'fleet' ? 'all servers' : labelOf(cardOf(i.of))) : null, i.openedAt ? since(i.openedAt) : null, i.isSilent ? 'no messages' : null].filter(Boolean).map(t => ` · ${t}`).join('')))))));
+}
+
+// One server.
+
+function showOverview(card) {
+  const now = state.now, open = state.incidents.filter(isOpen).map(i => ({ ...i, of: card.name }));
+  show('content', [at, now, open, state.history.length, Math.floor(Date.now() / 60000)], () => {
+    const openCard = open.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, open.some(waits) ? 'Needs you' : 'Open problems'), problems(open.slice(0, 8), false));
+    if (!now) return [openCard, el('p', { class: 'quiet' }, 'The first measurements appear in a moment.')];
+    const m = now.machine, times = state.history.map(h => h.at);
+    const names = { notFound: 'not found', stoppedOnPurpose: 'stopped on purpose' };
+    const watched = (now.watches ?? []).flatMap(w => [...w.findings.map(f => el('p', { class: 'warn' }, f.title)), ...w.lines.map(l => el('p', { class: 'quiet' }, l)), w.problem ? el('p', { class: 'warn' }, `${w.id} could not be read: ${w.problem}`) : null]).filter(Boolean);
+    const traffic = state.history.flatMap(h => [h.networkIn ?? 0, h.networkOut ?? 0]);
+    return [
+      openCard,
+      el('div', { class: 'figures' },
+        el('div', {}, el('span', { class: 'quiet' }, 'CPU'), el('b', {}, percent(m.cpuPercent)), meter(m.cpuPercent)),
+        el('div', {}, el('span', { class: 'quiet' }, 'Memory'), el('b', {}, percent(m.memoryPercent)), meter(m.memoryPercent), el('span', { class: 'quiet' }, `${size(m.memoryAvailableBytes)} of ${size(m.memoryTotalBytes)} free`)),
+        m.disks.map(d => el('div', {}, el('span', { class: 'quiet' }, `Disk ${d.name}`), el('b', {}, percent(d.usedPercent)), meter(d.usedPercent), el('span', { class: 'quiet' }, `${size(d.freeBytes)} of ${size(d.totalBytes)} free`)))),
+      times.length < 2 ? null : el('div', { class: 'pair' },
+        chart('CPU and memory', [{ name: 'cpu', label: 'CPU', values: state.history.map(h => h.cpu) }, { name: 'memory', label: 'Memory', values: state.history.map(h => h.memory) }], times, 100, percent),
+        state.history[0].networkIn == null ? null : chart('Network', [{ name: 'in', label: 'In', values: state.history.map(h => h.networkIn) }, { name: 'out', label: 'Out', values: state.history.map(h => h.networkOut) }], times, Math.max(1024, ...traffic), speed)),
+      now.services.length + now.websites.length === 0 ? null : el('div', { class: 'pair' },
+        now.services.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Services'), el('ul', { class: 'states' }, now.services.map(s => el('li', {}, el('span', {}, s.name.replace(/^docker:/, '')), el('span', { class: s.state === 'running' ? 'good' : s.state === 'stoppedOnPurpose' ? 'warn' : 'bad' }, names[s.state] ?? s.state))))),
+        now.websites.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Websites'), el('ul', { class: 'states' }, now.websites.map(w => el('li', {}, el('span', {}, w.name), el('span', { class: w.up ? 'good' : 'bad' }, w.up ? `${w.latencyMs} ms` : 'down')))))),
+      watched.length === 0 ? null : el('section', { class: 'card lines' }, el('h2', {}, 'Also watched'), watched)];
+  });
+}
+
+function showProblems(card) {
+  const list = state.incidents.map(i => ({ ...i, of: card.name })), open = list.filter(isOpen), closed = list.filter(i => !isOpen(i));
+  show('content', [at, list, Math.floor(Date.now() / 60000)], () => [
+    el('section', { class: 'card' }, el('h2', {}, 'Open'), open.length === 0 ? el('p', { class: 'quiet' }, 'Nothing is open. When a rule finds a problem, it appears here.') : problems(open, false)),
+    closed.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Done'), problems(closed, false))]);
+}
+
+function showTasks(card) {
+  // A hub may show a server whose version is older.
+  const may = mayChange(card), editable = may && state.alerts !== undefined;
+  const path = a => `/automations/${encodeURIComponent(a.name)}`;
+  show('content', [at, state.automations, may, state.timeZone], () => el('section', { class: 'card' },
+    el('div', { class: 'title' }, el('h2', {}, 'Scheduled tasks'), editable ? el('button', { class: 'primary small', 'data-k': 'new', onclick: () => editTask(null, state.timeZone) }, 'New task') : null),
+    state.automations.length === 0 ? el('p', { class: 'quiet' }, 'There is none yet. A task lets the AI look at something at fixed times, and reports what it found.') : el('ul', { class: 'items wrap' }, state.automations.map(a => el('li', {},
+      el('div', {}, el('b', {}, a.name), el('p', { class: 'quiet' }, a.isPaused ? `${a.schedule}, paused` : `${a.schedule}, next ${time(a.next)}`),
+        a.task ? el('p', { class: 'quiet' }, a.task) : null,
+        a.last ? el('p', {}, el('a', { class: 'quiet', href: linkTo(card.name, a.last.id) }, `Last run ${since(a.last.openedAt)}: ${a.last.isQuiet ? 'all fine' : stateText[a.last.state].toLowerCase()}`)) : null),
+      el('div', { class: 'row' },
+        may ? el('button', { class: 'small', 'data-k': `run ${a.name}`, onclick: e => act(e, card.name, `${path(a)}/run`) }, 'Run now') : null,
+        editable ? el('button', { class: 'small', 'data-k': `pause ${a.name}`, onclick: e => act(e, card.name, `${path(a)}/pause`, a.isPaused ? 'off' : 'on') }, a.isPaused ? 'Resume' : 'Pause') : null,
+        editable && a.isOwn ? el('button', { class: 'small', onclick: () => editTask(a, state.timeZone) }, 'Change') : null,
+        editable && a.isOwn ? el('button', { class: 'small', onclick: e => { if (confirm(`Delete the task "${a.name}"?`)) act(e, card.name, `${path(a)}/delete`); } }, 'Delete') : null))))));
+}
+
+function showMessages(card) {
+  const alerts = state.alerts, may = mayChange(card);
+  show('content', [at, alerts, may], () => !alerts ? el('p', { class: 'quiet' }, 'Update this server to switch its messages on and off here.') : [
+    el('section', { class: 'card' }, el('h2', {}, 'Send messages about'),
+      el('p', { class: 'quiet' }, alerts.alertsItself ? 'What is switched off still appears here, but sends no message.' : 'This server has no Telegram, e-mail or webhook of its own. The switches count for messages of its hub.'),
+      alerts.topics.map(t => el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: t.isOn, disabled: !may, 'data-k': t.id, onclick: e => act(e, card.name, `/alerts/${t.id}`, t.isOn ? 'off' : 'on') }), t.title)),
+      el('p', { class: 'quiet' }, 'You always hear of it when somebody signs in after an attack.')),
+    alerts.problems.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Single problems without messages'), el('ul', { class: 'items' }, alerts.problems.map(p => el('li', {}, el('span', {}, p.title),
+      may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/alerts/${encodeURIComponent(p.id)}`, 'on') }, 'Switch on') : null))))]);
+}
+
+function showSafety(card) {
+  const may = mayChange(card), changes = state.changes ?? [];
+  show('content', [at, state.blocks, state.blockingProblem, changes, state.actions, may], () => [
+    el('section', { class: 'card' }, el('h2', {}, 'Blocked addresses'), state.blockingProblem && !state.isBlockingBroken ? el('p', { class: 'warn' }, state.blockingProblem) : null, state.blocks.length === 0 ? el('p', { class: 'quiet' }, `${product} blocks no address at the moment.`) : el('ul', { class: 'items' }, state.blocks.map(b => el('li', {},
+      el('span', {}, b.address, el('span', { class: 'quiet' }, ` until ${time(b.until)}`)), may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/blocks/${encodeURIComponent(b.address)}/remove`) }, 'Unblock') : null)))),
+    changes.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, `Switched off by ${product}`), el('ul', { class: 'items' }, changes.map(c => el('li', {},
+      el('span', {}, c.title, el('span', { class: 'quiet' }, ` since ${time(c.at)}`)), may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/changes/${encodeURIComponent(c.id)}/undo`) }, 'Undo') : null)))),
+    el('section', { class: 'card' }, el('h2', {}, `What ${product} may do here`), el('p', { class: 'quiet' }, 'The AI can only propose these actions. The settings file decides which of them run without asking.'),
+      el('ul', { class: 'items' }, state.actions.map(a => el('li', {}, el('span', {}, el('code', {}, a.name), el('br'), el('span', { class: 'quiet' }, a.description)), el('span', { class: a.mode === 'auto' ? 'warn' : 'quiet' }, a.mode === 'auto' ? 'runs by itself' : 'asks first'))))),
+    card.name === 'local' || isPhone ? null : el('section', { class: 'card' }, el('h2', {}, 'Connection to the hub'), el('p', { class: 'quiet' }, 'After you remove it, this hub no longer watches the server.'), removal(card))]);
+}
+
+// One investigation.
+
+let opened = '';
+
+async function showPanel(mine) {
+  const { of, incident: id } = at;
+  if (!id || !(of === 'fleet' ? fleet.isHub : cardOf(of))) return closePanel();
+  const response = await call(on(of, `/incidents/${encodeURIComponent(id)}`));
+  if (mine !== turn) return;
+  if (response.status === 404) { location.hash = link(at.server, at.tab); return; }
+  if (!response.ok) return;
+  const incident = await response.json();
+  if (mine !== turn) return;
+  const isNew = opened !== `${of}/${id}`, may = isManaged(of);
+  if (isNew) $('reply').value = '';
+  opened = `${of}/${id}`;
+  $('panel').hidden = false;
+  const known = (at.server === of ? state?.incidents : cardOf(of)?.problems)?.find(i => i.id === id);
+  const busy = incident.state === 'queued' || incident.state === 'investigating';
+  $('reply-form').hidden = !may;
+  $('reply').placeholder = busy ? 'The AI is working…' : 'Ask or give a hint';
+  $('reply-form').querySelector('button').disabled = busy;
+
+  show('panel-head', [of, incident.title, incident.state, known?.isSilent, known?.canBeSilent, may], () => [
+    el('div', { class: 'title' }, el('h2', {}, incident.title), el('button', { class: 'plain', 'data-k': 'close', 'aria-label': 'Close', onclick: () => { location.hash = link(at.server, at.tab); } }, '✕')),
+    el('div', { class: 'row' }, el('span', {}, el('span', { class: stateClass[incident.state] ?? 'quiet' }, stateText[incident.state]), el('span', { class: 'quiet' }, ` · ${of === 'fleet' ? 'all servers' : labelOf(cardOf(of))}`)),
+      may && !isPhone && known?.canBeSilent ? el('button', { class: 'small', 'data-k': 'silent', onclick: e => act(e, of, `/alerts/${id}`, known.isSilent ? 'on' : 'off') }, known.isSilent ? 'Send messages again' : 'No messages about this') : null)]);
+
+  const body = $('panel-body'), wasAtEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+  const notBlocking = known?.isAttack && incident.state !== 'resolved' && at.server === of ? state?.blockingProblem : null;
+  const changed = show('panel-body', [of, id, incident, may, notBlocking], () => [notBlocking ? el('p', { class: 'notice' }, notBlocking) : null, ...conversation(incident, of, may)]);
+  if (!changed) return;
+  // What was opened to read is the answer; what is going on is at the end.
+  const answer = body.querySelector('.latest');
+  if (isNew && answer) body.scrollTop += answer.getBoundingClientRect().top - body.getBoundingClientRect().top - 16;
+  else if (isNew || wasAtEnd) body.scrollTop = body.scrollHeight;
+}
+
+function closePanel() {
+  opened = '';
+  $('panel').hidden = true;
+  delete $('panel-body').dataset.key;
+}
+
+function conversation(incident, of, may) {
+  const last = incident.entries.findLastIndex(e => e.kind === 'diagnosis'), base = `/incidents/${encodeURIComponent(incident.id)}`;
+  const cards = pending => incident.proposals.filter(p => p.state !== 'expired' && (p.state === 'pending') === pending).map(p => el('div', { class: `proposal ${p.state === 'pending' ? '' : 'done'}` },
+    el('p', { class: 'preview' }, p.preview), p.estimate ? el('p', { class: 'quiet' }, p.estimate) : null, prose(p.reason),
+    p.state !== 'pending' ? el('p', { class: p.state === 'succeeded' ? 'good' : p.state === 'failed' ? 'bad' : 'quiet' }, proposalText[p.state] + (p.result ? `: ${p.result}` : ''))
+      : !may ? el('p', { class: 'quiet' }, 'Waits for approval on the server itself.')
+      : isPhone && p.action === 'run_command' ? el('p', { class: 'quiet' }, 'The AI wrote this command, so it can only be approved on a computer.')
+      : el('div', { class: 'row' }, el('button', { class: 'primary', onclick: e => act(e, of, `${base}/proposals/${encodeURIComponent(p.id)}/approve`) }, 'Approve and run'), el('button', { onclick: e => act(e, of, `${base}/proposals/${encodeURIComponent(p.id)}/decline`) }, 'Decline'))));
+  const busy = incident.state === 'queued' || incident.state === 'investigating';
+  return [
+    ...incident.entries.flatMap((e, i) => i === last && incident.diagnosis ? [el('div', { class: 'latest' }, diagnosis(incident.diagnosis, cards(true))), ...cards(false)] : [entry(e)]),
+    ...(last >= 0 && incident.diagnosis ? [] : [incident.diagnosis ? el('div', { class: 'latest' }, diagnosis(incident.diagnosis, [])) : null, ...cards(true), ...cards(false)]),
+    busy ? el('p', { class: 'quiet', role: 'status' }, stateText[incident.state]) : null];
+}
+
+function entry(e) {
+  const when = el('time', { class: 'quiet', datetime: e.at }, time(e.at));
+  const names = { problem: 'Problem', task: 'Scheduled task', check: 'Checked', rejected: 'The AI was corrected', diagnosis: 'Earlier answer', action: 'Action', note: 'Note' };
+  if (e.kind === 'person') return el('div', { class: 'said' }, e.text, when);
+  if (e.kind === 'check' || e.kind === 'action') return el('details', { class: 'step' }, el('summary', {}, when, `${names[e.kind]}: ${e.title}`), el('pre', {}, e.text));
+  if (e.kind === 'diagnosis') return el('details', { class: 'step' }, el('summary', {}, when, names[e.kind]), prose(e.text));
+  if (e.kind === 'rejected') return el('details', { class: 'step' }, el('summary', {}, when, names[e.kind]), el('pre', {}, e.text));
+  return el('div', { class: 'told' }, when, el('b', {}, names[e.kind] ?? e.kind), el('p', {}, e.text));
+}
+
+// Servers of the hub.
+
+function addServer() {
+  $('add-command').replaceChildren(command(`sudo guardkeep join-hub ${fleet.id}`));
+  $('add-calls').hidden = !fleet.port;
+  $('add-command-calls').replaceChildren(command(`sudo guardkeep join-hub HUB:${fleet.port}/${fleet.id}`));
+  $('add-message').textContent = '';
+  document.body.classList.remove('menu-open');
+  $('add').showModal();
+}
+
+const removal = card => el('div', { class: 'row after' }, el('button', { onclick: () => removeServer(card.name), 'data-k': 'remove' }, 'Remove from the hub'));
+
+async function removeServer(name) {
+  if (!confirm(`Remove ${name} from the hub? The hub refuses its key from now on. Run "sudo guardkeep leave-hub" on the server too, so that it no longer trusts this hub.`)) return;
+  await call(`/hub/servers/${encodeURIComponent(name)}/remove`, {});
+  location.hash = link('fleet');
+  refresh();
+}
+
+// Security updates on several servers.
+
+let plan = '';
+
+async function lookForUpdates() {
+  plan = '';
+  $('updates-list').replaceChildren();
+  $('updates-error').textContent = '';
+  $('updates-looking').hidden = false;
+  $('updates-how').hidden = $('updates-start').hidden = true;
+  $('updates').showModal();
+  const response = await call('/hub/updates/look', {}).catch(() => null);
+  $('updates-looking').hidden = true;
+  if (!response?.ok) { $('updates-error').textContent = 'The servers could not be asked. Try again.'; return; }
+  const answer = await response.json(), name = s => cardOf(s.name) ? labelOf(cardOf(s.name)) : s.name;
+  plan = answer.plan;
+  $('updates-list').replaceChildren(...answer.servers.map(s => s.problem ? el('p', { class: 'none' }, el('b', {}, name(s)), el('span', { class: 'quiet' }, ` ${s.problem}`))
+    : el('div', {}, el('label', { class: 'choice' }, el('input', { type: 'checkbox', value: s.name, checked: true }), el('b', {}, name(s))), el('pre', {}, s.preview))));
+  $('updates-how').hidden = $('updates-start').hidden = answer.servers.every(s => s.problem);
+}
+
+async function stopUpdates() {
+  await call('/hub/updates/stop', {});
+  refresh();
+}
+
+// Scheduled tasks.
+
+const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+let edited = '';
+
+function editTask(task, zone) {
+  edited = task?.name ?? '';
+  $('task-title').textContent = task ? 'Change the task' : 'New scheduled task';
+  $('task-name').value = edited;
+  $('task-kind').value = task?.kind ?? '';
+  $('task-text').value = task?.task ?? '';
+  $('task-time').value = task?.at || '07:00';
+  $('task-zone').textContent = `in the time zone of the server, ${zone}`;
+  $('task-days').replaceChildren(...days.map(d => el('label', { class: 'choice' }, el('input', { type: 'checkbox', value: d, checked: task?.days.some(t => t.toLowerCase() === d.toLowerCase()) }), d.slice(0, 3))));
+  const minutes = task?.everyMinutes || 360, unit = minutes % 60 === 0 ? 60 : 1;
+  $('task-number').value = minutes / unit;
+  $('task-unit').value = unit;
+  $('task-form').elements['task-when'].value = task?.everyMinutes ? 'every' : 'at';
+  $('task-report').checked = task?.reports ?? true;
+  $('task-error').textContent = '';
+  showTaskParts();
+  $('task').showModal();
+}
+
+function showTaskParts() {
+  const own = $('task-kind').value === '', daily = $('task-form').elements['task-when'].value === 'at';
+  $('task-own').hidden = !own;
+  $('task-routine').hidden = own;
+  $('task-text').required = own;
+  $('task-at').hidden = !daily;
+  $('task-time').required = daily;
+  $('task-every').hidden = daily;
+  $('task-number').required = !daily;
+}
+
+// What the person does.
+
+$('login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('login-error').textContent = '';
+  const response = await call('/login', { token: $('token').value });
+  if (!response.ok) { $('login-error').textContent = 'That is not the token.'; return; }
+  $('token').value = '';
+  refresh();
+});
+$('ask-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const server = at.server, response = await call(on(server, '/incidents'), { text: $('ask').value });
+  if (!response.ok) return alert(await message(response));
+  $('ask').value = '';
+  location.hash = linkTo(server, (await response.json()).id);
+});
+$('reply-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = $('reply').value;
+  $('reply').value = '';
+  const sent = await call(on(at.of, `/incidents/${encodeURIComponent(at.incident)}/messages`), { text });
+  if (!sent.ok) $('reply').value = text;
+  $('panel-body').scrollTop = $('panel-body').scrollHeight;
+  refresh();
+});
+$('add-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('new-name').value, response = await call('/hub/servers', { name, line: $('new-line').value });
+  if (!response.ok) { $('add-message').textContent = await message(response); return; }
+  $('new-name').value = $('new-line').value = '';
+  $('add').close();
+  location.hash = link(name);
+});
+$('add-cancel').addEventListener('click', () => $('add').close());
+$('updates-cancel').addEventListener('click', () => $('updates').close());
+$('updates-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const servers = [...$('updates-list').querySelectorAll('input:checked')].map(i => i.value);
+  if (servers.length === 0) { $('updates-error').textContent = 'Choose at least one server.'; return; }
+  const response = await call('/hub/updates/start', { plan, servers });
+  if (!response.ok) { $('updates-error').textContent = await message(response); return; }
+  $('updates').close();
+  refresh();
+});
+$('task-form').addEventListener('change', showTaskParts);
+$('task-cancel').addEventListener('click', () => $('task').close());
+$('task-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const daily = $('task-form').elements['task-when'].value === 'at', kind = $('task-kind').value;
+  const task = {
+    name: $('task-name').value, kind, task: kind === '' ? $('task-text').value : '', report: $('task-report').checked,
+    at: daily ? $('task-time').value : '', days: daily ? [...$('task-days').querySelectorAll('input:checked')].map(d => d.value) : [],
+    everyMinutes: daily ? 0 : $('task-number').value * $('task-unit').value,
+  };
+  const response = await call(on(at.server, edited ? `/automations/${encodeURIComponent(edited)}` : '/automations'), { text: JSON.stringify(task) });
+  if (!response.ok) { $('task-error').textContent = (await response.json().catch(() => ({}))).message ?? 'That did not work.'; return; }
+  $('task').close();
+  refresh();
+});
+const menu = open => { document.body.classList.toggle('menu-open', open); $('menu').setAttribute('aria-expanded', String(open)); };
+$('menu').addEventListener('click', () => menu(true));
+$('shade').addEventListener('click', () => menu(false));
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (document.body.classList.contains('menu-open')) menu(false);
+  else if (at.incident) location.hash = link(at.server, at.tab);
+});
+addEventListener('hashchange', () => { menu(false); refresh(); });
+$('logout').addEventListener('click', async () => { await call('/logout', {}); showLogin(); });
+if (!isPhone) refresh();

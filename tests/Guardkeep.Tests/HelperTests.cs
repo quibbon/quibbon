@@ -1,0 +1,132 @@
+using System.Runtime.Versioning;
+using System.Security.Principal;
+using Guardkeep.Actions;
+using Guardkeep.Helper;
+using Guardkeep.Incidents;
+using Guardkeep.Probes;
+using Guardkeep.Watches;
+
+namespace Guardkeep.Tests;
+
+public class HelperTests
+{
+    private readonly FakeClock _clock = new();
+    private readonly FakeServices _services = new();
+    private readonly FakeFirewall _firewall = new();
+    private CancellationTokenSource _stop = null!;
+    private TempFolder _folder = null!;
+    private string _endpoint = "";
+    private Task _running = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        (_folder, _stop, _running) = (new TempFolder(), new CancellationTokenSource(), Task.CompletedTask);
+        _endpoint = OperatingSystem.IsWindows() ? $"guardkeep-test-{Guid.NewGuid():N}" : Path.Combine(_folder.Path, "helper.sock");
+    }
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        await _stop.CancelAsync();
+        await _running;
+        _stop.Dispose();
+        _folder.Dispose();
+    }
+
+    private static Settings Live() => new() { Monitor = { Services = ["nginx"] }, Harness = { DryRun = false, Firewall = { Enabled = true } } };
+
+    private AuditLog Audit => new(Path.Combine(_folder.Path, "audit.jsonl"), _clock);
+
+    private Harness LocalHarness(Settings settings, BlockList blocks) =>
+        new([new RestartServiceAction(settings, _services), new BlockAddressAction(settings.Harness.Firewall, blocks, new NeverBlock([]))], settings.Harness, Audit, _clock);
+
+    /// <summary>Starts a helper and returns what the service uses to reach it.</summary>
+    private (RemoteHarness Harness, RemoteBlocks Blocks, HelperClient Client) Start(Settings helperSettings, Settings serviceSettings)
+    {
+        var blocks = new BlockList(_firewall, Path.Combine(_folder.Path, "blocks.json"), Audit, _clock);
+        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), e => Assert.Fail(e.ToString()));
+        var listener = HelperTransport.Listen(_endpoint);
+        _running = Task.Run(async () =>
+        {
+            using (listener) await server.RunAsync(listener, _stop.Token);
+        });
+        var client = new HelperClient(serviceSettings, _endpoint);
+        return (new RemoteHarness(LocalHarness(serviceSettings, blocks), client), new RemoteBlocks(client), client);
+    }
+
+    [Test]
+    public async Task Actions_checks_and_blocks_work_through_the_helper()
+    {
+        var (harness, blocks, client) = Start(Live(), Live());
+
+        var context = new ActionContext(["8.8.4.4: 900 requests"]);
+        var arguments = Args.Of(("address", "8.8.4.4"));
+        var plan = await harness.PlanAsync("block_address", arguments, context, default);
+        Assert.That((await harness.ExecuteAsync("block_address", arguments, plan.Preview, context, "ale", default)).Succeeded, Is.True);
+        Assert.That(_firewall.Blocked, Is.EqualTo(new[] { "8.8.4.4" }));
+        Assert.That((await blocks.ListAsync(default)).Single().Address, Is.EqualTo("8.8.4.4"));
+        Assert.That(await blocks.UnblockAsync("8.8.4.4", default), Is.True);
+        Assert.That(await blocks.UnblockAsync("8.8.4.4", default), Is.False);
+        Assert.That(File.ReadAllText(Path.Combine(_folder.Path, "audit.jsonl")), Does.Contain("\"approvedBy\":\"ale\""));
+
+        var output = await new RemoteProbe(new FakeProbe("system_log", "never called"), client).RunAsync(Arguments.Check([], Args.Of()), default);
+        Assert.That(output, Does.Contain("all fine").And.Not.Contain("hunter22"));
+    }
+
+    [Test]
+    public async Task The_helper_validates_by_itself_what_the_service_sends()
+    {
+        var (harness, _, client) = Start(Live(), Live());
+        Task Send(HelperOperation operation, string name, params (string, string)[] arguments) => client.SendAsync(new HelperRequest(operation, "", name) { Arguments = Args.Of(arguments) }, default);
+
+        Assert.That(() => Send(HelperOperation.Plan, "run_command", ("command", "id")), Throws.TypeOf<RejectedException>());
+        Assert.That(() => Send(HelperOperation.Check, "read_file", ("path", "/etc/shadow")), Throws.TypeOf<RejectedException>());
+        Assert.That((await harness.ExecuteAsync("restart_service", Args.Of(("service", "sshd")), "Restart", new ActionContext([]), "x", default)).Succeeded, Is.False);
+        Assert.That((await harness.ExecuteAsync("restart_service", Args.Of(("service", "nginx")), "Something harmless", new ActionContext([]), "x", default)).Succeeded, Is.False);
+        Assert.That(_services.Restarted, Is.Empty);
+    }
+
+    [Test]
+    public void Different_settings_are_refused()
+    {
+        var dry = Live();
+        dry.Harness.DryRun = true;
+        var (harness, blocks, _) = Start(Live(), dry);
+
+        Assert.That(() => blocks.ListAsync(default), Throws.TypeOf<HelperException>().With.Message.Contains("different settings"));
+        Assert.That(() => harness.PlanAsync("restart_service", Args.Of(("service", "nginx")), new ActionContext([]), default), Throws.TypeOf<RejectedException>());
+    }
+
+    [Test]
+    public async Task Nonsense_does_not_stop_the_helper()
+    {
+        var (_, blocks, _) = Start(Live(), Live());
+        foreach (var bytes in new byte[][] { [], [1], [255, 255, 255, 255], [2, 0, 0, 0, 1, 1] })
+        {
+            await using var stream = await HelperTransport.ConnectAsync(_endpoint, default);
+            if (bytes.Length > 0) await stream.WriteAsync(bytes);
+        }
+
+        Assert.That(await blocks.ListAsync(default), Is.Empty);
+    }
+
+    // Windows waits five seconds for a pipe that is not there. The code after that is the same.
+    [Test, Platform(Exclude = "Win")]
+    public async Task Without_a_helper_nothing_runs_and_the_reason_is_told()
+    {
+        var client = new HelperClient(Live(), _endpoint);
+        var harness = new RemoteHarness(LocalHarness(Live(), new BlockList(_firewall, Path.Combine(_folder.Path, "blocks.json"), Audit, _clock)), client);
+
+        var result = await harness.ExecuteAsync("restart_service", Args.Of(("service", "nginx")), "", new ActionContext([]), "x", default);
+        Assert.That(result.Message, Does.StartWith("Not run: The Guardkeep helper cannot be reached"));
+    }
+
+    [Test, Platform("Win"), SupportedOSPlatform("windows")]
+    public void The_identity_of_a_service_is_the_one_Windows_uses()
+    {
+        // A service that every Windows has. Its identity is published by Microsoft.
+        Assert.That(PipeListener.ServiceSid("TrustedInstaller").Value, Is.EqualTo("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"));
+        Assert.That(new NTAccount(@"NT SERVICE\TrustedInstaller").Translate(typeof(SecurityIdentifier)), Is.EqualTo(PipeListener.ServiceSid("TrustedInstaller")));
+    }
+}

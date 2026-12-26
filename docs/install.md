@@ -1,0 +1,304 @@
+# Install Guardkeep on a server
+
+You need administrator rights on the server. It needs neither .NET nor the source code.
+
+**On Linux, with one command:**
+
+```
+curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh
+```
+
+It downloads the package for this server, compares it with its checksum, and starts the [installer](#linux). The checksum comes from the same place as
+the package, so it finds a broken download, and not a release that somebody has tampered with. To read the script first, download it, look at it, and
+run it with `sudo sh get.sh`. The same command updates Guardkeep.
+
+**With a package,** which you download from the [releases](https://github.com/algiro/guardkeep/releases):
+
+| Server | Package |
+|---|---|
+| Linux with systemd, on Intel or AMD | `guardkeep-<version>-linux-x64.tar.gz` |
+| Linux with systemd, on ARM (not tried on a real server) | `guardkeep-<version>-linux-arm64.tar.gz` |
+| Windows Server or Windows, 64 bit (the installer was not tried on a real server) | `guardkeep-<version>-win-x64.zip` |
+
+To compare one with its checksum, download the `.sha256` file too and run `sha256sum -c guardkeep-<version>-linux-x64.tar.gz.sha256`. On Windows,
+`Get-FileHash` shows the checksum.
+
+**From the source code,** with the .NET 10 SDK. The package appears in `publish/`:
+
+```
+dotnet publish src/Guardkeep -r linux-x64
+```
+
+## Linux
+
+```
+scp guardkeep-0.19.0-linux-x64.tar.gz my-server:
+ssh my-server
+tar xzf guardkeep-0.19.0-linux-x64.tar.gz
+sudo sh guardkeep-0.19.0-linux-x64/install.sh
+```
+
+The installer
+
+1. looks at the server: services, Docker containers, websites, logs, a local Ollama;
+2. asks which LLM to use, if any (`--yes` asks nothing and sets none);
+3. writes the settings to `/etc/guardkeep/guardkeep.json`, **in dry run**: Guardkeep shows what it would do and changes nothing;
+4. starts two services: `guardkeep`, with an account that has no rights, and `guardkeep-helper`, which carries out the configured actions;
+5. tries everything and shows what does not work.
+
+Afterwards there is one command:
+
+| Command | What it does |
+|---|---|
+| `sudo guardkeep check` | tries services, websites, logs, helper, LLM, Telegram, e-mail and webhooks. The last two get a test message |
+| `sudo guardkeep kits` | lists the [kits](kits.md) for applications, checks your own, and proposes those that fit this server |
+| `sudo guardkeep edit` | opens the settings, checks them and restarts Guardkeep |
+| `sudo guardkeep token` | shows the token for the dashboard |
+| `sudo guardkeep status`, `sudo guardkeep logs` | show how Guardkeep itself is doing |
+| `sudo guardkeep join-hub`, `sudo guardkeep leave-hub` | connect the server to a hub, see [below](#connect-a-server-to-a-hub) |
+| `sudo guardkeep add-device`, `sudo guardkeep remove-device` | let a PC open the dashboard, see [below](#open-the-dashboard-from-your-pc) |
+| `sudo guardkeep uninstall` | removes Guardkeep and its firewall blocks; with `--purge` also its settings and data |
+
+Then [open the dashboard from your PC](#open-the-dashboard-from-your-pc).
+
+## Windows
+
+**Nobody has tried this installer on a real Windows server yet.** It starts in dry run like on Linux, but it does create two services, an account for one of
+them, a source in the event log and two folders. Try it on a server that you can do without, and please report what goes wrong.
+
+Unpack the zip file. In an administrator PowerShell, in that folder:
+
+```
+Unblock-File *.ps1
+./install.ps1
+```
+
+It does the same as on Linux. The settings are in `C:\ProgramData\guardkeep\guardkeep.json`. After a change, run
+`& "$env:ProgramFiles\guardkeep\guardkeep.ps1" restart`. The same script knows `check`, `kits`, `id`, `join-hub`, `leave-hub`,
+`add-device` and `remove-device`.
+`uninstall.ps1` removes Guardkeep, and with `-Purge` also its settings and data.
+
+## After the installation
+
+1. **Look through the settings.** The setup adds what it finds, not what matters to you. Remove what Guardkeep should not watch or restart.
+2. **Add your own address** to `harness.firewall.neverBlock`. The setup adds the one you are connected from over SSH.
+3. **Set keys outside the settings file**, in `/etc/guardkeep/guardkeep.env` on Linux or as system environment variables on Windows:
+   `GUARDKEEP_LLM__APIKEY`, `GUARDKEEP_TELEGRAM__TOKEN`.
+4. **Watch it for some days.** When its proposals make sense, set `harness.dryRun` to `false`. Each action still asks you first.
+
+## Open the dashboard from your PC
+
+The dashboard is not on the network. The viewer on your PC reaches it over a connection on which both sides prove their keys, and opens it
+in your browser. The viewer is the same program as Guardkeep, and needs no installation and no administrator rights.
+
+1. Unpack the package on your PC. On Windows, double-click `view.cmd`. On Linux, run `./guardkeep --view`. The browser opens and shows a
+   command.
+2. Run that command on the server: `sudo guardkeep add-device <name of the PC> <id>`. On Windows:
+   `& "$env:ProgramFiles\guardkeep\guardkeep.ps1" add-device <name of the PC> <id>`.
+3. Open TCP port 5089 in the firewall of the server, if it is not open yet. At home, open it for your home network only, such as
+   `sudo ufw allow from 192.168.1.0/24 to any port 5089 proto tcp`.
+4. Paste the line that the command showed into the viewer, and select the server. The dashboard asks for its token once
+   (`sudo guardkeep token`).
+
+Afterwards, starting the viewer is enough. Every server has a name of its own there, such as `http://home.localhost:5087`.
+
+**If a PC is lost,** run `sudo guardkeep remove-device <name of the PC>` on every server that knows it. That also ends its open connections.
+Whoever uses your account on the PC can use the viewer, so lock the screen.
+
+**Without the viewer,** run `ssh -L 5088:127.0.0.1:5088 my-server` on your computer, with the name you use for the server with ssh, and open
+http://127.0.0.1:5088. For a second server at the same time, use another port of your computer: `ssh -L 5090:127.0.0.1:5088 other-server`
+and http://127.0.0.1:5090.
+
+## Set up Telegram
+
+Every server with Telegram needs a bot of its own, because two programs cannot share one. A server that has joined a hub can go without: its reports and
+problems then come from the hub.
+
+1. In Telegram, write `/newbot` to @BotFather. It gives you the token of the bot. Whoever has it can write as the bot, so keep it to yourself.
+2. Open the new bot and press Start. A bot cannot write to you before that.
+3. On the server, put the token as a line into `/etc/guardkeep/guardkeep.env`, with `sudo nano /etc/guardkeep/guardkeep.env`:
+   ```
+   GUARDKEEP_TELEGRAM__TOKEN=<the token>
+   ```
+   On Windows, set it as a system environment variable.
+4. Find your chat id. This shows the message from step 2, and the number after `"chat":{"id":` is yours. It is the same for every bot:
+   ```
+   sudo sh -c '. /etc/guardkeep/guardkeep.env; curl -s "https://api.telegram.org/bot$GUARDKEEP_TELEGRAM__TOKEN/getUpdates"'
+   ```
+5. Run `sudo guardkeep edit` and set `chatId` in `telegram` to that number.
+6. `sudo guardkeep check` tells whether the bot can write to you. Then send `/status` to the bot.
+
+## Set up your phone
+
+Do this on the hub, or on your only server. You need a domain where you can add DNS records. In the examples, the hub is `sre.example.com`.
+
+First get the address and the certificate, in one of two ways. The remaining steps are the same.
+
+### On a server with a public address
+
+The app then works from everywhere.
+
+1. **DNS.** Add an A record for `sre.example.com` with the public address of the server. Add an AAAA record only if IPv6 works there too.
+2. **Firewall.** Open TCP port 5443 for the app, and port 80 for the certificate, also in the firewall of the provider if there is one. Use a port above
+   1023 for the app, because Guardkeep has no rights for the lower ones.
+3. **Certificate.** certbot gets it, and renews it by itself. After each time it copies the files to where Guardkeep may read them:
+   ```
+   sudo apt install certbot
+   sudo certbot certonly --standalone -d sre.example.com --deploy-hook 'install -m 0640 -o root -g guardkeep "$RENEWED_LINEAGE/fullchain.pem" /etc/guardkeep/phone.crt && install -m 0640 -o root -g guardkeep "$RENEWED_LINEAGE/privkey.pem" /etc/guardkeep/phone.key'
+   ```
+   If a web server already uses port 80, use `--nginx`, `--apache` or `--webroot` in place of `--standalone`. Guardkeep reads a renewed certificate by
+   itself, and tells you if one is about to end.
+4. **Settings.** Run `sudo guardkeep edit` and add this above `"telegram"`. `public` lets callers from the internet in:
+   ```json
+   "phone": { "url": "https://sre.example.com:5443", "certificate": "/etc/guardkeep/phone.crt", "key": "/etc/guardkeep/phone.key", "public": true },
+   ```
+
+Go on with [adding the phone](#add-the-phone).
+
+### At home
+
+The phone reaches the hub in the same network, such as your WiFi. Requests from the internet are refused, so do not open the port on your router. In
+the examples, the hub has the address 192.168.1.10.
+
+1. **DNS.** Add an A record for `sre.example.com` with the address of the hub in your network, 192.168.1.10. Give the hub a fixed address in your
+   router. Some routers refuse names that lead to private addresses ("DNS rebind protection"). If the name does not work at home, add it as an
+   exception there.
+2. **Certificate.** The hub cannot be reached from the internet, so the certificate comes through a DNS record. A tool such as
+   [acme.sh](https://github.com/acmesh-official/acme.sh) gets and renews it, if it knows your DNS provider. If it does not, its
+   [DNS alias mode](https://github.com/acmesh-official/acme.sh/wiki/DNS-alias-mode) needs only one more record there, made once by hand.
+   Prepare the files so that only root and Guardkeep can read them, and let the tool copy into them, as root:
+   ```
+   sudo install -m 0640 -o root -g guardkeep /dev/null /etc/guardkeep/phone.crt
+   sudo install -m 0640 -o root -g guardkeep /dev/null /etc/guardkeep/phone.key
+   acme.sh --install-cert -d sre.example.com --fullchain-file /etc/guardkeep/phone.crt --key-file /etc/guardkeep/phone.key
+   ```
+   Guardkeep reads a renewed certificate by itself, without a restart.
+3. **Settings.** Run `sudo guardkeep edit` and add this above `"telegram"`:
+   ```json
+   "phone": { "url": "https://sre.example.com:5443", "certificate": "/etc/guardkeep/phone.crt", "key": "/etc/guardkeep/phone.key" },
+   ```
+4. **Firewall.** Open the port for your home network only, such as `sudo ufw allow from 192.168.1.0/24 to any port 5443 proto tcp`.
+
+### Add the phone
+
+1. **Check.** `sudo guardkeep check` tells whether the certificate fits.
+2. **Add the phone:** `sudo guardkeep add-phone my-phone`. Scan the QR code with the camera of the phone, open the page and create the passkey. The code
+   works once, for ten minutes.
+3. **Install the app.** In Chrome on Android, choose "Add to home screen" in the menu. On an iPhone, "Add to Home Screen" is in the share menu, and
+   alerts only work from there. Then press "Switch alerts on" in the menu of the app, and "Send a test".
+
+A PC works in the same way: open the link in its browser, and use Windows Hello or another passkey. It gets the same app as a phone.
+
+You sign in again once a week. An alert tells you when a phone was added, and when one signs in from the internet.
+
+**If a phone is lost,** run `sudo guardkeep remove-device my-phone`. Without your face, finger or screen lock it could not approve anything, but whoever
+holds it unlocked can read the dashboard until you do.
+
+A passkey belongs to the name in `url`. If you change the name, add your phones again. Your browser may keep the passkey in your Google or Apple
+account, and so also have it on your other devices with that account. Protect that account well.
+
+## Connect a server to a hub
+
+The hub is the Guardkeep whose dashboard shows all servers. It has `"hub": { "enabled": true }` in its settings.
+
+**The hub calls the server.** Use this when the server has a public address, or both are in the same network. The hub needs no open port.
+
+1. On the hub's dashboard, open "All servers" and copy the command under "Add a server".
+2. Run it on the server: `sudo guardkeep join-hub <id of the hub>`. With `--manage` at the end, the hub may also approve actions, and not only
+   look. On Windows: `& "$env:ProgramFiles\guardkeep\guardkeep.ps1" join-hub <id of the hub>`, with `-Manage`.
+3. Open the port on the server, TCP 5089, in its own firewall and in the one of its provider. Guardkeep changes no firewall for this. If the
+   hub has a fixed address, open the port for that address only. Examples:
+   ```
+   sudo ufw allow 5089/tcp
+   New-NetFirewallRule -DisplayName guardkeep -Direction Inbound -Protocol TCP -LocalPort 5089 -Action Allow
+   ```
+4. Paste the line that the command showed into the hub's dashboard and give the server a name.
+
+**The server calls the hub.** Use this when the server is behind a router and the hub has a public address. Set
+`"hub": { "enabled": true, "acceptCalls": true }` on the hub and open TCP port 5089 there. The command then has the address of the hub in front:
+`sudo guardkeep join-hub hub.example.com:5089/<id of the hub>`.
+
+**The LLM.** From then on, a server without an LLM of its own uses the one of the hub, and parts of its logs go there. The command says so. A
+server whose settings name a provider keeps it, also `none`. To change that, set `llm.provider` to `hub` with `sudo guardkeep edit`.
+
+The ids are fingerprints of public keys. They are not secret, but each must arrive unchanged, so copy them over a connection you trust, such
+as SSH.
+
+**Remove a server** on the hub's dashboard, and run `sudo guardkeep leave-hub` on the server. If the hub was broken into or stolen, run that on
+every server.
+
+**Keep Guardkeep up to date**, above all on a server with an open port. The system updates bring fixes for the TLS library, but not for .NET,
+which is part of the Guardkeep package. So Guardkeep asks Microsoft once a day which .NET releases have security fixes, and tells you when its own
+misses some. It sends nothing about the server. To turn that off, set `"updates": { "check": false }`. A hub also tells you when a server has
+had an older Guardkeep than the hub for an hour.
+
+## Update
+
+**From a version before 0.18.0:** nothing to do. A server with alerts of its own now also tells you when its hub is away. `guardkeep check` says whether
+addresses can be blocked in the firewall, and counts it as a problem when the settings switch blocking on but `iptables` is not installed.
+
+**Several Linux servers from a Windows PC:** put their names, as you use them with ssh, into `update.json` next to `update.ps1` in the source
+code, the hub first, and the package into the folder `publish` there:
+
+```json
+{ "wsl": true, "servers": ["home-server", "web-server"] }
+```
+
+Then `.\update.ps1 0.19.0` copies the package to all of them and installs it on one after the other. You only type the sudo passwords. If a
+server fails, the ones after it stay as they are, and the same command goes on from there. `"wsl": false` uses the ssh of Windows.
+
+**One server:**
+
+Run the command from the beginning again, or copy, unpack and install the new package. The settings and data stay. If the new version does not accept the settings, nothing is changed.
+
+**From a version before 0.17.0:** Guardkeep was called mySRE. The installer takes an existing mySRE over: settings, keys, history, connections, phones,
+firewall blocks and the account of the service. mySRE stays until Guardkeep runs, and comes back by itself if something goes wrong. Update the hub
+first. This is different afterwards:
+
+- The command is `sudo guardkeep`. `sudo mysre` still works. The folders are `/etc/guardkeep` and `/var/lib/guardkeep`, and the variables in
+  `/etc/guardkeep/guardkeep.env` begin with `GUARDKEEP_`.
+- Sign in once more, on the dashboards with the token and on the phone with its passkey.
+- When certbot copies the certificate for phones, the installer corrects its command. If another tool copies it, change the folder and the group there
+  to `guardkeep`. The installer names the files in which it finds the old name.
+- On your PC, close the window of the old viewer, then start the new one. It keeps its key and your servers.
+
+**From a version before 0.7.0:** the nightly security review and the weekly cleanup are off until you add them. Run `sudo guardkeep edit` and put
+this above `"telegram"`:
+
+```json
+"automations": [
+  { "name": "Nightly security review", "kind": "security", "at": "03:00" },
+  { "name": "Weekly cleanup", "kind": "cleanup", "at": "04:00", "days": ["Sunday"] }
+],
+```
+
+To see one at once, press "Run now" under "Tasks" on the dashboard.
+
+**From a version before 0.10.0:** Guardkeep now watches for new accounts, administrators, SSH keys, sudo rules and open ports. What is there at the first
+start counts as known. See [New ways into the server](../README.md#new-ways-into-the-server).
+
+**From a version before 0.9.0:** Guardkeep now also reads the access logs in `diagnostics.logs` for failed requests, and tests the configuration of your
+web servers. New kits are not added by themselves: `sudo guardkeep kits` shows the lines for the databases on this server. A needed reboot now counts
+from the first update that asked for it, so a server that waits for long is reported at once.
+
+**From a version before 0.8.0:** on Linux, Guardkeep now also watches USB disks and disks formatted with FAT or NTFS. If one of them is meant to be
+full, give it a limit of its own, or `"enabled": false`, in `monitor.disks`.
+
+Guardkeep also reports more: failed services and jobs of systemd, security updates that wait, a needed reboot, certificates that run out, disks
+that warn. Expect some incidents right after the update. Put units that do not matter into `monitor.system.ignoreUnits`.
+
+The update keeps your settings, so two things are for you to add with `sudo guardkeep edit`: your [backups](../README.md#backups-updates-certificates-and-applications)
+in `monitor.backups`, and [kits](kits.md) for your databases.
+
+## Build a package with the newest .NET
+
+When Guardkeep says that its .NET misses security fixes, raise `PackagedDotNet` in `src/Guardkeep/Guardkeep.csproj` to the version it names, and `Version`
+in `Directory.Build.props`. Then build the package again. A newer .NET SDK is not needed.
+
+## Containers
+
+Guardkeep watches Docker containers like services: `docker:shop` in `monitor.services` is the container `shop`. It reports one that is
+stopped, missing, or fails its own health check, and can restart it. `docker:shop` as a path in `diagnostics.logs` is its output.
+
+Access to Docker means full rights on the server, so only the helper has it. It can look at containers, read their output,
+restart and stop those in the settings, empty their log, and run the programs that a [kit](kits.md) names for them.

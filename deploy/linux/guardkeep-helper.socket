@@ -1,0 +1,13 @@
+[Unit]
+Description=guardkeep helper socket
+
+[Socket]
+ListenStream=/run/guardkeep/helper.sock
+# Only root and the service may connect.
+SocketUser=guardkeep
+SocketMode=0600
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

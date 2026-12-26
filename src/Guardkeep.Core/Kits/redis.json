@@ -1,0 +1,33 @@
+{
+  "name": "redis",
+  "title": "Redis",
+  "find": { "images": ["redis", "valkey", "redis-stack", "redis-stack-server"], "services": ["redis-server", "redis", "valkey", "valkey-server"] },
+  // redis-cli takes the password from here. The official image has none in its environment; then the settings have to name it.
+  "environment": [{ "name": "REDISCLI_AUTH", "from": ["REDIS_PASSWORD", "VALKEY_PASSWORD"] }],
+  "options": [{ "name": "port", "default": "6379", "allowed": "[0-9]{1,5}" }],
+  "monitors": [
+    {
+      // With another policy, Redis makes room by itself, and full memory is how a cache should be.
+      "name": "memory", "title": "Memory in use, when nothing may be removed", "unit": "%", "above": 85, "minutes": 5,
+      "run": ["redis-cli", "-p", "{port}", "EVAL", "local i = redis.call('INFO', 'memory') local max = tonumber(i:match('maxmemory:(%d+)')) if max == 0 or not i:find('maxmemory_policy:noeviction', 1, true) then return '0' end return string.format('%.1f', 100 * tonumber(i:match('used_memory:(%d+)')) / max)", "0"]
+    },
+    {
+      "name": "clients", "title": "Connections in use", "unit": "%", "above": 85, "minutes": 5,
+      "run": ["redis-cli", "-p", "{port}", "EVAL", "local i = redis.call('INFO', 'clients') return string.format('%.1f', 100 * tonumber(i:match('connected_clients:(%d+)')) / tonumber(i:match('maxclients:(%d+)') or 10000))", "0"]
+    },
+    {
+      "name": "saving", "title": "Ways of saving to the disk that failed", "above": 0, "minutes": 2,
+      "run": ["redis-cli", "-p", "{port}", "EVAL", "local i = redis.call('INFO', 'persistence') local failed = 0 for _, what in ipairs({'rdb_last_bgsave_status', 'aof_last_bgrewrite_status', 'aof_last_write_status'}) do if i:find(what .. ':err', 1, true) then failed = failed + 1 end end return tostring(failed)", "0"]
+    },
+    {
+      "name": "replication", "title": "Lost connections to the main server", "above": 0, "minutes": 5,
+      "run": ["redis-cli", "-p", "{port}", "EVAL", "if redis.call('INFO', 'replication'):find('master_link_status:down', 1, true) then return '1' end return '0'", "0"]
+    }
+  ],
+  "checks": [
+    { "name": "memory_details", "description": "what the memory is used for, its limit, and what happens when it is full", "run": ["redis-cli", "-p", "{port}", "INFO", "memory"] },
+    { "name": "activity", "description": "connections, commands per second, removed and expired keys since the start", "run": ["redis-cli", "-p", "{port}", "INFO", "stats"] },
+    { "name": "saved", "description": "when and how the data was last saved to the disk", "run": ["redis-cli", "-p", "{port}", "INFO", "persistence"] },
+    { "name": "keys", "description": "how many keys each database has, and how many of them expire", "run": ["redis-cli", "-p", "{port}", "INFO", "keyspace"] }
+  ]
+}

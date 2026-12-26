@@ -1,0 +1,304 @@
+using Guardkeep;
+using Guardkeep.Actions;
+using Guardkeep.Alerts;
+using Guardkeep.Attacks;
+using Guardkeep.Fleet;
+using Guardkeep.Helper;
+using Guardkeep.Incidents;
+using Guardkeep.Kits;
+using Guardkeep.Llm;
+using Guardkeep.Metrics;
+using Guardkeep.Phones;
+using Guardkeep.Platform;
+using Guardkeep.Probes;
+using Guardkeep.Rules;
+using Guardkeep.Security;
+using Guardkeep.Setup;
+using Guardkeep.Telegram;
+using Guardkeep.Updates;
+using Guardkeep.Viewer;
+using Guardkeep.Watches;
+using Microsoft.AspNetCore.DataProtection;
+
+const string EnvironmentPrefix = "GUARDKEEP_";
+const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", View = "--view", ViewPort = "--view=";
+string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, ViewPort];
+string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", View, "--no-browser", .. withValue];
+if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !options.Contains(a) && !withValue.Any(o => a.StartsWith(o, StringComparison.Ordinal))) is { } unknown)
+{
+    Console.Error.WriteLine($"There is no option {unknown}. Options: {string.Join(", ", options)}.");
+    return 2;
+}
+
+if (args.Contains("--version"))
+{
+    Console.WriteLine(LocalServer.Version);
+    return 0;
+}
+
+var checkOnly = args.Contains("--check");
+var isHelper = args.Contains("--helper");
+var useHelper = args.Contains("--use-helper");
+var path = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? DefaultPaths.Settings;
+
+if (args.Contains("--setup")) return await SetupCommand.RunAsync(path, ask: !args.Contains("--yes") && !Console.IsInputRedirected, CancellationToken.None);
+
+string? Value(string option) => args.FirstOrDefault(a => a.StartsWith(option, StringComparison.Ordinal))?[option.Length..];
+if (Value(JoinHub) is { } hubLine) return TrustCommand.Join(path, hubLine, args.Contains("--manage"));
+if (Value(AddDevice) is { } added) return TrustCommand.AddDevice(path, added);
+if (Value(RemoveDevice) is { } removed) return TrustCommand.RemoveDevice(path, removed);
+if (args.Contains(View) || Value(ViewPort) is not null)
+    return await ViewerApp.RunAsync(args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)), Value(ViewPort), openBrowser: !args.Contains("--no-browser"));
+if (args.Contains("--leave-hub")) return TrustCommand.Leave(path);
+
+if (args.Contains("--kits")) return await KitCommand.RunAsync(path, CancellationToken.None);
+
+Settings settings;
+try
+{
+    if (!File.Exists(path)) throw new FormatException($"There is no settings file at {Path.GetFullPath(path)}. Create it with --setup, or give the path as the first argument.");
+    // Unknown names are errors: a misspelled safety setting must not be ignored in silence.
+    settings = new ConfigurationBuilder().AddJsonFile(Path.GetFullPath(path)).AddJsonFile(TrustCommand.FileFor(path), optional: true).AddEnvironmentVariables(EnvironmentPrefix).Build()
+        .Get<Settings>(o => o.ErrorOnUnknownConfiguration = true) ?? new Settings();
+}
+catch (Exception e) when (e is FormatException or InvalidOperationException or InvalidDataException)
+{
+    Console.Error.WriteLine($"The settings cannot be read: {SettingsCheck.Explain(e)}");
+    return 2;
+}
+
+IReadOnlyList<string> problems = [.. KitFiles.Load(settings, KitFiles.FolderFor(path)), .. SettingsCheck.Problems(settings)];
+if (problems.Count > 0)
+{
+    foreach (var problem in problems) Console.Error.WriteLine(problem);
+    return 2;
+}
+
+if (Value(AddPhone) is { } phone) return TrustCommand.AddPhone(path, settings, phone, TimeProvider.System, Console.Out);
+
+if (checkOnly)
+{
+    Console.WriteLine("The settings are valid.");
+    return 0;
+}
+
+if (args.Contains("--unblock-all"))
+{
+    // For the uninstallation: without Guardkeep, nothing would end the blocks.
+    var remote = new RemoteBlocks(new HelperClient(settings, HelperProtocol.DefaultEndpoint));
+    try
+    {
+        foreach (var block in await remote.ListAsync(CancellationToken.None))
+        {
+            await remote.UnblockAsync(block.Address, CancellationToken.None);
+            Console.WriteLine($"{block.Address} is no longer blocked.");
+        }
+
+        return 0;
+    }
+    catch (Exception e) when (e is IOException or RejectedException)
+    {
+        Console.Error.WriteLine($"Not every block could be removed: {e.Message}");
+        return 1;
+    }
+}
+
+if (isHelper)
+{
+    IHelperListener listener;
+    try
+    {
+        listener = HelperTransport.Listen(HelperProtocol.DefaultEndpoint);
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
+    {
+        Console.Error.WriteLine($"The helper cannot listen on {HelperProtocol.DefaultEndpoint}. Is another one running? {e.Message}");
+        return 1;
+    }
+
+    using var _ = listener;
+    var helperData = Path.GetFullPath(settings.HelperDataPath.Length > 0 ? settings.HelperDataPath : DefaultPaths.HelperData);
+    DefaultPaths.CreatePrivate(helperData);
+    var helper = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { ApplicationName = "guardkeep", ContentRootPath = AppContext.BaseDirectory });
+    helper.Logging.AddSimpleConsole().AddFilter("Microsoft", LogLevel.Warning).AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Information);
+    helper.Services.AddSystemd().AddWindowsService(o => o.ServiceName = "guardkeep-helper");
+    ServerParts.Add(helper.Services, settings, helperData);
+    if (!settings.Harness.DryRun) helper.Services.AddHostedService<BlockService>();
+    helper.Services.AddSingleton(listener).AddHostedService<HelperService>();
+    await helper.Build().RunAsync();
+    return 0;
+}
+
+var data = Path.GetFullPath(settings.DataPath.Length > 0 ? settings.DataPath : DefaultPaths.Data);
+DefaultPaths.CreatePrivate(data);
+var identity = Identity.LoadOrCreate(Path.Combine(data, "identity.pem"));
+if (args.Contains("--id"))
+{
+    TrustCommand.ShowId(settings, identity.Id);
+    return 0;
+}
+
+var token = DashboardAuth.LoadOrCreateToken(Path.Combine(data, "dashboard-token"));
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
+// Only the settings file and GUARDKEEP_ variables count; an appsettings.json or ASPNETCORE_URLS lying around must not change anything.
+builder.Configuration.Sources.Clear();
+builder.Configuration.AddInMemoryCollection();
+builder.WebHost.UseUrls(settings.Dashboard.Url);
+builder.Host.UseSystemd().UseWindowsService(o => o.ServiceName = "guardkeep");
+builder.Logging.AddFilter("Microsoft", LogLevel.Warning).AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Information).AddFilter("System.Net.Http", LogLevel.Warning);
+
+var services = builder.Services;
+ServerParts.Add(services, settings, data);
+services.AddSingleton(settings.Telegram);
+services.AddDataProtection().SetApplicationName("guardkeep").PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(data, "keys")));
+DashboardAuth.AddTo(services, identity.Id);
+
+services.AddSingleton<IMetricsReader, MetricsReader>();
+services.AddSingleton(new WebsiteChecker(WebsiteChecker.CreateClient()));
+services.AddSingleton<AttackWatch>().AddSingleton<Collector>();
+services.AddSingleton<IWatchSource>(p => new WatchSources(ServerParts.OpenWatches(p, settings), useHelper ? new RemoteWatches(p.GetRequiredService<HelperClient>()) : p.GetRequiredService<WatchBoard>()));
+services.AddSingleton(new RuleEngine(settings.Monitor, settings.Attacks.MaxPerHour));
+services.AddSingleton(new IncidentStore(Path.Combine(data, "incidents.json")));
+
+ILanguageModel NewModel(IServiceProvider p)
+{
+    // Each request has its own deadline, because a local model can need minutes.
+    var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+    var runner = p.GetRequiredService<IProcessRunner>();
+    return settings.LlmProvider switch
+    {
+        "openai" => new OpenAiCompatibleModel(http, settings.Llm),
+        "claude" => new ClaudeModel(http, settings.Llm),
+        "claude-cli" => new ClaudeCliModel(runner, settings.Llm),
+        "codex-cli" => new CodexCliModel(runner, settings.Llm),
+        "hub" => p.GetRequiredService<HubModel>(),
+        _ => new NoModel(),
+    };
+}
+
+if (settings.LlmProvider == "hub") services.AddSingleton(p => new HubModel(settings.Fleet.Access == "manage", TimeProvider.System));
+var ownModel = settings.LlmProvider is not ("hub" or "none");
+var turn = new SemaphoreSlim(1, 1);
+services.AddSingleton(p => settings.Hub.Enabled && ownModel ? new TakingTurns(NewModel(p), turn) : NewModel(p));
+
+services.AddSingleton<OverviewProbe>().AddSingleton<PortsProbe>().AddSingleton<FirstChecks>();
+if (useHelper)
+{
+    services.AddSingleton(new HelperClient(settings, HelperProtocol.DefaultEndpoint));
+    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>();
+    // The last registration counts.
+    services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(ServerParts.SystemServices(p.GetRequiredService<IProcessRunner>()), new RemoteContainers(p.GetRequiredService<HelperClient>())));
+}
+else
+{
+    services.AddSingleton<IHarness>(p => p.GetRequiredService<Harness>()).AddSingleton<IBlocks>(p => p.GetRequiredService<BlockList>()).AddSingleton<IAttackReader>(p => p.GetRequiredService<AttackReader>()).AddSingleton<IChanges>(p => p.GetRequiredService<ServerChanges>());
+    if (!settings.Harness.DryRun) services.AddHostedService<BlockService>();
+}
+
+services.AddSingleton(p => new ProbeCatalog(
+[
+    .. ServerParts.Probes(p, settings).Select(probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe),
+    p.GetRequiredService<OverviewProbe>(),
+    p.GetRequiredService<PortsProbe>(),
+]));
+
+services.AddSingleton(p => ActivatorUtilities.CreateInstance<IncidentDesk>(p, settings.Llm));
+services.AddSingleton<LatestSnapshot>().AddSingleton<LocalServer>();
+services.AddSingleton<LogNotifier>().AddSingleton<INotifier>(p => p.GetRequiredService<LogNotifier>()).AddSingleton<IAnnouncer>(p => p.GetRequiredService<LogNotifier>());
+services.AddHostedService<MonitorService>();
+services.AddHostedService<InvestigationService>();
+services.AddSingleton(p => new AutomationSchedule(settings.Automations, name => p.GetRequiredService<IncidentStore>().All.FirstOrDefault(i => i.Automation == name)?.OpenedAt, TimeProvider.System, Path.Combine(data, "automations.json")));
+services.AddSingleton(new AlertSwitches(Path.Combine(data, "alerts.json")));
+services.AddHostedService<AutomationService>();
+services.AddSingleton(new Told(Path.Combine(data, "told.json"))).AddSingleton(new DotNetReleases(DotNetReleases.CreateClient()));
+if (settings.Updates.Check)
+    services.AddHostedService(p => new UpdateWatch(c => p.GetRequiredService<DotNetReleases>().ProblemOfAsync(Environment.Version, c), p.GetRequiredService<LatestSnapshot>(), p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), p.GetRequiredService<ILogger<UpdateWatch>>()));
+services.AddHostedService<RestartWatch>();
+services.AddSingleton(identity);
+if (settings.Fleet.Enabled) services.AddSingleton(settings.Fleet).AddSingleton<FleetLink>().AddSingleton<ICallee>(p => p.GetRequiredService<FleetLink>()).AddHostedService(p => p.GetRequiredService<FleetLink>());
+if (settings.Fleet is { Enabled: true, HubAwayMinutes: > 0 })
+    services.AddHostedService(p => new HubWatch(settings.Fleet, () => p.GetRequiredService<FleetLink>().LastHeard, OutsideNetwork.IsOnlineAsync, p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), TimeProvider.System, p.GetRequiredService<ILogger<HubWatch>>()));
+if (settings.Hub.Enabled)
+{
+    var fleetStore = new IncidentStore(Path.Combine(data, "fleet.json"));
+    services.AddSingleton(settings.Hub).AddSingleton<HubLinks>().AddSingleton<ICallee>(p => p.GetRequiredService<HubLinks>()).AddHostedService(p => p.GetRequiredService<HubLinks>()).AddHostedService<HubService>();
+    services.AddSingleton(p => new Hub(Path.Combine(data, "servers.json"), p.GetRequiredService<LocalServer>(), TimeProvider.System));
+    services.AddKeyedSingleton("fleet", (p, _) => FleetLead.CreateDesk(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredService<ILanguageModel>(), settings.Llm, p.GetServices<INotifier>(), TimeProvider.System));
+    services.AddSingleton(p => new FleetLead(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredKeyedService<IncidentDesk>("fleet"), LocalServer.DescribeLlm(settings)));
+    services.AddHostedService(p => new SharedLlm(p.GetRequiredService<Hub>(), settings.Hub, LocalServer.DescribeLlm(settings), ownModel ? () => new TakingTurns(NewModel(p), turn) : null, TimeProvider.System, p.GetRequiredService<ILogger<SharedLlm>>()));
+    services.AddSingleton(p => new Rollout(p.GetRequiredService<Hub>(), Path.Combine(data, "rollout.json"), p.GetServices<IAnnouncer>(), TimeProvider.System, p.GetRequiredService<ILogger<Rollout>>())).AddHostedService(p => p.GetRequiredService<Rollout>());
+    if (settings.Hub.CheckWebsites)
+        services.AddHostedService(p => new OutsideWatch(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredKeyedService<IncidentDesk>("fleet"), OutsideNetwork.CreateClient(), OutsideNetwork.IsOnlineAsync, TimeProvider.System, p.GetRequiredService<ILogger<OutsideWatch>>()));
+    // AddHostedService would skip a second one of the same type.
+    services.AddSingleton<IHostedService>(p => new InvestigationService(p.GetRequiredKeyedService<IncidentDesk>("fleet")));
+    services.AddSingleton(p => new Desks([(p.GetRequiredService<IncidentStore>(), p.GetRequiredService<IncidentDesk>()), (fleetStore, p.GetRequiredKeyedService<IncidentDesk>("fleet"))], p.GetRequiredService<FleetLead>().Ask));
+}
+else
+{
+    services.AddSingleton(p => new Desks([(p.GetRequiredService<IncidentStore>(), p.GetRequiredService<IncidentDesk>())], question => p.GetRequiredService<IncidentDesk>().Ask(question)));
+}
+
+if (settings.Devices.Count > 0) services.AddSingleton<ICallee, DeviceGate>();
+// The last of these, so it stops first and nobody gets a new connection to something that has stopped.
+if (settings.Devices.Count > 0 || settings.Hub is { Enabled: true, AcceptCalls: true } || Peer.Parse(settings.Fleet.Hub) is { HasAddress: false }) services.AddHostedService<LinkService>();
+
+if (settings.Telegram.Enabled)
+{
+    services.AddSingleton<ITelegramApi>(new TelegramApi(TelegramApi.CreateClient(), settings.Telegram.Token));
+    services.AddSingleton<TelegramNotifier>().AddSingleton<INotifier>(p => p.GetRequiredService<TelegramNotifier>()).AddSingleton<IAnnouncer>(p => p.GetRequiredService<TelegramNotifier>());
+    services.AddHostedService<TelegramService>();
+}
+
+if (settings.Email.Enabled) AddChannel(p => new EmailAlerts(settings.Email, p.GetRequiredService<ILogger<EmailAlerts>>()));
+foreach (var hook in settings.Webhooks) AddChannel(p => new WebhookAlerts(hook, WebhookAlerts.CreateClient(), p.GetRequiredService<ILogger<WebhookAlerts>>()));
+
+if (settings.Phone.Enabled)
+{
+    // The sender must be reachable for the message service, and this is the only address that is public anyway.
+    services.AddSingleton(new PhoneBook(Path.Combine(data, "phones.json"), settings.Phones, TimeProvider.System));
+    services.AddSingleton(new WebPush(WebPush.LoadOrCreateKey(Path.Combine(data, "push-key.pem")), new HttpClient(OutsideNetwork.CreateHandler(redirects: 0)) { Timeout = TimeSpan.FromSeconds(20) }, new Uri(settings.Phone.Url).GetLeftPart(UriPartial.Authority), TimeProvider.System));
+    AddChannel(p => new PhoneAlerts(p.GetRequiredService<PhoneBook>(), p.GetRequiredService<WebPush>(), Environment.MachineName.ToLowerInvariant(), p.GetRequiredService<ILogger<PhoneAlerts>>()));
+    services.AddSingleton(p => new PhoneApp(settings, p.GetRequiredService<PhoneBook>(), p.GetRequiredService<WebPush>(), data, p, TimeProvider.System, p.GetRequiredService<ILogger<PhoneApp>>())).AddHostedService(p => p.GetRequiredService<PhoneApp>());
+}
+
+void AddChannel(Func<IServiceProvider, AlertChannel> create)
+{
+    // There can be several of the same type, so each is made once and registered under all its roles.
+    AlertChannel? channel = null;
+    var once = new Lock();
+    AlertChannel Get(IServiceProvider p)
+    {
+        lock (once) return channel ??= create(p);
+    }
+
+    services.AddSingleton(Get).AddSingleton<INotifier>(Get).AddSingleton<IAnnouncer>(Get).AddSingleton<IHostedService>(Get);
+}
+
+var app = builder.Build();
+if (args.Contains("--test")) return await new SelfTest(app.Services, settings, Console.Out).RunAsync(useHelper, CancellationToken.None) == 0 ? 0 : 1;
+Dashboard.Map(app, token);
+app.Lifetime.ApplicationStarted.Register(() =>
+    app.Logger.LogInformation("Dashboard: {Url} (token in {File}). Actions: {Mode}.", settings.Dashboard.Url, Path.Combine(data, "dashboard-token"), settings.Harness.DryRun ? "dry run, nothing is changed" : "live"));
+if (!useHelper && Environment.IsPrivilegedProcess)
+    app.Logger.LogWarning("Guardkeep runs with full rights and without its helper. For a server, use the install script, which separates the two.");
+await app.RunAsync();
+return 0;
+
+internal static class DefaultPaths
+{
+    public static string Settings => OperatingSystem.IsWindows() ? Path.Combine(ProgramData, "guardkeep.json") : "/etc/guardkeep/guardkeep.json";
+    public static string Data => OperatingSystem.IsWindows() ? Path.Combine(ProgramData, "data") : "/var/lib/guardkeep";
+
+    public static string HelperData => OperatingSystem.IsWindows() ? Path.Combine(ProgramData, "helper") : "/var/lib/guardkeep-helper";
+
+    private static string ProgramData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "guardkeep");
+
+    /// <summary>The data holds the dashboard token and backups of configuration files, so on Linux only the owner may look in.
+    /// On Windows the install script sets the access list.</summary>
+    public static void CreatePrivate(string path)
+    {
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
+        else Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+}

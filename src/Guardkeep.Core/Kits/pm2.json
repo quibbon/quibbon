@@ -1,0 +1,45 @@
+{
+  "name": "pm2",
+  "title": "PM2",
+  // "pm2 startup" makes one service for each account, such as pm2-deploy.
+  "find": { "images": ["pm2"], "services": ["pm2-{runAs}"] },
+  // Node.js is often installed for one account only, and the service knows where.
+  "environment": [{ "name": "PATH", "from": ["PATH"] }, { "name": "PM2_HOME", "from": ["PM2_HOME"] }],
+  // Every command of pm2 starts PM2 when it does not run. So the monitor and the checks look for its socket first. "pm2 jlist" also has all
+  // environment variables of the apps, with their passwords, so only the fields that are named here leave the script.
+  "monitors": [
+    {
+      "name": "running", "title": "Apps", "exitCode": true, "minutes": 4,
+      "run": ["node", "-e", "const run = require('child_process').execFileSync, home = process.env.PM2_HOME || require('os').homedir() + '/.pm2'; process.on('uncaughtException', e => { console.error(String(e.message).slice(0, 300)); process.exit(3); }); const socket = require('net').connect(home + '/rpc.sock').on('error', e => { console.log('PM2 cannot be reached in ' + home + ' (' + e.code + ')'); process.exit(2); }).on('connect', () => { socket.destroy(); const all = JSON.parse(run('pm2', ['jlist'], { encoding: 'utf8', maxBuffer: 1e8 }).split('\\n').find(l => /^\\[[{\\]]/.test(l))); const bad = [], stopped = []; for (const a of all) { const e = a.pm2_env, age = Math.round((Date.now() - e.pm_uptime) / 1000); if (e.status === 'errored') bad.push(a.name + ' was given up after ' + e.restart_time + ' restarts'); else if (e.status === 'stopped') stopped.push(a.name); else if (e.restart_time > 0 && age < 120) bad.push(a.name + ' started again ' + age + ' s ago, ' + e.restart_time + ' restarts in all'); } console.log(bad.length > 0 ? bad.join('; ') : (all.length - stopped.length) + ' of ' + all.length + ' run' + (stopped.length > 0 ? ', stopped: ' + stopped.join(', ') : '')); process.exit(bad.length > 0 ? 2 : 0); });"]
+    }
+  ],
+  "checks": [
+    {
+      "name": "apps", "description": "the apps: name, state, restarts, last start, CPU, memory and script",
+      "run": ["node", "-e", "const run = require('child_process').execFileSync, home = process.env.PM2_HOME || require('os').homedir() + '/.pm2'; process.on('uncaughtException', e => { console.error(String(e.message).slice(0, 300)); process.exit(3); }); const socket = require('net').connect(home + '/rpc.sock').on('error', e => { console.error('PM2 cannot be reached in ' + home + ' (' + e.code + ')'); process.exit(3); }).on('connect', () => { socket.destroy(); for (const a of JSON.parse(run('pm2', ['jlist'], { encoding: 'utf8', maxBuffer: 1e8 }).split('\\n').find(l => /^\\[[{\\]]/.test(l)))) { const e = a.pm2_env; console.log([a.name, e.status, e.restart_time + ' restarts', 'last start ' + new Date(e.pm_uptime).toISOString(), 'CPU ' + a.monit.cpu + '%', 'memory ' + Math.round(a.monit.memory / 1048576) + ' MB', e.pm_exec_path].join(' | ')); } });"]
+    },
+    {
+      "name": "logs", "description": "the last lines that an app wrote, and its errors",
+      "parameters": [{ "name": "app", "description": "The name of the app", "allowed": "(?!all$)(?!.*\\.(json5?|ya?ml|[cm]?js)$)[A-Za-z][A-Za-z0-9_.-]{0,60}" }],
+      "run": ["node", "-e", "const home = process.env.PM2_HOME || require('os').homedir() + '/.pm2'; const socket = require('net').connect(home + '/rpc.sock').on('error', e => { console.error('PM2 cannot be reached in ' + home + ' (' + e.code + ')'); process.exit(3); }).on('connect', () => { socket.destroy(); process.exitCode = require('child_process').spawnSync('pm2', ['logs', process.argv[1], '--nostream', '--lines', '80'], { stdio: 'inherit' }).status ?? 3; });", "{app}"]
+    }
+  ],
+  "actions": [
+    {
+      "name": "restart", "description": "Restarts one app, with all its instances", "risk": "low",
+      // "all", and the name of a file, mean something else to pm2.
+      "parameters": [{ "name": "app", "description": "The name of the app", "allowed": "(?!all$)(?!.*\\.(json5?|ya?ml|[cm]?js)$)[A-Za-z][A-Za-z0-9_.-]{0,60}", "seenIn": "apps" }],
+      "run": ["pm2", "restart", "{app}"], "verify": "apps"
+    },
+    {
+      "name": "reload", "description": "Restarts one app without a break: one instance after the other, if it runs in cluster mode", "risk": "low",
+      "parameters": [{ "name": "app", "description": "The name of the app", "allowed": "(?!all$)(?!.*\\.(json5?|ya?ml|[cm]?js)$)[A-Za-z][A-Za-z0-9_.-]{0,60}", "seenIn": "apps" }],
+      "run": ["pm2", "reload", "{app}"], "verify": "apps"
+    },
+    {
+      "name": "stop", "description": "Stops one app until it is restarted", "risk": "high",
+      "parameters": [{ "name": "app", "description": "The name of the app", "allowed": "(?!all$)(?!.*\\.(json5?|ya?ml|[cm]?js)$)[A-Za-z][A-Za-z0-9_.-]{0,60}", "seenIn": "apps" }],
+      "run": ["pm2", "stop", "{app}"], "verify": "apps", "undo": "restart"
+    }
+  ]
+}

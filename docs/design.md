@@ -1,0 +1,195 @@
+# Design
+
+## Goal
+
+Look after servers with the help of an LLM that never gets the keys. Four things matter most: it is open source; it works with any LLM, including
+one on the server itself; the LLM diagnoses but acts only through a limited, configurable harness; and it is for Windows as well as Linux.
+
+## How an incident goes
+
+1. **Measure.** `Collector` reads CPU, memory, disks, network, services and websites every few seconds.
+2. **Judge.** `RuleEngine` turns a condition that holds long enough into one problem. It is plain code and never calls the LLM.
+3. **Investigate.** `IncidentDesk` first runs the checks that obviously belong to the problem, such as the website's own log. Then it
+   gives the LLM the problem, those results and the list of checks. Each answer asks for one check or ends with a
+   diagnosis and suggested actions.
+4. **Validate.** The harness accepts or rejects each suggestion. A rejection goes back to the LLM with the reason.
+5. **Approve.** You see exactly what would happen, on the dashboard or in Telegram. An action in `auto` mode skips this step.
+6. **Act.** The harness validates again, runs the action and writes to the audit log.
+7. **Verify.** Everything is measured again. The incident is resolved when the rule no longer holds. If it still holds after three minutes, it comes back to you.
+
+A question from you takes the same path from step 3, and never leads to an automatic action. An automation does too, at fixed times. It acts
+by itself only if you set `mayAct`, and only with actions in `auto` mode. A run that was missed while Guardkeep was off is skipped.
+For the security review and the cleanup, code collects the facts first, so they end with a plain report when there is no LLM.
+
+Besides the values of every few seconds there are **watches** (`IWatch`): backups, updates, certificates, containers, and the monitors of
+kits. Each has its own interval and runs in the background. One that cannot be read neither opens a problem nor closes one.
+
+A **kit** describes one application in a JSON file: its monitors, checks and actions. See [kits.md](kits.md).
+
+## Why the LLM protocol is plain JSON
+
+The LLM gets one prompt and returns one JSON object. No provider gets tools. This has two effects:
+
+- There is no execution path to secure on the LLM's side. Claude Code and Codex run with their own tools turned off, in an empty folder.
+- Every provider works the same way, including small local models and servers without tool calling.
+
+## Safety
+
+| Risk | What limits it |
+|---|---|
+| The LLM suggests something harmful | Only configured actions exist, with checked values. You approve the exact text of what will run. |
+| A log line tells the LLM what to do | Server text is marked as data. More important, a persuaded LLM still has only the same actions. |
+| A command smuggled into a value | No shell is used, except for `anyCommand`. Values must match your pattern and stay inside one argument. Batch files cannot take values. |
+| An action hits the wrong process or query | Its id must appear in a check, for kits in one that runs right before the action. The preview names program, user and start. |
+| `anyCommand` is on | Off by default. A person approves the full text each time, never through the hub unless allowed. Text with invisible or look-alike characters is refused, and Telegram shows no button when a command does not fit. |
+| The wrong address gets blocked | It must be public, not on the never-block list, and must appear in a check of that incident. Every block ends. |
+| Cleanup deletes too much | Only the configured folder, pattern and age. Links are not followed. |
+| A bad configuration change | One value per setting, a backup, your check command, and the old file returns if a step fails. |
+| The server changes after approval | The action is planned again, and does not run if it would now do something else. |
+| Somebody breaks into the part with the dashboard and the LLM | It runs under an account of its own without rights. See [Two processes](#two-processes). |
+| Automation runs in circles | At most `maxAutoPerHour` actions and `maxInvestigationsPerHour` investigations. |
+
+Known limits:
+
+- **The configured actions are the limit, not the approval.** Approvals are given in the service, so whoever takes it over, or has the
+  dashboard token, can run every action that is not `off` and read what the checks show. The helper refuses anything else.
+- **Whoever can edit the settings file has full rights**, because it can define any command. The same goes for
+  the kits next to it. Only root or administrators may write to them.
+- **The helper reads the listed logs with full rights.** Do not list a log in a folder where an application you do not trust can put a link.
+- **An attacker can write to your logs.** In `auto` mode, a crafted access log could get an innocent address blocked for a while. Keep
+  `block_address` on `ask`, or fill `neverBlock` well.
+- **Masking secrets is best effort.** Do not list logs that contain secrets when you use a remote LLM.
+
+## Attacks
+
+`AttackRules` has the detectors of Homunculus.Sec. Once a minute, the helper reads the SSH logins of a day (on Windows, all failed logins)
+and the end of the web server logs, and returns the attacks they show now. It keeps no state, so a restart changes nothing. Each attack is
+a problem like any other: it opens an incident, and the LLM judges it and may suggest `block_address`.
+
+- An attack is over when the address is blocked, or was quiet for a day (logins) or an hour (web requests).
+- Only `maxPerHour` attacks are reported per hour, the worst first, so they cannot use up the investigations. A login from an address that
+  guessed before is always reported, and never leads to an automatic action.
+- Private addresses and those in `neverBlock` are not reported. Behind a proxy or a CDN, the log must show the address of the visitor,
+  not that of the proxy, or the proxy looks like the attacker.
+- Homunculus.Sec keeps its blocks in its own firewall chain, so the two do not undo each other's. Both would report the same attacks, so
+  use one of them.
+
+## Two processes
+
+An installed Guardkeep is two processes of the same program:
+
+| | Service (`--use-helper`) | Helper (`--helper`) |
+|---|---|---|
+| Account | `guardkeep`, or `NT SERVICE\guardkeep` on Windows | root or LocalSystem |
+| Does | dashboard, Telegram, LLM, rules, incidents, automations, CPU and network values | checks that need rights, and the harness: actions, blocks, changes that can be undone, backups, audit log |
+| Talks to | the network, and the helper | the service only, through a Unix socket or a named pipe that no other ordinary account may open |
+
+The helper knows no command to run and no path to read except those in the settings file. It validates every request again, because it
+does not trust the service. The service can neither write to the settings nor see or change the audit log. Both compare their settings
+with every request, so a helper that is live can never be shown as a dry run.
+
+Whoever may use the Docker socket has full rights, so only the helper opens it. The service asks the helper for the state of a container
+and gets one word back. The environment of a container, which often holds passwords, is never shown.
+
+The helper runs with limits from systemd, such as read-only home folders. What needs more, such as installing packages, a backup or an action
+of a kit, runs through `systemd-run` as a unit of its own (`FreeRunner`).
+
+An approved action runs to its end even when the service stops. Without options, `guardkeep` does everything in one process with the rights of
+whoever starts it, which is meant for trying it out.
+
+## Several servers
+
+One Guardkeep is the hub. It is connected with every other server and sends requests, which the server answers. There is one closed list of
+requests (`ServerOperation`), and the dashboard of a single server uses the same ones, so every page works for every server.
+
+- **Either side can call** (`LinkCaller`, `LinkPort`). Normally the hub calls, so the machine that sees all servers has no open port. A
+  server behind a router can call the hub instead.
+- **Each side proves its key** (`Link`). It is TLS 1.3, or 1.2 on older Windows, from the operating system. Every Guardkeep makes its own key
+  and stores the fingerprint of the other's, its id. No certificate authority, name or date counts.
+- **A stranger gets nothing.** The port is not the dashboard's, and there is no HTTP on it. Nothing is read outside of TLS before the key is
+  proven. That must happen within 10 seconds, for at most 64 callers at a time and 4 from one address.
+- **Only an administrator says whom a server trusts.** The id of the hub is in `guardkeep.fleet.json` next to the settings, which the service
+  cannot change.
+- **The server decides.** `fleet.access` says whether the hub may only look. An action goes through the server's own harness, with its
+  limits, dry run and audit log, which names the hub.
+- **Removing a server** on the hub ends its connection at once, and its key is refused from then on.
+- **The AI across servers** is an ordinary investigation whose checks and actions have one more parameter, the server. It never acts by
+  itself, whatever the modes are, and is only started by a question.
+- **Security updates run on one server after the other** (`Rollout`). The hub asks each server what it would install, a person sees all of it and
+  starts, and each server runs its own `install_security_updates`, which refuses if it would now install something else. A server with `view`
+  takes no part. After each one the hub waits five minutes, and a new problem, a failure or a lost connection stops the rest. The hub itself
+  comes last. Nothing goes on by itself after a restart of the hub, and no server reboots.
+- **The hub can lend its LLM** (`SharedLlm`, `HubModel`). For the server it is one more LLM: the investigation, the checks, the harness and
+  the incident stay on the server. The hub fetches each question and brings the answer, so a server still cannot send the hub a request.
+  With `view`, an answer never leads to an action in `auto` mode, because the hub could otherwise act through its answers.
+- **The hub visits the websites of its servers** (`OutsideWatch`). The servers name the addresses, so the hub only connects to public ones
+  (`OutsideNetwork`), checked at the moment of connecting, also after a redirect. The server does not learn the result.
+- **Watching does not depend on the hub.** Rules run on each server. Only a server without an LLM of its own waits for the hub with its
+  investigations.
+
+The same port also takes the viewer of a PC that an administrator added (`DeviceGate`). The proven key decides what a caller gets
+(`LinkService`): a hub sends requests, a server answers them, and a PC gets the dashboard, which still asks for its token. The viewer
+(`Viewer/`) runs on the PC, answers only there, and only under the names it knows, so that no website can use it.
+
+## Phones
+
+The app for phones (`Phones/`) is a web server of its own, on its own port, with a real certificate. The dashboard on 127.0.0.1 stays as it is.
+
+- **Only an administrator adds a phone.** `guardkeep add-phone` writes the hash of a code into `guardkeep.fleet.json`, which the service cannot change. The code
+  works once, for ten minutes. Removing the phone there ends its sign-in, its passkey and its alerts.
+- **Signing in needs a passkey**, checked by the implementation in .NET, always with face, finger or screen lock. There is no password, and the token of the
+  dashboard does not work here.
+- **Every decision is signed.** The question that the phone signs belongs to one proposal and to approving or declining, works once and for two
+  minutes. A stolen sign-in alone can therefore look, but not approve.
+- **Less is possible than on the dashboard.** What is not needed does not exist there: tasks, alert switches, updates across servers, adding servers, taking back
+  changes. A command that the AI wrote (`anyCommand`) can be declined, but not approved.
+- **Only near callers, unless you decide otherwise.** Without `phone.public`, a connection from a public address is closed before anything is read from it.
+- **The port can be open to the internet.** Whoever does not ask for the right name does not even see the certificate. One network (for IPv6 a /64) gets 30
+  connections at a time and 120 new ones a minute (`CallerLimit`), 600 requests a minute, and 30 of those that need no sign-in. Questions that strangers ask for
+  never push out those of a phone that is signed in. Requests that change something must come from the app's own page.
+- **A sign-in ends after a week,** also if it is used all the time. You get an alert when a phone is added, and when one signs in from the internet.
+- **Alerts** (`WebPush`) are encrypted for the phone (RFC 8291). They only go to the services of the browser makers, whatever address a phone names, and carry no
+  addresses and no log lines.
+
+## Taken over
+
+What this means if a machine, or its key, is taken over:
+
+| Taken over | Can do | Cannot do |
+|---|---|---|
+| The hub | see all servers, and run the configured actions on those with `manage` | anything outside their harness, or act on those with `view`. To servers that use its LLM it can give false diagnoses and suggestions |
+| A server | send wrong values and texts to the hub, which could mislead you or the AI, and use the hub's LLM up to its hourly limit | read the questions of other servers, reach the hub's dashboard or another server |
+| The key of a PC | see the sign-in page of the dashboard | get further without the token, or act on servers |
+| A phone, unlocked | see all servers, and ask the AI | approve or decline without the face, finger or screen lock; run commands of the AI |
+| The account that keeps the passkey, such as Google's | the same as the phone, and approve what the AI suggests. Without `phone.public` only from the network of the hub | act outside the harness, or sign in from the internet without an alert to you |
+| The key of the hub | the same as the hub, on servers whose port can be reached, until `guardkeep leave-hub` is run there | reach servers that call the hub, unless their traffic can also be redirected |
+
+## Roadmap
+
+**Next, reach:** a terminal in the browser for people, installation with one
+command, groups of servers, kits for Windows.
+
+### Possible later
+
+**Free mode:** Claude Code or Codex works on the server directly, running any command and editing code. It would
+go around the harness, so it is not planned for now. If it comes, it must be a separate mode that is off by default, carries a clear
+warning, and leaves the harness as the only path for incidents and automations. `anyCommand` is less than that: single commands, each approved.
+
+## Code
+
+```
+src/Guardkeep.Core/   Settings, SettingsCheck      what the operator configures, and mistakes in it
+                  Metrics/, Rules/             measuring and judging
+                  Watches/, Kits/              what is looked at from time to time, and the applications
+                  Probes/                      the read-only checks
+                  Actions/                     the harness and its actions
+                  Helper/                      the connection between the service and its helper
+                  Llm/                         providers, prompt, the answer format
+                  Incidents/                   the path of an incident, storage, audit log
+                  Platform/                    processes and services on Linux and Windows
+src/Guardkeep/        the service: dashboard, Telegram, Fleet/ for several servers, Phones/, composition in Program.cs
+                  Setup/ for the guided setup and the check command
+deploy/           example settings, systemd units, installers. "dotnet publish src/Guardkeep -r …" makes packages of them
+```
+
+The Telegram client and several safety ideas come from Homunculus.Sec.

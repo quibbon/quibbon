@@ -1,0 +1,178 @@
+using Guardkeep.Actions;
+using Guardkeep.Attacks;
+using Guardkeep.Helper;
+using Guardkeep.Incidents;
+using Guardkeep.Kits;
+using Guardkeep.Phones;
+using Guardkeep.Platform;
+using Guardkeep.Probes;
+using Guardkeep.Security;
+using Guardkeep.Watches;
+
+namespace Guardkeep;
+
+/// <summary>What touches the server: the checks that need rights, and the actions. It runs in the helper, or in a Guardkeep without one.</summary>
+internal static class ServerParts
+{
+    /// <summary>The specific checks come first: small models tend to take what is at the top of the list.</summary>
+    public static IEnumerable<IProbe> Probes(IServiceProvider services, Settings settings)
+    {
+        foreach (var probe in KitParts.Probes(settings, services.GetRequiredService<KitRunner>())) yield return probe;
+        if (settings.Monitor.Services.Count > 0) yield return Create<ServiceProbe>(services);
+        if (settings.Diagnostics.Logs.Count > 0)
+        {
+            yield return Create<LogProbe>(services);
+            yield return Create<TopClientsProbe>(services);
+        }
+
+        if (settings.Diagnostics.Directories.Count > 0) yield return Create<DirectorySizeProbe>(services);
+        if (settings.Harness.AppSettings.Count > 0) yield return Create<AppSettingProbe>(services);
+        if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerUsageProbe>(services);
+        if (WatchesUnits(settings)) yield return Create<FailedUnitProbe>(services);
+        if (WatchesSecurity(settings)) yield return Create<AccessProbe>(services);
+        yield return Create<ProcessesProbe>(services);
+        yield return Create<SystemLogProbe>(services);
+        yield return Create<FailedLoginsProbe>(services);
+    }
+
+    /// <summary>What needs rights to be seen. To add your own, write a kit, or implement another <see cref="IWatch"/> and add it here.</summary>
+    private static IEnumerable<IWatch> Watches(IServiceProvider services, Settings settings, string data)
+    {
+        var system = settings.Monitor.System;
+        if (OperatingSystem.IsLinux() && system.Enabled)
+        {
+            if (AptPackages.IsUsed && system.SecurityUpdateDays >= 0) yield return ActivatorUtilities.CreateInstance<UpdatesWatch>(services, system, Path.Combine(data, "updates.json"));
+            yield return ActivatorUtilities.CreateInstance<RebootWatch>(services, system, RebootWatch.Flag);
+            if (WatchesUnits(settings)) yield return Create<FailedUnitsWatch>(services);
+            yield return ActivatorUtilities.CreateInstance<ResourcesWatch>(services, system);
+            if (system.DiskHealth && DiskHealthWatch.Program is not null) yield return Create<DiskHealthWatch>(services);
+        }
+
+        if (WatchesSecurity(settings)) yield return services.GetRequiredService<SecurityWatch>();
+        foreach (var backup in settings.Monitor.Backups) yield return ActivatorUtilities.CreateInstance<BackupWatch>(services, backup);
+        if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerWatch>(services);
+        if (settings.Monitor.WebErrors.Enabled)
+            foreach (var log in settings.Diagnostics.Logs) yield return ActivatorUtilities.CreateInstance<WebErrorsWatch>(services, log, settings.Monitor.WebErrors);
+        if (settings.Monitor.WebConfiguration)
+            foreach (var service in ReloadServiceAction.Choices(settings)) yield return ActivatorUtilities.CreateInstance<WebConfigurationWatch>(services, service);
+        foreach (var watch in KitParts.Watches(settings, services.GetRequiredService<KitRunner>())) yield return watch;
+    }
+
+    /// <summary>What needs none.</summary>
+    public static WatchBoard OpenWatches(IServiceProvider services, Settings settings)
+    {
+        var certificates = settings.Monitor.Certificates;
+        IEnumerable<IWatch> ofWebsites = !certificates.Enabled ? [] : RenewCertificateAction.Choices(settings).Select(site => ActivatorUtilities.CreateInstance<CertificateWatch>(services, site, certificates));
+        IEnumerable<IWatch> ofPhones = certificates.Enabled && settings.Phone.Enabled ? [new PhoneCertificateWatch(settings.Phone, certificates, TimeProvider.System)] : [];
+        // Four megabytes are more than such a page has.
+        var http = new HttpClient { MaxResponseContentBufferSize = 4 << 20 };
+        return Board(services, [.. ofWebsites, .. ofPhones, .. settings.Monitor.Values.Select(v => new ValueWatch(v, http))], null);
+    }
+
+    private static WatchBoard Board(IServiceProvider services, IEnumerable<IWatch> watches, Func<IReadOnlyList<string>>? stopped)
+    {
+        var board = new WatchBoard(watches, TimeProvider.System, stopped);
+        // This is how Guardkeep sees whether an action helped.
+        services.GetRequiredService<Harness>().Acted += board.Refresh;
+        services.GetRequiredService<ServerChanges>().Undone += board.Refresh;
+        return board;
+    }
+
+    private static bool WatchesSecurity(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.Security.Enabled;
+
+    private static bool WatchesUnits(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.System is { Enabled: true, FailedUnits: true } && FailedUnitsWatch.HasSystemd;
+
+    public static void Add(IServiceCollection services, Settings settings, string data)
+    {
+        services.AddSingleton(settings).AddSingleton(TimeProvider.System);
+        services.AddSingleton<IProcessRunner, ProcessRunner>();
+        services.AddSingleton(new DockerClient(DockerClient.CreateClient())).AddSingleton<LogReader>();
+        services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(SystemServices(p.GetRequiredService<IProcessRunner>()), new DockerContainers(p.GetRequiredService<DockerClient>())));
+        services.AddSingleton<KitRunner>().AddSingleton<FreeRunner>().AddSingleton<AptPackages>().AddSingleton<ServiceReloader>();
+        services.AddSingleton(p => ActivatorUtilities.CreateInstance<StoppedServices>(p, Path.Combine(data, "stopped.json")));
+        services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json")));
+        services.AddSingleton(new KnownAccess(Path.Combine(data, "access.json"))).AddSingleton<SecurityWatch>();
+        services.AddSingleton(p => ActivatorUtilities.CreateInstance<AccessReader>(p, ""));
+        services.AddSingleton(new AuditLog(Path.Combine(data, "audit.jsonl"), TimeProvider.System));
+
+        // An action without anything it may act on is not offered. To add your own kind of action, register another IServerAction here.
+        services.AddSingleton(settings.Harness).AddSingleton(settings.Harness.Firewall).AddSingleton(new NeverBlock(settings.Harness.Firewall.NeverBlock));
+        if (settings.Monitor.Services.Count > 0) services.AddSingleton<IServerAction, RestartServiceAction>();
+        if (settings.Harness.Cleanup.Count > 0) services.AddSingleton<IServerAction, CleanDiskAction>();
+        if (settings.Harness.AppSettings.Count > 0)
+            services.AddSingleton<IServerAction>(p => ActivatorUtilities.CreateInstance<ChangeAppSettingAction>(p, Path.Combine(data, "backups")));
+        foreach (var custom in settings.Harness.Custom) services.AddSingleton<IServerAction>(p => new CustomCommandAction(custom, p.GetRequiredService<IProcessRunner>()));
+        services.AddSingleton<IFirewall>(p => OperatingSystem.IsWindows() ? new WindowsFirewall(p.GetRequiredService<IProcessRunner>()) : new IptablesFirewall(p.GetRequiredService<IProcessRunner>()));
+        services.AddSingleton(p => ActivatorUtilities.CreateInstance<BlockList>(p, Path.Combine(data, "blocks.json")));
+        if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, BlockAddressAction>();
+        AddMoreActions(services, settings);
+        services.AddSingleton<Harness>().AddSingleton<AttackReader>();
+        services.AddSingleton(p => Board(p, Watches(p, settings, data), () => p.GetRequiredService<StoppedServices>().Names));
+    }
+
+    /// <summary>Both the service and the helper decide this by the same settings and the same programs, so that they know the same actions.</summary>
+    private static void AddMoreActions(IServiceCollection services, Settings settings)
+    {
+        services.AddSingleton(settings.Harness.Reboot).AddSingleton(settings.Harness.AnyCommand);
+        if (settings.Monitor.Services.Count > 0) services.AddSingleton<IServerAction, StartServiceAction>();
+        if (StopServiceAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, StopServiceAction>();
+        if (ReloadServiceAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, ReloadServiceAction>();
+        if (WatchesUnits(settings)) services.AddSingleton<IServerAction, RestartFailedUnitAction>();
+        if (AptPackages.IsUsed) services.AddSingleton<IServerAction, InstallSecurityUpdatesAction>();
+        if (RenewCertificateAction.Certbot is not null && RenewCertificateAction.Choices(settings).Count > 0)
+            services.AddSingleton<IServerAction>(p => ActivatorUtilities.CreateInstance<RenewCertificateAction>(p, "/etc/letsencrypt/live"));
+        if (RunBackupAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, RunBackupAction>();
+        if (!OperatingSystem.IsWindows() && TrimContainerLogAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, TrimContainerLogAction>();
+        if (WatchesSecurity(settings))
+        {
+            services.AddSingleton<IServerAction, AcceptChangeAction>().AddSingleton<IServerAction, LockAccountAction>().AddSingleton<IServerAction, DisableKeyAction>().AddSingleton<IServerAction, EndSessionAction>();
+            if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, ClosePortAction>();
+            if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) services.AddSingleton<IServerAction, IsolateContainerAction>();
+        }
+
+        services.AddSingleton<IServerAction, EndProcessAction>().AddSingleton<IServerAction, RebootServerAction>();
+
+        var actions = settings.KitPlaces.SelectMany(p => p.Kit.Actions.Where(a => p.Has(a.Name)).Select(a => KitParts.NameOf(p.Kit, a.Name))).Distinct();
+        foreach (var name in actions) services.AddSingleton<IServerAction>(p => KitParts.Actions(settings, p.GetRequiredService<KitRunner>()).First(a => a.Name == name));
+
+        // Last in the list, because everything else is better.
+        if (settings.Harness.AnyCommand.Enabled) services.AddSingleton<IServerAction, AnyCommandAction>();
+    }
+
+    public static IServiceManager SystemServices(IProcessRunner runner) => OperatingSystem.IsWindows() ? new WindowsServiceManager() : new SystemdServiceManager(runner);
+
+    private static T Create<T>(IServiceProvider services) => ActivatorUtilities.CreateInstance<T>(services);
+}
+
+/// <summary>Puts firewall blocks back after a start and ends them on time. The same for services that were stopped for some hours.</summary>
+public sealed class BlockService(BlockList blocks, StoppedServices stopped, ServerChanges changes, ILogger<BlockService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await blocks.RestoreAsync(stoppingToken);
+        await changes.RestoreAsync(stoppingToken);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                await blocks.RemoveExpiredAsync(stoppingToken);
+                await stopped.CheckAsync(stoppingToken);
+            }
+            catch (IOException e)
+            {
+                logger.LogError(e, "The lists of blocks and stopped services could not be updated");
+            }
+        }
+    }
+}
+
+public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, ILogger<HelperService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        logger.LogInformation("The helper is ready. Actions: {Mode}.", settings.Harness.DryRun ? "dry run, nothing is changed" : "live");
+        var server = new HelperServer(settings, new ProbeCatalog(ServerParts.Probes(services, settings)), harness, blocks, manager, attacks, watches, changes, e => logger.LogError(e, "A request failed"));
+        await server.RunAsync(listener, stoppingToken);
+    }
+}

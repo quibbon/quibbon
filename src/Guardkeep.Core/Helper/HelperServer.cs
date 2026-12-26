@@ -1,0 +1,124 @@
+using System.Text.Json;
+using Guardkeep.Actions;
+using Guardkeep.Attacks;
+using Guardkeep.Platform;
+using Guardkeep.Probes;
+using Guardkeep.Security;
+using Guardkeep.Watches;
+
+namespace Guardkeep.Helper;
+
+/// <summary>
+/// The side with the rights. It offers the configured checks and actions and nothing else, and validates every request itself: the
+/// service that sends them talks to the network and the LLM, so it is not trusted.
+/// </summary>
+public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, Action<Exception> unexpected)
+{
+    private const int MaxConnections = 16;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+    private readonly string _fingerprint = HelperProtocol.Fingerprint(settings);
+
+    public async Task RunAsync(IHelperListener listener, CancellationToken cancellation)
+    {
+        using var free = new SemaphoreSlim(MaxConnections, MaxConnections);
+        var running = new HashSet<Task>();
+        try
+        {
+            while (true)
+            {
+                await free.WaitAsync(cancellation);
+                var stream = await listener.AcceptAsync(cancellation);
+                running.RemoveWhere(t => t.IsCompleted);
+                running.Add(ServeAsync(stream, free, cancellation));
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // An action that is stopped halfway still puts back what it changed.
+            await Task.WhenAll(running);
+        }
+    }
+
+    private async Task ServeAsync(Stream stream, SemaphoreSlim free, CancellationToken cancellation)
+    {
+        try
+        {
+            await using (stream)
+            {
+                HelperRequest request;
+                using (var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+                {
+                    limit.CancelAfter(RequestTimeout);
+                    request = await HelperProtocol.ReadAsync<HelperRequest>(stream, limit.Token);
+                }
+
+                // Not tied to the connection: an approved action runs to its end even when the service restarts.
+                var response = await AnswerAsync(request, cancellation);
+                await HelperProtocol.WriteAsync(stream, response, cancellation);
+            }
+        }
+        catch (Exception e) when (e is IOException or JsonException or OperationCanceledException)
+        {
+            // The other side hung up, sent nonsense or was too slow, or the helper is stopping. The audit log has what was done.
+        }
+        catch (Exception e)
+        {
+            unexpected(e);
+        }
+        finally
+        {
+            free.Release();
+        }
+    }
+
+    internal async Task<HelperResponse> AnswerAsync(HelperRequest request, CancellationToken cancellation)
+    {
+        if (request.Settings != _fingerprint)
+            return new HelperResponse(Failed: "Guardkeep and its helper started with different settings. Restart both, and keep harness, diagnostics and services in the settings file, not in environment variables.");
+        var context = new ActionContext(request.Evidence);
+        try
+        {
+            switch (request.Operation)
+            {
+                case HelperOperation.Check:
+                    return new HelperResponse { Succeeded = true, Text = await probes.RunAsync(request.Name, request.Arguments, cancellation) };
+                case HelperOperation.Plan:
+                    var plan = await harness.PlanAsync(request.Name, request.Arguments, context, cancellation);
+                    return new HelperResponse { Succeeded = true, Text = plan.Preview, Estimate = plan.Estimate };
+                case HelperOperation.Execute:
+                    var result = await harness.ExecuteAsync(request.Name, request.Arguments, request.Preview, context, request.By, cancellation);
+                    return new HelperResponse { Succeeded = result.Succeeded, Text = result.Message, DoneAt = result.DoneAt };
+                case HelperOperation.Blocks:
+                    return new HelperResponse { Succeeded = true, Blocks = [.. blocks.Active] };
+                case HelperOperation.Unblock:
+                    return new HelperResponse { Succeeded = await blocks.UnblockAsync(request.Name, cancellation) };
+                case HelperOperation.ServiceState:
+                    if (!settings.Monitor.Services.Contains(request.Name)) return new HelperResponse(Refused: "This service is not in monitor.services.");
+                    return new HelperResponse { Succeeded = true, Text = (await services.GetStateAsync(request.Name, cancellation)).ToString() };
+                case HelperOperation.Attacks:
+                    return new HelperResponse { Succeeded = true, Attacks = [.. await attacks.ReadAsync(cancellation)] };
+                case HelperOperation.Watches:
+                    return new HelperResponse { Succeeded = true, Watches = await watches.ReadAsync(request.Name == HelperProtocol.Wait, cancellation) };
+                case HelperOperation.Changes:
+                    return new HelperResponse { Succeeded = true, Changes = [.. await changes.ListAsync(cancellation)] };
+                case HelperOperation.Undo:
+                    return new HelperResponse { Succeeded = await changes.UndoAsync(request.Name, cancellation) };
+                default:
+                    return new HelperResponse(Refused: "There is no such operation.");
+            }
+        }
+        catch (RejectedException e)
+        {
+            return new HelperResponse(Refused: e.Message);
+        }
+        catch (Exception e) when (e is ActionFailedException or ProcessFailedException)
+        {
+            return new HelperResponse(Failed: e.Message);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            unexpected(e);
+            return new HelperResponse(Failed: "The helper had an unexpected error. Its log has the details.");
+        }
+    }
+}

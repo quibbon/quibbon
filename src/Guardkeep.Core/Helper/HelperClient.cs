@@ -1,0 +1,166 @@
+using System.Text.Json;
+using Guardkeep.Actions;
+using Guardkeep.Attacks;
+using Guardkeep.Platform;
+using Guardkeep.Probes;
+using Guardkeep.Security;
+using Guardkeep.Watches;
+
+namespace Guardkeep.Helper;
+
+/// <summary>The side without rights: asks the helper for everything that needs some.</summary>
+public sealed class HelperClient(Settings settings, string endpoint)
+{
+    private readonly string _fingerprint = HelperProtocol.Fingerprint(settings);
+
+    /// <exception cref="RejectedException">The helper does not allow it.</exception>
+    /// <exception cref="HelperException">The helper cannot be reached, or it failed.</exception>
+    public async Task<HelperResponse> SendAsync(HelperRequest request, CancellationToken cancellation)
+    {
+        HelperResponse response;
+        var sent = false;
+        try
+        {
+            await using var stream = await HelperTransport.ConnectAsync(endpoint, cancellation);
+            sent = true;
+            await HelperProtocol.WriteAsync(stream, request with { Settings = _fingerprint }, cancellation);
+            response = await HelperProtocol.ReadAsync<HelperResponse>(stream, cancellation);
+        }
+        catch (Exception e) when (e is IOException or JsonException or TimeoutException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
+        {
+            throw new HelperException(sent ? "The connection to the Guardkeep helper broke." : $"The Guardkeep helper cannot be reached: {e.Message}", sent);
+        }
+
+        if (response.Refused is { } refused) throw new RejectedException(refused);
+        return response.Failed is { } failed ? throw new HelperException(failed) : response;
+    }
+}
+
+/// <summary>A check that the helper runs.</summary>
+public sealed class RemoteProbe(IProbe probe, HelperClient helper) : IProbe
+{
+    public string Name => probe.Name;
+    public string Description => probe.Description;
+    public IReadOnlyList<Parameter> Parameters => probe.Parameters;
+
+    public async Task<string> RunAsync(Arguments arguments, CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.Check, "", Name) { Arguments = arguments.ToDictionary() }, cancellation)).Text;
+}
+
+/// <summary>The harness as the service sees it: it knows the actions from the settings, but only the helper can carry them out.</summary>
+/// <param name="known">Describes the actions. It is never asked to run one.</param>
+public sealed class RemoteHarness(Harness known, HelperClient helper) : IHarness
+{
+    public bool DryRun => known.DryRun;
+    public IReadOnlyList<IServerAction> Available => known.Available;
+    public ActionMode Mode(string action) => known.Mode(action);
+    public bool TryTakeAutomaticRun(string action) => known.TryTakeAutomaticRun(action);
+
+    public async Task<ActionPreview> PlanAsync(string name, IReadOnlyDictionary<string, string> arguments, ActionContext context, CancellationToken cancellation)
+    {
+        try
+        {
+            var response = await helper.SendAsync(new HelperRequest(HelperOperation.Plan, "", name) { Arguments = new(arguments), Evidence = [.. context.Evidence] }, cancellation);
+            return new ActionPreview(response.Text) { Estimate = response.Estimate };
+        }
+        catch (HelperException e)
+        {
+            throw new RejectedException($"The action cannot be prepared: {e.Message}");
+        }
+    }
+
+    public async Task<ActionResult> ExecuteAsync(string name, IReadOnlyDictionary<string, string> arguments, string approvedPreview, ActionContext context, string approvedBy, CancellationToken cancellation)
+    {
+        try
+        {
+            var response = await helper.SendAsync(new HelperRequest(HelperOperation.Execute, "", name)
+            {
+                Arguments = new(arguments), Evidence = [.. context.Evidence], Preview = approvedPreview, By = approvedBy,
+            }, cancellation);
+            return new ActionResult(response.Succeeded, response.Text) { DoneAt = response.DoneAt };
+        }
+        catch (RejectedException e)
+        {
+            return new ActionResult(false, $"Not run: {e.Message}");
+        }
+        catch (HelperException e)
+        {
+            return new ActionResult(false, e.Sent ? $"{e.Message} The action may have run. Check the server's state." : $"Not run: {e.Message}");
+        }
+        finally
+        {
+            known.HasActed();
+        }
+    }
+}
+
+public sealed class RemoteBlocks(HelperClient helper) : IBlocks
+{
+    public async Task<IReadOnlyList<Block>> ListAsync(CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.Blocks, ""), cancellation)).Blocks;
+
+    public async Task<bool> UnblockAsync(string address, CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.Unblock, "", address), cancellation)).Succeeded;
+}
+
+public sealed class RemoteChanges(HelperClient helper) : IChanges
+{
+    public async Task<IReadOnlyList<ServerChange>> ListAsync(CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.Changes, ""), cancellation)).Changes;
+
+    public async Task<bool> UndoAsync(string id, CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.Undo, "", id), cancellation)).Succeeded;
+}
+
+public sealed class RemoteAttacks(HelperClient helper) : IAttackReader
+{
+    public async Task<IReadOnlyList<Attack>> ReadAsync(CancellationToken cancellation)
+    {
+        try
+        {
+            return (await helper.SendAsync(new HelperRequest(HelperOperation.Attacks, ""), cancellation)).Attacks;
+        }
+        catch (Exception e) when (e is HelperException or RejectedException)
+        {
+            throw new ProcessFailedException(e.Message);
+        }
+    }
+}
+
+/// <summary>Containers as the service sees them: it has no access to Docker, because that would give it full rights.</summary>
+public sealed class RemoteContainers(HelperClient helper) : IServiceManager
+{
+    public async Task<ServiceState> GetStateAsync(string service, CancellationToken cancellation)
+    {
+        try
+        {
+            return Enum.TryParse<ServiceState>((await helper.SendAsync(new HelperRequest(HelperOperation.ServiceState, "", service), cancellation)).Text, out var state) ? state : ServiceState.Unknown;
+        }
+        catch (Exception e) when (e is HelperException or RejectedException)
+        {
+            throw new ProcessFailedException(e.Message);
+        }
+    }
+
+    public Task<string> DescribeAsync(string service, CancellationToken cancellation) => throw new NotSupportedException("The helper runs this check.");
+
+    public Task RestartAsync(string service, CancellationToken cancellation) => throw new NotSupportedException("The helper runs this action.");
+
+    public Task StopAsync(string service, CancellationToken cancellation) => throw new NotSupportedException("The helper runs this action.");
+}
+
+/// <summary>What the helper watches.</summary>
+public sealed class RemoteWatches(HelperClient helper) : IWatchSource
+{
+    public async Task<WatchReport> ReadAsync(bool wait, CancellationToken cancellation)
+    {
+        try
+        {
+            return (await helper.SendAsync(new HelperRequest(HelperOperation.Watches, "", wait ? HelperProtocol.Wait : ""), cancellation)).Watches ?? throw new ProcessFailedException("The helper gave no answer.");
+        }
+        catch (Exception e) when (e is HelperException or RejectedException)
+        {
+            throw new ProcessFailedException(e.Message);
+        }
+    }
+}

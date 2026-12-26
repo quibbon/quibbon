@@ -1,0 +1,101 @@
+<#
+.SYNOPSIS
+    Updates Guardkeep on your Linux servers, one after the other.
+.DESCRIPTION
+    Copies the package to every server first, then installs it on one server after the other. Each installation asks for your sudo
+    password there and ends with "guardkeep check". When a server fails, the ones after it stay as they are. Run the same command again
+    afterwards: servers that already have this version are skipped.
+
+    The names of your servers belong into update.json next to this script. That file stays out of git:
+        { "wsl": true, "servers": ["home-server", "web-server"] }
+    Put the hub first. With "wsl", the ssh inside WSL and its settings are used, otherwise the ssh of Windows. "sshOptions" is a list
+    of further options for ssh and scp, such as ["-F", "C:/keys/config"].
+.PARAMETER Version
+    The version to install. Its package has to be in the folder "publish". Without it, the version of the source code.
+.PARAMETER Servers
+    Only these servers, in this order, instead of those in update.json.
+.PARAMETER Force
+    Installs also where this version already runs.
+.EXAMPLE
+    .\update.ps1 0.10.2
+#>
+param(
+    [Parameter(Position = 0)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
+    [string[]]$Servers,
+    [string]$Settings = (Join-Path $PSScriptRoot 'update.json'),
+    [switch]$Force
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+# The exit codes are looked at here, one by one.
+$PSNativeCommandUseErrorActionPreference = $false
+
+function Stop-Update([string]$Text) {
+    Write-Host $Text -ForegroundColor Red
+    exit 1
+}
+
+if (-not $Version) { $Version = ([xml](Get-Content (Join-Path $PSScriptRoot 'Directory.Build.props') -Raw)).SelectSingleNode('//Version').InnerText }
+$folder = Join-Path $PSScriptRoot 'publish'
+$name = "guardkeep-$Version-linux-x64"
+$package = Join-Path $folder "$name.tar.gz"
+if (-not (Test-Path $package)) { Stop-Update "There is no $package. Build it with: dotnet publish src/Guardkeep -r linux-x64 -c Release" }
+
+$options = @()
+$useWsl = $false
+if (Test-Path $Settings) {
+    $read = Get-Content $Settings -Raw | ConvertFrom-Json
+    if ($read.PSObject.Properties['wsl']) { $useWsl = [bool]$read.wsl }
+    if ($read.PSObject.Properties['sshOptions']) { $options = @($read.sshOptions) }
+    if (-not $Servers -and $read.PSObject.Properties['servers']) { $Servers = @($read.servers) }
+}
+if (-not $Servers) { Stop-Update "Name your servers in $Settings, for example: { `"wsl`": true, `"servers`": [`"home-server`", `"web-server`"] }" }
+foreach ($server in $Servers) { if ($server -notmatch '^[A-Za-z0-9_][A-Za-z0-9_.@-]*$') { Stop-Update "'$server' is not a name for ssh." } }
+
+# In the folder of the packages, so that no path of Windows has to be translated for WSL. Without a shell in between.
+function Invoke-Ssh([string]$Program, [string[]]$Arguments) {
+    Push-Location $folder
+    try { if ($useWsl) { & wsl.exe --exec $Program @options @Arguments } else { & "$Program.exe" @options @Arguments } }
+    finally { Pop-Location }
+}
+
+# Before version 0.17.0, Guardkeep was called mySRE. Its installer renames an old installation.
+$InstalledCommand = 'if [ -x /opt/guardkeep/guardkeep ]; then /opt/guardkeep/guardkeep --version && systemctl is-active guardkeep; else /opt/mysre/mysre --version && systemctl is-active mysre; fi'
+
+function Get-Installed([string]$Server) {
+    $answer = Invoke-Ssh ssh @('-n', $Server, $InstalledCommand)
+    if ($LASTEXITCODE -eq 255) { Stop-Update "$Server cannot be reached. Nothing was installed on it." }
+    return (@($answer) -join ' ').Trim()
+}
+
+$wanted = "$Version active"
+$waiting = @(foreach ($server in $Servers) {
+    $installed = Get-Installed $server
+    if ($installed -eq $wanted -and -not $Force) { Write-Host "$server already runs $Version." } else { $server }
+})
+
+# All of them get the package before the first one changes, because a server that is away should be noticed now.
+foreach ($server in $waiting) {
+    Write-Host "Copying $Version to $server"
+    Invoke-Ssh scp @("$name.tar.gz", "${server}:")
+    if ($LASTEXITCODE -ne 0) { Stop-Update "The package could not be copied to $server. Nothing was installed." }
+}
+
+$hash = (Get-FileHash $package -Algorithm SHA256).Hash.ToLowerInvariant()
+for ($i = 0; $i -lt $waiting.Count; $i++) {
+    $server = $waiting[$i]
+    $rest = @($waiting | Select-Object -Skip ($i + 1))
+    $untouched = if ($rest) { " Not updated: $($rest -join ', ')." } else { '' }
+    Write-Host "`nInstalling $Version on $server" -ForegroundColor Cyan
+    Invoke-Ssh ssh @('-t', $server, "echo '$hash  $name.tar.gz' | sha256sum --check --quiet && tar xzf $name.tar.gz && sudo sh $name/install.sh")
+    $result = $LASTEXITCODE
+    # 3: it is installed, but "guardkeep check" found something.
+    if ($result -notin 0, 3) { Stop-Update "`nThe installation on $server failed.$untouched Correct what it says above, then run this again." }
+    if ((Get-Installed $server) -ne $wanted) { Stop-Update "`n$Version does not run on $server.$untouched Look there at: sudo journalctl -u guardkeep -u guardkeep-helper" }
+    if ($result -eq 3 -and $rest) {
+        if ((Read-Host "`n$server runs $Version, but the check above found something. Go on with $($rest -join ', ')? [y/N]") -notin 'y', 'yes') { Stop-Update "Stopped.$untouched" }
+    }
+}
+
+Write-Host "`nDone: $($Servers -join ', ') $(if ($Servers.Count -eq 1) { 'runs' } else { 'run' }) $Version." -ForegroundColor Green

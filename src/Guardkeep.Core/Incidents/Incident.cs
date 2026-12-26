@@ -1,0 +1,105 @@
+using System.Collections.Immutable;
+
+namespace Guardkeep.Incidents;
+
+public enum IncidentState
+{
+    Queued,
+    Investigating,
+    WaitingForApproval,
+
+    /// <summary>An action ran; the rules now decide whether the problem is really gone.</summary>
+    Verifying,
+
+    /// <summary>Guardkeep has nothing more to offer by itself.</summary>
+    NeedsYou,
+
+    /// <summary>A question from a person was answered and nothing is waiting.</summary>
+    Answered,
+    Resolved,
+}
+
+public enum EntryKind
+{
+    Problem,
+    Person,
+
+    /// <summary>What an automation was told to do.</summary>
+    Task,
+    Check,
+    Rejected,
+    Diagnosis,
+    Action,
+    Note,
+}
+
+/// <summary>One line of an incident's history, for people and for the LLM.</summary>
+public sealed record Entry(DateTimeOffset At, EntryKind Kind, string Title, string Text);
+
+public enum ProposalState
+{
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+    Declined,
+
+    /// <summary>Overtaken: the problem went away, or a newer investigation replaced it.</summary>
+    Expired,
+}
+
+/// <summary>An action the LLM suggested and the harness accepted as allowed. It still has to be approved.</summary>
+public sealed record Proposal(string Id, string Action, IReadOnlyDictionary<string, string> Arguments, string Reason, string Preview, string Estimate, ProposalState State = ProposalState.Pending, string? Result = null);
+
+public sealed record Diagnosis(string Summary, string Cause, string Severity)
+{
+    /// <summary>What a person has to do, because no action of the harness does it.</summary>
+    public IReadOnlyList<ManualStep> Steps { get; init; } = [];
+
+    /// <summary>All of it as plain text.</summary>
+    public string Describe() => string.Join("\n\n", new[]
+    {
+        Summary, Cause.Length > 0 ? $"Cause: {Cause}" : "",
+        Steps.Count > 0 ? "What to do:\n" + string.Join('\n', Steps.Select((s, i) => $"{i + 1}. {s.Text}{(s.Command.Length > 0 ? $"\n   {s.Command}" : "")}")) : "",
+    }.Where(p => p.Length > 0));
+}
+
+/// <param name="Command">One line for a terminal, or empty. Guardkeep never runs it.</param>
+public sealed record ManualStep(string Text, string Command);
+
+/// <param name="RuleKey">The rule that opened it, or null when a person asked.</param>
+/// <param name="Boundary">A random word that marks untrusted text in the prompt, so the text cannot pretend to end there.</param>
+public sealed record Incident(string Id, string? RuleKey, string Title, DateTimeOffset OpenedAt, string Boundary)
+{
+    public IncidentState State { get; init; } = IncidentState.Queued;
+
+    /// <summary>The automation that started it, if one did.</summary>
+    public string? Automation { get; init; }
+
+    /// <summary>The routine, if that automation is one. See <see cref="Routine"/>.</summary>
+    public string Kind { get; init; } = "";
+
+    /// <summary>People want to hear of this run, also when all is fine.</summary>
+    public bool Reports { get; init; }
+
+    /// <summary>Actions in <c>auto</c> mode may run without a person. Never true for a question.</summary>
+    public bool MayActAlone { get; init; }
+
+    /// <summary>A finished automation run that found nothing to report.</summary>
+    public bool IsQuiet => Automation is not null && State == IncidentState.Answered && Proposals.IsEmpty && Diagnosis is { Severity: "low" };
+
+    /// <summary>It is investigated as soon as the LLM is back. Until then people know that it needs them.</summary>
+    public bool WaitsForLlm { get; init; }
+
+    public DateTimeOffset? ResolvedAt { get; init; }
+    public DateTimeOffset? ActedAt { get; init; }
+    public Diagnosis? Diagnosis { get; init; }
+    public ImmutableList<Entry> Entries { get; init; } = [];
+    public ImmutableList<Proposal> Proposals { get; init; } = [];
+
+    public Incident With(Entry entry) => this with { Entries = Entries.Add(entry) };
+
+    public Incident With(Proposal proposal) => this with { Proposals = Proposals.Replace(Proposals.First(p => p.Id == proposal.Id), proposal) };
+
+    public Incident ExpirePending() => this with { Proposals = Proposals.Select(p => p.State == ProposalState.Pending ? p with { State = ProposalState.Expired } : p).ToImmutableList() };
+}

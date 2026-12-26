@@ -1,0 +1,193 @@
+using System.Text.Json.Nodes;
+using static Guardkeep.ServerTests.TestServer;
+
+namespace Guardkeep.ServerTests;
+
+/// <summary>What only a real server shows: the rights of the two processes, systemd, apt and Docker.</summary>
+[Order(2)]
+public class ServerCareTests
+{
+    private static async Task<JsonNode?> WatchAsync(string id) => (await StateAsync())["now"]!["watches"]!.AsArray().FirstOrDefault(w => (string)w!["id"]! == id);
+
+    private static async Task<bool> IsWrongAsync(string id) => await WatchAsync(id) is { } watch && watch["findings"]!.AsArray().Count > 0;
+
+    /// <returns>What the action answered.</returns>
+    private static async Task<string> ActAsync(string question, bool succeeds = true)
+    {
+        var incident = await AskAsync(question);
+        var proposals = incident["proposals"]!.AsArray();
+        Assert.That(proposals, Has.Count.EqualTo(1), incident.ToJsonString());
+        Assert.That((string)proposals[0]!["state"]!, Is.EqualTo(succeeds ? "succeeded" : "failed"), incident.ToJsonString());
+        return (string)proposals[0]!["result"]!;
+    }
+
+    /// <returns>Why the harness refused.</returns>
+    private static async Task<string> RefusedAsync(string question)
+    {
+        var incident = await AskAsync(question);
+        Assert.That(incident["proposals"]!.AsArray(), Is.Empty);
+        return incident["entries"]!.AsArray().Last(e => (string)e!["kind"]! is "rejected" or "note")!["text"]!.ToString();
+    }
+
+    [Test, Order(1)]
+    public async Task The_installation_works_and_finds_what_runs_here()
+    {
+        Assert.That(await ShellAsync("guardkeep check"), Does.Contain("Everything works.").And.Contain("Certificate of shop.test").And.Contain("shop-db: Connections in use")
+            .And.Contain("shop-cache: Connections in use").And.Contain("Configuration of nginx: no mistakes").And.Contain("nginx connections:"));
+        Assert.That(await ShellAsync("guardkeep kits"), Does.Contain("ready: A kit of the administrator, your own"));
+        Assert.That(await ShellAsync("stat -c '%U %G %a' /etc/guardkeep/kits /etc/guardkeep/kits/ready.json"), Is.EqualTo("root guardkeep 750\nroot guardkeep 640"));
+    }
+
+    [Test, Order(1)]
+    public async Task A_phone_is_added_and_removed_by_the_administrator()
+    {
+        var shown = await ShellAsync("guardkeep add-phone pixel");
+        Assert.That(shown, Does.Contain("https://sre.shop.test:5443/#add/").And.Contain("█"));
+        var code = shown.Split("#add/")[1][..32];
+        const string Ask = "for wait in 1 2 3 4 5 6 7 8 9; do sleep 1; curl -sS --cacert /etc/guardkeep/phone.crt -o /dev/null -w '%{http_code}' -H 'Origin: https://sre.shop.test:5443' -H 'Content-Type: application/json' -d '{\"value\":\"CODE\"}' https://sre.shop.test:5443/api/phone/invited 2>/dev/null && break; done";
+        Assert.That(await ShellAsync(Ask.Replace("CODE", code, StringComparison.Ordinal)), Does.EndWith("200"));
+        Assert.That(await ShellAsync("stat -c '%U %G %a' /etc/guardkeep/guardkeep.fleet.json; grep -c " + code + " /etc/guardkeep/guardkeep.fleet.json || true"), Is.EqualTo("root guardkeep 640\n0"));
+        await ShellAsync("guardkeep remove-device pixel");
+        Assert.That(await ShellAsync(Ask.Replace("CODE", code, StringComparison.Ordinal)), Does.EndWith("404"));
+        await KnownAsync();
+    }
+
+    [TestCase("backup:shop"), TestCase("reboot"), TestCase("failed"), TestCase("kit:flag:there"), TestCase("certificate:shop.test"), Order(2)]
+    public async Task The_problems_of_the_server_are_found(string watch)
+    {
+        // The certificate has only four days left, but it was made for no more than that.
+        Assert.That(await IsWrongAsync(watch), Is.EqualTo(watch != "certificate:shop.test"));
+    }
+
+    [Test, Order(3)]
+    public async Task A_backup_runs_as_its_user_and_the_problem_is_over()
+    {
+        Assert.That(await ActAsync("RUN run_backup {\"backup\":\"shop\"}"), Does.Contain("users-"));
+        Assert.That(await ShellAsync("stat -c %U /home/shop/backups/* | sort -u"), Is.EqualTo("shop"));
+        await UntilAsync(async () => !await IsWrongAsync("backup:shop"));
+    }
+
+    [Test, Order(4)]
+    public async Task An_own_kit_may_change_a_home_folder_and_a_failed_job_then_works()
+    {
+        await ActAsync("RUN restart_failed_unit {\"unit\":\"broken.service\"}", succeeds: false);
+        Assert.That(await ActAsync("RUN ready_make {\"on\":\"flag\"}"), Does.Contain("Afterwards: flag: Flag: exit code 0"));
+        Assert.That(await ActAsync("CHECK failed_unit {\"unit\":\"broken.service\"} RUN restart_failed_unit {\"unit\":\"broken.service\"}"), Does.Contain("is done"));
+        await UntilAsync(async () => !await IsWrongAsync("failed") && !await IsWrongAsync("kit:flag:there"));
+        Assert.That(await RefusedAsync("RUN restart_failed_unit {\"unit\":\"nginx.service\"}"), Does.Contain("not among the failed units"));
+    }
+
+    [Test]
+    public async Task A_query_of_a_database_can_be_ended_only_while_it_runs()
+    {
+        await ShellAsync("docker exec -d shop-db psql -U shop -d postgres -c 'select pg_sleep(600)'; sleep 2");
+        var pid = await ShellAsync("docker exec shop-db psql -XAtU shop -d postgres -c \"select pid from pg_stat_activity where query like 'select pg_sleep%'\"");
+        var question = $"CHECK postgres_queries {{\"on\":\"shop-db\"}} RUN postgres_end_query {{\"on\":\"shop-db\",\"pid\":\"{pid}\"}}";
+
+        Assert.That(await ActAsync(question), Does.StartWith("Done."));
+        Assert.That(await RefusedAsync(question), Does.Contain($"does not show {pid} now"));
+    }
+
+    [Test]
+    public async Task PM2_of_another_account_is_found_watched_and_its_apps_restart()
+    {
+        await UntilAsync(async () => await IsWrongAsync("kit:pm2-shop:running"));
+        Assert.That((await WatchAsync("kit:pm2-shop:running"))!.ToJsonString(), Does.Contain("mailer was given up after").And.Not.Contain("web"));
+
+        var restarted = await AskAsync("CHECK pm2_apps {\"on\":\"pm2-shop\"} RUN pm2_restart {\"on\":\"pm2-shop\",\"app\":\"web\"}");
+        Assert.That((string)restarted["proposals"]![0]!["state"]!, Is.EqualTo("succeeded"), restarted.ToJsonString());
+        Assert.That((string)restarted["proposals"]![0]!["result"]!, Does.Contain("web | online | 1 restarts"));
+        Assert.That(restarted.ToJsonString(), Does.Not.Contain("secret-of-the-app"));
+        Assert.That((await AskAsync("CHECK pm2_logs {\"on\":\"pm2-shop\",\"app\":\"mailer\"}")).ToJsonString(), Does.Contain("no mail server"));
+        Assert.That(await RefusedAsync("RUN pm2_restart {\"on\":\"pm2-shop\",\"app\":\"all\"}"), Does.Contain("not allowed"));
+
+        await ActAsync("RUN pm2_stop {\"on\":\"pm2-shop\",\"app\":\"mailer\"}");
+        // Looking at it must not start another PM2, which would belong to Guardkeep.
+        await ShellAsync("systemctl stop pm2-shop");
+        await UntilAsync(async () => (await WatchAsync("kit:pm2-shop:running"))!.ToJsonString().Contains("cannot be reached", StringComparison.Ordinal));
+        await AskAsync("CHECK pm2_logs {\"on\":\"pm2-shop\",\"app\":\"web\"}");
+        Assert.That(await ShellAsync("pgrep -f 'PM2 v.*[G]od' || true"), Is.Empty);
+        await ShellAsync("systemctl start pm2-shop");
+    }
+
+    [Test]
+    public async Task An_application_without_a_kit_is_proposed()
+    {
+        await ShellAsync("docker run --quiet --detach --name new-cache redis:8-alpine");
+        Assert.That(await ShellAsync("guardkeep kits; docker rm --force new-cache >/dev/null"), Does.EndWith("""{"kit":"redis","name":"new-cache","in":"docker:new-cache"}"""));
+    }
+
+    [Test, Order(5)]
+    public async Task Requests_that_fail_and_a_configuration_with_mistakes_are_found()
+    {
+        Assert.That((await IsWrongAsync("web-errors:nginx-access"), await IsWrongAsync("configuration:nginx")), Is.EqualTo((false, false)));
+
+        await ShellAsync("for i in $(seq 200); do curl -s -o /dev/null https://shop.test/broken?secret=$i; done");
+        // Guardkeep looks again after every action.
+        await ActAsync("RUN run_command {\"command\":\"echo nonsense > /etc/nginx/conf.d/new.conf\"}");
+        await UntilAsync(async () => await IsWrongAsync("web-errors:nginx-access") && await IsWrongAsync("configuration:nginx"));
+        Assert.That((string)(await WatchAsync("web-errors:nginx-access"))!["findings"]![0]!["details"]!, Does.Contain("times 500 for /broken").And.Not.Contain("secret"));
+        Assert.That(await RefusedAsync("RUN reload_service {\"service\":\"nginx\"}"), Does.Contain("has mistakes"));
+
+        await ActAsync("RUN run_command {\"command\":\"rm /etc/nginx/conf.d/new.conf\"}");
+        await UntilAsync(async () => !await IsWrongAsync("configuration:nginx"));
+    }
+
+    [Test]
+    public async Task A_service_stopped_on_purpose_is_no_problem_and_starts_again()
+    {
+        await ActAsync("RUN reload_service {\"service\":\"nginx\"}");
+        await ActAsync("RUN stop_service {\"service\":\"nginx\",\"hours\":\"1\"}");
+        await UntilAsync(async () => (string)(await StateAsync())["now"]!["services"]!.AsArray().First(s => (string)s!["name"]! == "nginx")!["state"]! == "stoppedOnPurpose");
+        Assert.That((await StateAsync())["incidents"]!.AsArray().Select(i => (string)i!["title"]!), Has.None.Contains("nginx is stopped"));
+        await ActAsync("RUN start_service {\"service\":\"nginx\"}");
+        Assert.That(await ShellAsync("systemctl is-active nginx"), Is.EqualTo("active"));
+    }
+
+    [Test]
+    public async Task A_certificate_is_renewed_and_nginx_uses_it() =>
+        Assert.That(await ActAsync("RUN renew_certificate {\"website\":\"shop.test\"}"), Does.StartWith("The certificate was renewed"));
+
+    [Test]
+    public async Task The_log_of_a_container_is_emptied_while_it_runs()
+    {
+        await ActAsync("RUN trim_container_log {\"container\":\"docker:shop-db\"}");
+        Assert.That(await ShellAsync("stat -c %s $(docker inspect -f '{{.LogPath}}' shop-db)"), Is.EqualTo("0"));
+        Assert.That((await AskAsync("CHECK container_usage {}"))["entries"]!.ToJsonString(), Does.Contain("300.0 MB"));
+    }
+
+    [Test]
+    public async Task A_runaway_process_is_ended()
+    {
+        var pid = await ShellAsync("yes >/dev/null 2>&1 & echo $!");
+        await ActAsync($"CHECK processes {{}} RUN end_process {{\"pid\":\"{pid}\"}}");
+        await ShellAsync($"! grep -qs yes /proc/{pid}/comm");
+        Assert.That(await RefusedAsync($"CHECK processes {{}} RUN end_process {{\"pid\":\"{await ShellAsync("pidof dockerd")}\"}}"), Is.Not.Empty);
+    }
+
+    [Test]
+    public async Task Any_command_runs_exactly_as_it_was_shown()
+    {
+        Assert.That(await ActAsync("RUN run_command {\"command\":\"echo $HOME $((1+2)) '$x' > /home/shop/x; cat /home/shop/x; id -un\"}"), Is.EqualTo("Done. /root 3 $x\nroot"));
+        Assert.That(await ActAsync("RUN run_command {\"command\":\"exit 3\"}", succeeds: false), Does.Contain("exit code 3"));
+    }
+
+    [Test]
+    public async Task A_reboot_is_an_appointment_that_anybody_can_cancel()
+    {
+        Assert.That(await ActAsync("RUN reboot_server {}"), Does.StartWith("The server reboots at"));
+        await ShellAsync("test -f /run/systemd/shutdown/scheduled && shutdown -c");
+    }
+
+    [Test, Order(100)]
+    public async Task Security_updates_are_installed()
+    {
+        Assert.That(string.Join(' ', (await WatchAsync("updates"))!["lines"]!.AsArray()), Does.Contain("waiting:"));
+        var step = await ShellAsync("python3 /root/drive.py updates");
+        Assert.That(step, Does.Contain("\"step\": \"watching\"").And.Contain("security updates are installed"));
+        await UntilAsync(async () => string.Join(' ', (await WatchAsync("updates"))!["lines"]!.AsArray()).Contains("none waiting", StringComparison.Ordinal));
+        // A minute later, needrestart restarts the services that use the updated packages, and Guardkeep is one of them. It must come back.
+        await UntilAsync(async () => await ShellAsync("systemctl list-units --all --no-legend 'run-*' | grep -c needrestart || true") == "0");
+        await KnownAsync();
+    }
+}

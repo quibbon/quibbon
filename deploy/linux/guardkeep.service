@@ -1,0 +1,42 @@
+[Unit]
+Description=guardkeep server care
+After=network-online.target guardkeep-helper.socket guardkeep-helper.service
+Wants=network-online.target guardkeep-helper.service
+Requires=guardkeep-helper.socket
+
+[Service]
+Type=notify
+User=guardkeep
+Group=guardkeep
+ExecStart=/opt/guardkeep/guardkeep /etc/guardkeep/guardkeep.json --use-helper
+EnvironmentFile=-/etc/guardkeep/guardkeep.env
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/guardkeep/bundle
+StateDirectory=guardkeep
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+# This part talks to the network and the LLM, so it can do nothing to the server. What needs rights goes through guardkeep-helper.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

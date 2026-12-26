@@ -1,0 +1,104 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Guardkeep</RootNamespace>
+    <AssemblyName>guardkeep</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The dashboard is compiled in, so a published Guardkeep is one file that works from any directory. -->
+    <Content Remove="wwwroot\**" />
+    <EmbeddedResource Include="wwwroot\**" LogicalName="wwwroot/%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="Guardkeep.Tests" />
+    <ProjectReference Include="..\Guardkeep.Core\Guardkeep.Core.csproj" />
+  </ItemGroup>
+
+  <!-- "dotnet publish src/Guardkeep -r linux-x64" makes the package for one kind of server: one program that needs no .NET there, with the
+       installer and an example of the settings. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <!-- The .NET that goes into the package. Raise it with every security release, or install the newest SDK: the newer of the two counts. -->
+    <PackagedDotNet>10.0.16</PackagedDotNet>
+    <PublishSingleFile>true</PublishSingleFile>
+    <!-- Nothing in the package that a server does not need. -->
+    <DebugType>none</DebugType>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+    <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <PackageFolder>$(MSBuildThisFileDirectory)../../publish/</PackageFolder>
+    <PackageName>guardkeep-$(Version)-$(RuntimeIdentifier)</PackageName>
+    <PublishDir>$(PackageFolder)$(PackageName)/</PublishDir>
+    <PackageSystem>linux</PackageSystem>
+    <PackageSystem Condition="$(RuntimeIdentifier.StartsWith('win'))">windows</PackageSystem>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <None Include="../../deploy/$(PackageSystem)/*;../../deploy/guardkeep.$(PackageSystem).json;../../docs/install.md;../../docs/kits.md;../../LICENSE" Link="%(Filename)%(Extension)" CopyToPublishDirectory="Always" />
+    <None Include="../../deploy/licenses/*" Link="licenses/%(Filename)%(Extension)" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+
+  <!-- Line endings as on Linux also when Windows makes the package, because sha256sum and sh do not understand others. -->
+  <UsingTask TaskName="WriteForLinux" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <File ParameterType="System.String" Required="true" />
+      <Text ParameterType="System.String" />
+      <Template ParameterType="System.String" />
+      <Version ParameterType="System.String" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var text = Template == null ? Text + "\n" : System.IO.File.ReadAllText(Template).Replace("@VERSION@", Version);
+        System.IO.File.WriteAllText(File, text.Replace("\r\n", "\n"));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="ChooseDotNet" BeforeTargets="ProcessFrameworkReferences" Condition="'$(PackagedDotNet)' != '' and $([MSBuild]::VersionGreaterThan('$(PackagedDotNet)', '$(BundledNETCoreAppPackageVersion)'))">
+    <PropertyGroup>
+      <RuntimeFrameworkVersion>$(PackagedDotNet)</RuntimeFrameworkVersion>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="EmptyPackageFolder" BeforeTargets="PrepareForPublish" Condition="'$(RuntimeIdentifier)' != ''">
+    <RemoveDir Directories="$(PublishDir)" />
+  </Target>
+
+  <Target Name="PackServer" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' != ''">
+    <PropertyGroup>
+      <PackageFile>$(PackageName).tar.gz</PackageFile>
+      <PackageFile Condition="'$(PackageSystem)' == 'windows'">$(PackageName).zip</PackageFile>
+    </PropertyGroup>
+    <!-- The licences of .NET, from the very packages that went into the program. Without them there is no package. -->
+    <ItemGroup>
+      <DotNetPack Include="@(ResolvedRuntimePack->'%(PackageDirectory)')" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" Name="dotnet" />
+      <DotNetPack Include="@(ResolvedRuntimePack->'%(PackageDirectory)')" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.AspNetCore.App'" Name="aspnetcore" />
+    </ItemGroup>
+    <!-- One of them writes the ending in small letters. -->
+    <Copy Condition="Exists('%(DotNetPack.Identity)/LICENSE.TXT')" SourceFiles="%(DotNetPack.Identity)/LICENSE.TXT" DestinationFiles="$(PublishDir)licenses/%(DotNetPack.Name)-LICENSE.txt" />
+    <Copy Condition="!Exists('%(DotNetPack.Identity)/LICENSE.TXT')" SourceFiles="%(DotNetPack.Identity)/LICENSE.txt" DestinationFiles="$(PublishDir)licenses/%(DotNetPack.Name)-LICENSE.txt" />
+    <Copy SourceFiles="%(DotNetPack.Identity)/THIRD-PARTY-NOTICES.TXT" DestinationFiles="$(PublishDir)licenses/%(DotNetPack.Name)-THIRD-PARTY-NOTICES.txt" />
+    <Error Condition="!Exists('$(PublishDir)licenses/dotnet-LICENSE.txt') or !Exists('$(PublishDir)licenses/aspnetcore-LICENSE.txt')" Text="The licences of .NET are missing in the package." />
+    <!-- Only IIS needs it. -->
+    <Delete Files="$(PublishDir)aspnetcorev2_inprocess.dll" />
+    <ZipDirectory Condition="'$(PackageSystem)' == 'windows'" SourceDirectory="$(PublishDir)" DestinationFile="$(PackageFolder)$(PackageFile)" Overwrite="true" />
+    <Exec Condition="'$(PackageSystem)' == 'linux'" WorkingDirectory="$(PackageFolder)" Command="tar -czf $(PackageFile) $(PackageName)" />
+    <GetFileHash Files="$(PackageFolder)$(PackageFile)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="PackageHash" />
+    </GetFileHash>
+    <WriteForLinux File="$(PackageFolder)$(PackageFile).sha256" Text="$(PackageHash.ToLowerInvariant())  $(PackageFile)" />
+    <!-- Belongs into the release next to the packages. Each release has its own, which installs that version. -->
+    <WriteForLinux Condition="'$(PackageSystem)' == 'linux'" File="$(PackageFolder)get.sh" Template="$(MSBuildThisFileDirectory)../../deploy/get.sh" Version="$(Version)" />
+    <Message Importance="high" Text="Package: $([System.IO.Path]::GetFullPath('$(PackageFolder)$(PackageFile)'))" />
+  </Target>
+
+</Project>

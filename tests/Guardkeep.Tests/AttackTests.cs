@@ -1,0 +1,165 @@
+using Guardkeep.Actions;
+using Guardkeep.Attacks;
+using Guardkeep.Incidents;
+using Guardkeep.Metrics;
+using Guardkeep.Probes;
+using Guardkeep.Rules;
+
+namespace Guardkeep.Tests;
+
+public class AttackTests
+{
+    private const string Attacker = "203.0.113.9";
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 8, 0, 0, TimeSpan.Zero);
+
+    private static IEnumerable<Login> Failed(string address, int count, TimeSpan apart, TimeSpan ago = default) => Enumerable.Range(0, count).Select(i => new Login(Now - ago - apart * i, address, false));
+
+    private static Request Get(string path, int status = 404, string address = Attacker, double secondsAgo = 60, string? method = "GET", string agent = "Mozilla/5.0") => new(Now.AddSeconds(-secondsAgo), address, method, path, status, agent);
+
+    private static List<Attack> Find(IEnumerable<Login>? logins = null, IEnumerable<Request>? requests = null, params string[] ignore) =>
+        AttackRules.Find(logins ?? [], requests ?? [], new AttackSettings(), a => ignore.Contains(a.ToString()), Now);
+
+    private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+
+    [Test]
+    public void Guessing_passwords_is_found_fast_or_slow()
+    {
+        Assert.That(Find(Failed(Attacker, 5, Second)).Single().Title, Is.EqualTo("Possible attack from 203.0.113.9: password guessing"));
+        Assert.That(Find(Failed(Attacker, 50, 20 * Minute)), Has.Count.EqualTo(1), "slowly, over a day");
+        Assert.That(Find(Failed(Attacker, 4, Second)), Is.Empty, "a person who mistypes");
+        Assert.That(Find(Failed(Attacker, 5, Second, TimeSpan.FromHours(25))), Is.Empty, "a burst that is over");
+        Assert.That(Find(Failed(Attacker, 5, Second), null, Attacker), Is.Empty, "blocked already, or never to be blocked");
+    }
+
+    [Test]
+    public void A_login_after_guessing_is_another_problem_and_never_acts_alone()
+    {
+        var attack = Find([.. Failed(Attacker, 6, Second, Minute), new Login(Now, Attacker, true, "root", "password")]).Single();
+        Assert.That(attack, Has.Property("Key").EqualTo("attack:login:203.0.113.9").And.Property("MayActAlone").False);
+        Assert.That(attack.Details, Does.Contain("root with password at 2026-12-23 08:00:00Z"));
+    }
+
+    [Test]
+    public void A_network_that_guesses_together_is_found()
+    {
+        var logins = Enumerable.Range(1, 6).SelectMany(i => Failed($"203.0.113.{i}", 10, 30 * Minute)).ToList();
+        var attack = Find(logins).Single();
+        Assert.That(attack.Source, Is.EqualTo("203.0.113.0/24"));
+        Assert.That(attack.MayActAlone, Is.False);
+        Assert.That(Find(Enumerable.Range(1, 6).SelectMany(i => Failed($"2001:db8:0:1::{i}", 10, 30 * Minute))).Single().Source, Is.EqualTo("2001:db8:0:1::/64"));
+        Assert.That(Find(Enumerable.Range(1, 60).SelectMany(i => Failed($"203.0.113.{i}", 1, Minute))), Is.Empty, "many people of one provider");
+    }
+
+    [Test]
+    public void Scanners_are_found_and_visitors_are_not()
+    {
+        var scan = Find(null, [Get("/.env"), Get("/wp-login.php"), Get("/a/../../etc/passwd", 400)]).Single();
+        Assert.That(scan.Title, Does.EndWith("scanning the website for weak spots"));
+        Assert.That(scan.Details, Does.Contain("/.env").And.Contain("4xx: 3"));
+        Assert.That(Find(null, Enumerable.Range(0, 30).Select(i => Get($"/word{i}"))), Has.Count.EqualTo(1), "a list of words");
+
+        Assert.That(Find(null, Enumerable.Range(0, 20).Select(i => Get($"/old-page-{i}", agent: "Googlebot"))), Is.Empty, "a search engine with old links");
+        Assert.That(Find(null, Enumerable.Range(0, 500).Select(i => Get("/missing.png", secondsAgo: i))), Is.Empty, "one broken picture");
+        Assert.That(Find(null, [Get("/.env")]), Is.Empty);
+    }
+
+    [Test]
+    public void Floods_and_guessing_on_the_website_are_found()
+    {
+        Assert.That(Find(null, Enumerable.Range(0, 150).Select(i => Get("/", 200, secondsAgo: i * 0.05))).Single().Title, Does.EndWith("flooding the website"));
+        Assert.That(Find(null, Enumerable.Range(0, 150).Select(i => Get("/", 200, secondsAgo: i))), Is.Empty);
+        Assert.That(Find(null, Enumerable.Range(0, 30).Select(i => Get("/login", 401, secondsAgo: i, method: "POST"))).Single().Title, Does.EndWith("trying to get into the website"));
+        Assert.That(Find(null, Enumerable.Range(0, 10).Select(i => new Request(Now, Attacker, "", "", 0, Refused: true))).Single().Details, Does.Contain("nginx refused 10"));
+    }
+
+    [Test]
+    public void Log_lines_are_read_and_a_client_cannot_pretend_to_be_another()
+    {
+        static Request? Read(string line) => WebLog.Read(line, TimeZoneInfo.Utc);
+
+        var request = Read("""203.0.113.9 - - [23/Dec/2026:09:00:00 +0100] "GET /a?b HTTP/1.1" 404 153 "-" "curl/8" """)!;
+        Assert.That(request, Is.EqualTo(new Request(Now, Attacker, "GET", "/a?b", 404, "curl/8")));
+        Assert.That(Read("""::ffff:203.0.113.9 - - [23/Dec/2026:08:00:00 +0000] "\x16\x03\x01" 400 157 "-" "-" """)!, Has.Property("Method").Null.And.Property("Address").EqualTo(Attacker));
+        Assert.That(Read("""203.0.113.9 - 8.8.8.8 - - [23/Dec/2026:08:00:00 +0000] "GET / HTTP/1.1" 200 1""")!.Address, Is.EqualTo(Attacker), "the user name has spaces");
+        Assert.That(Read("""2026/12/23 08:00:00 [error] 7#7: *5 limiting requests, excess: 5.1 by zone "x", client: 203.0.113.9, server: a, request: "GET /, client: 8.8.8.8, HTTP/1.1" """)!, Is.EqualTo(new Request(Now, Attacker, "", "", 0, Refused: true)));
+        Assert.That(Read("8.8.8.8 is what somebody wrote in a form"), Is.Null);
+    }
+
+    [Test]
+    public void The_journal_is_read_with_the_oldest_first()
+    {
+        var logins = SshLog.ReadJournal($"""
+            {Now.ToUnixTimeSeconds()}.123456 web sshd-session[12]: Disconnected from invalid user admin 203.0.113.9 port 5 [preauth]
+            {Now.ToUnixTimeSeconds() - 9}.123456 web sshd[11]: Connection closed by authenticating user root 203.0.113.9 port 4 [preauth]
+            {Now.ToUnixTimeSeconds() - 10}.123456 web sshd[11]: Failed password for root from 203.0.113.9 port 4 ssh2
+            -- No entries --
+            """);
+        Assert.That(logins, Is.EqualTo(new[] { new Login(Now.AddSeconds(-10), Attacker, false), new Login(Now, Attacker, false) }));
+    }
+
+    [Test]
+    public async Task An_attack_leads_to_a_block_that_waits_for_a_person_and_ends_the_incident()
+    {
+        using var folder = new TempFolder();
+        var clock = new FakeClock { Now = Now };
+        var audit = new AuditLog(Path.Combine(folder.Path, "audit.jsonl"), clock);
+        var firewall = new FakeRunner();
+        using var blocks = new BlockList(new IptablesFirewall(firewall, () => true), Path.Combine(folder.Path, "blocks.json"), audit, clock);
+        var settings = new Settings();
+        settings.Attacks.Enabled = settings.Harness.Firewall.Enabled = true;
+        settings.Harness.DryRun = false;
+        // The documentation addresses of the other tests are fine here: only what NeverBlock lists is refused.
+        var neverBlock = new NeverBlock([]);
+        var harness = new Harness([new BlockAddressAction(settings.Harness.Firewall, blocks, neverBlock)], settings.Harness, audit, clock);
+        var store = new IncidentStore(Path.Combine(folder.Path, "incidents.json"));
+        var model = new ScriptedModel("""{"step":"diagnosis","check":"none","summary":"guessing","cause":"x","severity":"medium","actions":[{"action":"block_address","reason":"hostile","arguments":[{"name":"address","value":"203.0.113.9"}]}]}""");
+        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, model, settings.Llm, [], clock);
+        var engine = new RuleEngine(settings.Monitor, 4);
+
+        void Round()
+        {
+            var attacks = AttackRules.Find(Failed(Attacker, 9, Second), [], settings.Attacks, a => blocks.Active.Any(b => b.Address == a.ToString()), clock.Now);
+            desk.Apply(engine.Evaluate(Snap(attacks)), engine);
+        }
+
+        Round();
+        var incident = store.All.Single();
+        await desk.InvestigateAsync(incident.Id, default);
+        incident = store.Find(incident.Id)!;
+        Assert.That(incident.State, Is.EqualTo(IncidentState.WaitingForApproval));
+        Assert.That(firewall.Calls, Is.Empty);
+
+        Assert.That((await desk.ApproveAsync(incident.Id, incident.Proposals.Single().Id, "ale", default))!.Succeeded, Is.True);
+        Assert.That(blocks.Active.Single().Address, Is.EqualTo(Attacker));
+        Round();
+        Assert.That(store.All.Single().State, Is.EqualTo(IncidentState.Resolved));
+    }
+
+    [Test]
+    public void Many_attacks_do_not_flood_you_and_an_unreadable_log_changes_nothing()
+    {
+        var engine = new RuleEngine(new MonitorSettings(), 2);
+        var attacks = Enumerable.Range(1, 5).Select(i => new Attack($"203.0.113.{i}", "x", "y")).ToList();
+        Assert.That(engine.Evaluate(Snap(attacks)).Opened, Has.Count.EqualTo(2));
+        Assert.That(engine.Evaluate(Snap([.. attacks, new Attack("198.51.100.1", "x", "y", GotIn: true)])).Opened.Single().Key, Is.EqualTo("attack:login:198.51.100.1"));
+        Assert.That(engine.Evaluate(Snap(null)).ClosedKeys, Is.Empty);
+        Assert.That(engine.Evaluate(Snap([])).ClosedKeys, Has.Count.EqualTo(3));
+    }
+
+    [Test]
+    public async Task The_logs_are_read_once_a_minute()
+    {
+        var (clock, reader) = (new FakeClock { Now = Now }, new FakeAttacks { Found = null });
+        var watch = new AttackWatch(reader, clock);
+        Assert.That(await watch.LookAsync(default), Is.Null);
+        Assert.That(watch.Problem, Is.EqualTo("The journal cannot be read."));
+        reader.Found = [new Attack(Attacker, "x", "y")];
+        Assert.That(await watch.LookAsync(default), Is.Null, "not yet");
+        clock.Now += Minute;
+        Assert.That(await watch.LookAsync(default), Has.Count.EqualTo(1));
+        Assert.That(watch.Problem, Is.Null);
+    }
+
+    private static Snapshot Snap(IReadOnlyList<Attack>? attacks) => new(Now, new MachineMetrics(0, 0, 0, [], 0, 0), [], []) { Attacks = attacks };
+}

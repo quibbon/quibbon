@@ -1,0 +1,89 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Guardkeep.Actions;
+using Guardkeep.Attacks;
+using Guardkeep.Platform;
+using Guardkeep.Security;
+using Guardkeep.Watches;
+
+namespace Guardkeep.Helper;
+
+/// <summary>The helper cannot be reached or could not do its work.</summary>
+/// <param name="sent">The request had been sent, so nobody knows how far the helper got.</param>
+public sealed class HelperException(string message, bool sent = false) : IOException(message)
+{
+    public bool Sent => sent;
+}
+
+public enum HelperOperation
+{
+    Check,
+    Plan,
+    Execute,
+    Blocks,
+    Unblock,
+
+    /// <summary>The state of one monitored service or container.</summary>
+    ServiceState,
+
+    /// <summary>The attacks that the logs show now.</summary>
+    Attacks,
+
+    /// <summary>What the watches found. With the name <c>wait</c>, after all of them looked once.</summary>
+    Watches,
+
+    /// <summary>What Guardkeep switched off and can switch on again.</summary>
+    Changes,
+    Undo,
+}
+
+/// <param name="Settings">The sender's <see cref="HelperProtocol.Fingerprint"/>.</param>
+/// <param name="Name">The check, the action, the address to unblock, or the change to undo.</param>
+public sealed record HelperRequest(HelperOperation Operation, string Settings, string Name = "")
+{
+    public Dictionary<string, string> Arguments { get; init; } = [];
+    public List<string> Evidence { get; init; } = [];
+    public string Preview { get; init; } = "";
+    public string By { get; init; } = "";
+}
+
+/// <param name="Refused">The request is not allowed.</param>
+/// <param name="Failed">The request is allowed but something went wrong.</param>
+public sealed record HelperResponse(string? Refused = null, string? Failed = null)
+{
+    public bool Succeeded { get; init; }
+
+    /// <summary>The output of a check, the preview of an action, or what an action did.</summary>
+    public string Text { get; init; } = "";
+    public string Estimate { get; init; } = "";
+    public List<Block> Blocks { get; init; } = [];
+    public List<ServerChange> Changes { get; init; } = [];
+    public List<Attack> Attacks { get; init; } = [];
+    public WatchReport? Watches { get; init; }
+
+    /// <summary>See <see cref="ActionResult.DoneAt"/>.</summary>
+    public DateTimeOffset? DoneAt { get; init; }
+}
+
+/// <summary>One request and one response per connection, each as its length and then JSON.</summary>
+public static class HelperProtocol
+{
+    public const string Wait = "wait";
+
+    public static string DefaultEndpoint => OperatingSystem.IsWindows() ? "guardkeep-helper" : "/run/guardkeep/helper.sock";
+
+    /// <summary>Both sides describe actions from their own copy of the settings. This tells whether the copies are the same, so that nobody
+    /// sees "dry run" while the helper is live.</summary>
+    public static string Fingerprint(Settings settings) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { settings.Harness, 
+            settings.Monitor.Services, settings.Diagnostics, settings.Attacks, settings.Monitor.Backups, settings.Monitor.System, settings.Monitor.Security, settings.Monitor.Containers, settings.Monitor.WebErrors, settings.Monitor.WebConfiguration, Kits = settings.KitPlaces,
+            // The action that renews a certificate knows them by these.
+            Websites = settings.Monitor.Websites.Select(w => new { w.Name, w.Url, w.Service }),
+        })));
+
+    public static Task WriteAsync<T>(Stream stream, T message, CancellationToken cancellation) => Frames.WriteAsync(stream, message, null, cancellation);
+
+    /// <exception cref="IOException">The other side hung up.</exception>
+    /// <exception cref="JsonException">This is not a message.</exception>
+    public static Task<T> ReadAsync<T>(Stream stream, CancellationToken cancellation) => Frames.ReadAsync<T>(stream, null, Timeout.InfiniteTimeSpan, cancellation);
+}

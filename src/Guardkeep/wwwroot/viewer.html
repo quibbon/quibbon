@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your servers · {product}</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main id="viewer">
+  <p class="brand"><img src="/icon.svg" alt="" width="28" height="28">{product}</p>
+  <h1>Your servers</h1>
+  <div id="list" class="card"></div>
+  <p class="quiet">Each dashboard asks once for its own token. <code>sudo guardkeep token</code> on that server shows it.</p>
+  <form id="add" class="card">
+    <h2>Add a server</h2>
+    <p>1. Run this on the server, where {product} is installed:</p>
+    <pre id="command"></pre>
+    <p class="quiet">The id at the end belongs to this PC. It is not secret. On Windows, docs/install.md has the command.</p>
+    <p>2. Paste the line that the command shows:</p>
+    <div class="stack">
+      <input id="name" aria-label="Name" placeholder="Name, such as home" maxlength="41" pattern="[a-z0-9][a-z0-9\-]*" title="Small letters, digits and dashes" autocomplete="off" required>
+      <input id="line" aria-label="Line from the server" placeholder="Line from the server" maxlength="400" autocomplete="off" required>
+      <button class="primary">Add</button>
+    </div>
+    <p id="message" class="bad" role="alert"></p>
+  </form>
+</main>
+<script src="/viewer.js"></script>
+</body>
+</html>

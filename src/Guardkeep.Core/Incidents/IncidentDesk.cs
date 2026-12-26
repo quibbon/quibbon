@@ -1,0 +1,445 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Threading.Channels;
+using Guardkeep.Actions;
+using Guardkeep.Attacks;
+using Guardkeep.Llm;
+using Guardkeep.Probes;
+using Guardkeep.Rules;
+using Guardkeep.Security;
+using Guardkeep.Watches;
+
+namespace Guardkeep.Incidents;
+
+/// <summary>Tells people about an incident. It must not throw, and must not hold things up.</summary>
+public interface INotifier
+{
+    /// <param name="askApproval">The pending proposals wait for a person, so offer to approve them.</param>
+    void Notify(Incident incident, string headline, bool askApproval);
+
+    /// <summary>It keeps a record, so it hears also of problems whose messages are switched off.</summary>
+    bool IsRecord => false;
+}
+
+/// <summary>
+/// Takes an incident from the first alert to its end: queue, investigation by the LLM, proposals, approval, action, and the check by the
+/// rules whether it helped. Investigations run one at a time, which suits a local model.
+/// </summary>
+/// <param name="subject">Tells the LLM what is looked after, when it is not just this server.</param>
+public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null)
+{
+    private static readonly TimeSpan VerifyFor = TimeSpan.FromMinutes(3);
+
+    private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
+
+    /// <summary>Runs of routines that do not wait for the LLM any longer.</summary>
+    private readonly Channel<string> _plain = Channel.CreateUnbounded<string>();
+    private readonly Queue<DateTimeOffset> _started = [];
+    private readonly Lock _automationLock = new();
+    private readonly List<INotifier> _notifiers = notifiers.ToList();
+
+    // ---- What happens from outside ----
+
+    /// <summary>Opens incidents for new problems, resolves those whose problem is gone, and gives up waiting for actions that did not help.</summary>
+    /// <param name="overview">The state of the server at that moment, which saves the LLM its first question.</param>
+    public void Apply(RuleChanges changes, RuleEngine rules, string overview = "")
+    {
+        foreach (var key in changes.ClosedKeys)
+            if (store.FindOpen(key) is { } gone && Resolve(gone.Id, "The problem is gone.") is { } resolved)
+                Notify(resolved, "Resolved");
+
+        foreach (var problem in changes.Opened)
+        {
+            var allowed = TakeInvestigation();
+            var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone };
+            if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when the problem was found", overview));
+            if (!allowed)
+                incident = (incident with { State = IncidentState.NeedsYou }).With(Note($"Not investigated: the limit of {settings.MaxInvestigationsPerHour} automatic investigations per hour is reached."));
+            store.Add(incident);
+            Notify(incident, "New problem");
+            if (allowed) _queue.Writer.TryWrite(incident.Id);
+        }
+
+        foreach (var waiting in store.All.Where(i => i is { State: IncidentState.Verifying, RuleKey: not null } && clock.GetUtcNow() - i.ActedAt > VerifyFor && rules.IsOpen(i.RuleKey)))
+            if (store.TryUpdate(waiting.Id, i => i.State != IncidentState.Verifying ? null : (i with { State = IncidentState.NeedsYou }).With(Note("The action ran, but the problem is still there."))) is { } failed)
+                Notify(failed, "Still not fixed");
+
+        if (clock.GetUtcNow() - model.AwaySince > LlmAwayException.Patience)
+            foreach (var queued in store.All.Where(i => i.State == IncidentState.Queued))
+                if (IsRoutineWithoutReport(queued)) _plain.Writer.TryWrite(queued.Id);
+                else if (store.TryUpdate(queued.Id, i => i.State != IncidentState.Queued ? null : (i with { State = IncidentState.NeedsYou, WaitsForLlm = true }).With(Note(LlmAwayException.Explanation))) is { } stuck)
+                    Notify(stuck, LlmAwayException.Explanation);
+    }
+
+    /// <summary>A person asks something that is not about an open incident.</summary>
+    /// <param name="overview">The state at that moment, which saves the LLM its first question.</param>
+    public Incident Ask(string question, string overview = "")
+    {
+        question = Text.Clean(question).Trim();
+        var incident = Create(null, Text.OneLine(question, 80), new Entry(clock.GetUtcNow(), EntryKind.Person, "", question));
+        if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when you asked", overview));
+        store.Add(incident);
+        _queue.Writer.TryWrite(incident.Id);
+        return incident;
+    }
+
+    /// <summary>Starts a run of an automation. Proposals that still wait from its earlier runs are replaced by this one.</summary>
+    /// <param name="notice">What else its report should mention.</param>
+    /// <returns>Null when its last run is not finished.</returns>
+    public Incident? Run(AutomationSettings automation, string overview = "", string notice = "")
+    {
+        lock (_automationLock)
+        {
+            var earlier = store.All.Where(i => i.Automation == automation.Name).ToList();
+            if (earlier.Any(i => i.State is IncidentState.Queued or IncidentState.Investigating || IsStuck(i) || i.Proposals.Any(p => p.State == ProposalState.Running))) return null;
+            foreach (var old in earlier.Where(i => i.State == IncidentState.WaitingForApproval))
+                store.TryUpdate(old.Id, i => i.Proposals.Any(p => p.State == ProposalState.Running) ? null : Settle(i.ExpirePending().With(Note("A newer run replaced the proposals that were waiting."))));
+            // Otherwise an LLM that fails for a week leaves seven runs that seem to need somebody.
+            foreach (var old in earlier.Where(i => i.State == IncidentState.NeedsYou))
+                store.TryUpdate(old.Id, i => i.State != IncidentState.NeedsYou ? null : Settle(i.With(Note("A newer run took its place."))));
+
+            var incident = Create(null, automation.Name, new Entry(clock.GetUtcNow(), EntryKind.Task, "", Routine.TaskOf(automation))) with
+            {
+                Automation = automation.Name, Kind = automation.Kind, Reports = automation.Reports, MayActAlone = automation.MayAct,
+            };
+            if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when the run started", overview));
+            if (automation.Kind == Routine.Security) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "problems found by the rules of Guardkeep", Routine.Recent(store.All, clock.GetUtcNow())));
+            if (notice.Length > 0 && automation.Kind == Routine.Security) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "updates of Guardkeep", notice));
+            store.Add(incident);
+            _queue.Writer.TryWrite(incident.Id);
+            return incident;
+        }
+    }
+
+    /// <summary>A person says something about an incident, which starts a new round of investigation.</summary>
+    public bool Say(string id, string message)
+    {
+        var updated = store.TryUpdate(id, i => i.State is IncidentState.Queued or IncidentState.Investigating ? null
+            : (i.ExpirePending() with { State = IncidentState.Queued, MayActAlone = false }).With(new Entry(clock.GetUtcNow(), EntryKind.Person, "", Text.Clean(message).Trim())));
+        return updated is not null && _queue.Writer.TryWrite(id);
+    }
+
+    public bool Decline(string id, string proposalId, string by) => store.TryUpdate(id, i =>
+    {
+        if (i.Proposals.Find(p => p.Id == proposalId && p.State == ProposalState.Pending) is not { } proposal) return null;
+        return Settle(i.With(proposal with { State = ProposalState.Declined }).With(Note($"{by} declined {proposal.Action}.")));
+    }) is not null;
+
+    /// <summary>Runs one proposal. Returns null when it is not waiting any more, so a second press does nothing.</summary>
+    public async Task<ActionResult?> ApproveAsync(string id, string proposalId, string by, CancellationToken cancellation)
+    {
+        Proposal? proposal = null;
+        var taken = store.TryUpdate(id, i =>
+        {
+            proposal = i.Proposals.Find(p => p.Id == proposalId && p.State == ProposalState.Pending);
+            return proposal is null ? null : i.With(proposal with { State = ProposalState.Running });
+        });
+        if (taken is null || proposal is null) return null;
+
+        ActionResult result;
+        try
+        {
+            result = await harness.ExecuteAsync(proposal.Action, proposal.Arguments, proposal.Preview, ContextOf(taken), by, cancellation);
+        }
+        catch (Exception e)
+        {
+            Finish(new ActionResult(false, e is OperationCanceledException ? "Interrupted because Guardkeep is stopping. Check the server's state." : $"Unexpected error: {e.Message}"));
+            throw;
+        }
+
+        Finish(result);
+        return result;
+
+        void Finish(ActionResult outcome)
+        {
+            var updated = store.TryUpdate(id, i =>
+            {
+                var next = i.With(proposal with { State = outcome.Succeeded ? ProposalState.Succeeded : ProposalState.Failed, Result = outcome.Message })
+                    .With(new Entry(clock.GetUtcNow(), EntryKind.Action, $"{proposal.Action}, approved by {by}: {(outcome.Succeeded ? "done" : "failed")}", $"{proposal.Preview}\n{outcome.Message}"));
+                if (outcome.Succeeded && !harness.DryRun) next = next with { ActedAt = outcome.DoneAt ?? clock.GetUtcNow() };
+                return i.State == IncidentState.Resolved ? next : Settle(next);
+            });
+            if (updated is not null) Notify(updated, $"{(outcome.Succeeded ? "Action done" : "Action failed")}: {outcome.Message}");
+        }
+    }
+
+    public Incident? Resolve(string id, string note) => store.TryUpdate(id, i => i.State == IncidentState.Resolved ? null
+        : (i.ExpirePending() with { State = IncidentState.Resolved, ResolvedAt = clock.GetUtcNow() }).With(Note(note)));
+
+    // ---- The investigation ----
+
+    /// <summary>Works through the queue until cancelled.</summary>
+    public async Task RunAsync(CancellationToken cancellation)
+    {
+        Recover();
+        // When one of them ends with an error, so does the other.
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        var loops = new[] { InvestigateAllAsync(both.Token), ReportAllAsync(both.Token) };
+        await Task.WhenAny(loops);
+        await both.CancelAsync();
+        await Task.WhenAll(loops);
+    }
+
+    private async Task ReportAllAsync(CancellationToken cancellation)
+    {
+        await foreach (var id in _plain.Reader.ReadAllAsync(cancellation)) await InvestigateAsync(id, cancellation, askLlm: false);
+    }
+
+    private async Task InvestigateAllAsync(CancellationToken cancellation)
+    {
+        await foreach (var id in _queue.Reader.ReadAllAsync(cancellation))
+        {
+            // Until then it stays in the queue, where the end of the problem still closes it.
+            await model.WhenHereAsync(cancellation);
+            await InvestigateAsync(id, cancellation);
+        }
+    }
+
+    internal async Task InvestigateAsync(string id, CancellationToken cancellation, bool askLlm = true)
+    {
+        if (store.TryUpdate(id, i => i.State == IncidentState.Queued || IsStuck(i) ? i with { State = IncidentState.Investigating, WaitsForLlm = false } : null) is not { } incident) return;
+        try
+        {
+            incident = await DiagnoseAsync(id, askLlm, cancellation);
+        }
+        catch (LlmException e) when (store.Find(id) is { } run && IsRoutineWithoutReport(run))
+        {
+            incident = await ReportAsync(run, e is LlmAwayException ? "The hub's LLM cannot be reached." : e.Message, cancellation);
+        }
+        catch (LlmAwayException e)
+        {
+            incident = store.TryUpdate(id, i => i.State != IncidentState.Investigating ? null : (i with { State = IncidentState.NeedsYou, WaitsForLlm = true }).With(Note(e.Message)));
+            _queue.Writer.TryWrite(id);
+        }
+        catch (LlmException e)
+        {
+            incident = store.TryUpdate(id, i => i.State != IncidentState.Investigating ? null : (i with { State = IncidentState.NeedsYou }).With(Note($"The investigation stopped. {e.Message}")));
+        }
+
+        if (incident is not null) incident = await OfferToAcceptAsync(incident, cancellation);
+        if (incident is null) return; // Resolved in the meantime.
+
+        // Only a rule, or an automation that is allowed to, may lead to an action without a person. The answer to a question waits.
+        var pending = new Queue<Proposal>(incident.Proposals.Where(p => p.State == ProposalState.Pending));
+        var automatic = incident.MayActAlone && model.MayStartActions && pending.TryPeek(out var first) && harness.TryTakeAutomaticRun(first.Action);
+        if (incident.IsQuiet)
+        {
+            if (incident.Reports) Notify(incident, "Report");
+        }
+        else
+            Notify(incident, pending.Count == 0 ? "Diagnosis" : automatic ? "Diagnosis, acting automatically" : "Waiting for your approval", askApproval: pending.Count > 0 && !automatic);
+        while (automatic)
+        {
+            var result = await ApproveAsync(id, pending.Dequeue().Id, "automatic mode", cancellation);
+            automatic = result is { Succeeded: true } && pending.TryPeek(out var next) && harness.TryTakeAutomaticRun(next.Action);
+        }
+
+        if (pending.Count > 0 && store.Find(id) is { State: IncidentState.WaitingForApproval } left && left.Proposals.All(p => p.State != ProposalState.Running) && left.Entries.Count > incident.Entries.Count)
+            Notify(left, "Waiting for your approval", askApproval: true);
+    }
+
+    /// <summary>Whether a new account or port is intended is something only a person knows. So the question is always there, with an LLM or without.</summary>
+    private async Task<Incident?> OfferToAcceptAsync(Incident incident, CancellationToken cancellation)
+    {
+        const string prefix = $"{WatchResult.KeyPrefix}{SecurityWatch.Name}:";
+        if (incident.RuleKey?.StartsWith(prefix, StringComparison.Ordinal) != true) return incident;
+        var offered = (await PlanAsync([new SuggestedAction(AcceptChangeAction.ActionName, new Dictionary<string, string> { [AcceptChangeAction.Change] = incident.RuleKey[prefix.Length..] }, "Approve this only if you made the change yourself or expected it.")], ContextOf(incident), cancellation)).Proposals;
+        if (offered.Count == 0) return incident;
+        return store.TryUpdate(incident.Id, i =>
+        {
+            if (i.State is IncidentState.Resolved or IncidentState.Queued or IncidentState.Investigating) return null;
+            var with = i.Proposals.Any(p => p.State == ProposalState.Pending && p.Preview == offered[0].Preview) ? i : i with { Proposals = i.Proposals.AddRange(offered) };
+            // It still waits for the LLM.
+            return IsStuck(with) ? with : Settle(with);
+        });
+    }
+
+    private async Task<Incident?> DiagnoseAsync(string id, bool askLlm, CancellationToken cancellation)
+    {
+        var (checks, actions) = (probes.All, harness.Available);
+        var system = Prompt.System(checks, actions, subject?.Invoke());
+        // The server's state is a moment old at most, so the same check again would only cost time. Small models like to go in circles.
+        var done = new HashSet<string>();
+        var circling = false;
+        if (store.Find(id) is { Diagnosis: null, RuleKey: { } rule })
+            foreach (var (check, arguments) in firstChecks.For(rule))
+            {
+                done.Add(Describe(check, arguments));
+                Append(id, await CheckAsync(check, arguments, "", cancellation));
+            }
+
+        if (store.Find(id) is { } routine && IsRoutineWithoutReport(routine)) await CollectAsync(routine, done, cancellation);
+        if (!askLlm) throw new LlmAwayException();
+
+        for (var left = settings.MaxSteps; left > 0; left--)
+        {
+            if (store.Find(id) is not { State: IncidentState.Investigating } incident) return null;
+            var mustConclude = left == 1 || circling;
+            var answer = await model.AnswerAsync(new LlmRequest(system, Prompt.History(incident, mustConclude), NextStep.Schema(checks, actions, mustConclude)), cancellation);
+
+            NextStep step;
+            try
+            {
+                step = NextStep.Parse(answer);
+            }
+            catch (FormatException e)
+            {
+                Append(id, new Entry(clock.GetUtcNow(), EntryKind.Rejected, "", e.Message));
+                continue;
+            }
+
+            if (step.Check is { } check)
+            {
+                var description = Describe(check, step.CheckArguments);
+                circling = !done.Add(description);
+                Append(id, circling ? new Entry(clock.GetUtcNow(), EntryKind.Rejected, "", $"You already have the result of {description}.") : await CheckAsync(check, step.CheckArguments, step.LookingFor, cancellation));
+                continue;
+            }
+
+            var (proposals, rejections) = await PlanAsync(step.Actions, ContextOf(incident), cancellation);
+            if (rejections.Count > 0 && left > 1)
+            {
+                Append(id, new Entry(clock.GetUtcNow(), EntryKind.Rejected, "", string.Join('\n', rejections)));
+                continue;
+            }
+
+            var diagnosis = new Diagnosis(step.Summary, step.Cause, step.Severity) { Steps = step.Steps };
+            return store.TryUpdate(id, i => i.State != IncidentState.Investigating ? null
+                : Settle((i with { Diagnosis = diagnosis, Proposals = i.Proposals.AddRange(proposals) })
+                    .With(new Entry(clock.GetUtcNow(), EntryKind.Diagnosis, "", diagnosis.Describe()))));
+        }
+
+        throw new LlmException($"The model gave no diagnosis within {settings.MaxSteps} steps.");
+    }
+
+    /// <summary>The facts of a routine. After a restart of Guardkeep, those that are there already are not collected again.</summary>
+    private async Task CollectAsync(Incident run, HashSet<string> done, CancellationToken cancellation)
+    {
+        foreach (var (check, arguments) in firstChecks.ForRoutine(run.Kind))
+        {
+            var description = Describe(check, arguments);
+            if (done.Add(description) && !run.Entries.Any(e => e.Kind == EntryKind.Check && e.Title == description)) Append(run.Id, await CheckAsync(check, arguments, "", cancellation));
+        }
+
+        const string title = "what cleaning up would free";
+        if (run.Kind != Routine.Cleanup || run.Entries.Any(e => e.Title == title)) return;
+        var cleanups = await CleanupsAsync(run, cancellation);
+        Append(run.Id, new Entry(clock.GetUtcNow(), EntryKind.Check, title, cleanups.Count == 0 ? "No cleanup target has files to delete now." : string.Join('\n', cleanups.Select(c => $"Can be cleaned: {c.Arguments[Routine.CleanTarget]}, {c.Estimate}"))));
+    }
+
+    /// <summary>A proposal for each cleanup target that has something to delete.</summary>
+    private async Task<List<Proposal>> CleanupsAsync(Incident run, CancellationToken cancellation)
+    {
+        var targets = harness.Available.FirstOrDefault(a => a.Name == Routine.CleanAction)?.Parameters.First(p => p.Name == Routine.CleanTarget).Choices ?? [];
+        var suggestions = targets.Select(t => new SuggestedAction(Routine.CleanAction, new Dictionary<string, string> { [Routine.CleanTarget] = t }, "The settings list this as safe to clean.")).ToList();
+        return (await PlanAsync(suggestions, ContextOf(run), cancellation)).Proposals;
+    }
+
+    /// <summary>Ends a run of a routine without the LLM: with the facts, and with the cleanups that the settings know.</summary>
+    private async Task<Incident?> ReportAsync(Incident run, string why, CancellationToken cancellation)
+    {
+        var proposals = run.Kind == Routine.Cleanup ? await CleanupsAsync(run, cancellation) : [];
+        var note = $"These are only the numbers, because no LLM looked at them. {why}";
+        return store.TryUpdate(run.Id, i => i.State != IncidentState.Investigating ? null
+            : Settle((i with { Diagnosis = new Diagnosis($"{Routine.Report(i)}\n{note}", "", "low"), Proposals = i.Proposals.AddRange(proposals) })
+                .With(new Entry(clock.GetUtcNow(), EntryKind.Diagnosis, "", $"{Routine.Report(i)}\n\n{note}"))));
+    }
+
+    private async Task<Entry> CheckAsync(string check, IReadOnlyDictionary<string, string> arguments, string lookingFor, CancellationToken cancellation)
+    {
+        try
+        {
+            var output = await probes.RunAsync(check, arguments, cancellation);
+            return new Entry(clock.GetUtcNow(), EntryKind.Check, $"{Describe(check, arguments)}{(lookingFor.Length > 0 ? $", to find out: {lookingFor}" : "")}", output);
+        }
+        catch (RejectedException e)
+        {
+            return new Entry(clock.GetUtcNow(), EntryKind.Rejected, "", e.Message);
+        }
+    }
+
+    private async Task<(List<Proposal> Proposals, List<string> Rejections)> PlanAsync(IReadOnlyList<SuggestedAction> suggestions, ActionContext context, CancellationToken cancellation)
+    {
+        var proposals = new List<Proposal>();
+        var rejections = new List<string>();
+        foreach (var suggestion in suggestions)
+        {
+            try
+            {
+                var plan = await harness.PlanAsync(suggestion.Action, suggestion.Arguments, context, cancellation);
+                if (proposals.Any(p => p.Preview == plan.Preview)) continue;
+                proposals.Add(new Proposal(RandomNumberGenerator.GetHexString(8, lowercase: true), suggestion.Action, suggestion.Arguments, suggestion.Reason, plan.Preview, plan.Estimate));
+            }
+            catch (RejectedException e)
+            {
+                rejections.Add($"Action {Text.OneLine(suggestion.Action, 60)}: {e.Message}");
+            }
+        }
+
+        return (proposals, rejections);
+    }
+
+    // ---- Small pieces ----
+
+    private static string Describe(string check, IReadOnlyDictionary<string, string> arguments) =>
+        $"{Text.OneLine(check, 60)}({string.Join(", ", arguments.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => $"{Text.OneLine(a.Key, 30)}={Text.OneLine(a.Value, 60)}"))})";
+
+    private static bool IsStuck(Incident incident) => incident is { State: IncidentState.NeedsYou, WaitsForLlm: true };
+
+    /// <summary>It can end without the LLM. A later question about it cannot.</summary>
+    private static bool IsRoutineWithoutReport(Incident incident) => incident is { Kind.Length: > 0, Diagnosis: null };
+
+    /// <summary>The state that fits what is left to do.</summary>
+    private static Incident Settle(Incident incident) => incident with
+    {
+        State = incident.Proposals.Any(p => p.State is ProposalState.Pending or ProposalState.Running) ? IncidentState.WaitingForApproval
+            : incident.RuleKey is null ? IncidentState.Answered
+            : incident.Proposals.LastOrDefault(p => p.State is ProposalState.Succeeded or ProposalState.Failed) is { State: ProposalState.Succeeded } && incident.ActedAt is not null ? IncidentState.Verifying
+            : IncidentState.NeedsYou,
+    };
+
+    private static ActionContext ContextOf(Incident incident) => new(
+    [
+        // The title of an attack names the attacker, and nothing in it was written by a stranger.
+        .. incident.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true ? [incident.Title] : Array.Empty<string>(),
+        .. incident.Entries.Where(e => e.Kind == EntryKind.Check).Select(e => e.Text),
+    ]);
+
+    private void Append(string id, Entry entry) => store.TryUpdate(id, i => i.With(entry));
+
+    private Entry Note(string text) => new(clock.GetUtcNow(), EntryKind.Note, "", text);
+
+    private Incident Create(string? ruleKey, string title, Entry first) =>
+        new Incident(RandomNumberGenerator.GetHexString(8, lowercase: true), ruleKey, title, clock.GetUtcNow(), RandomNumberGenerator.GetHexString(12, lowercase: true)).With(first);
+
+    private bool TakeInvestigation()
+    {
+        var now = clock.GetUtcNow();
+        while (_started.TryPeek(out var oldest) && now - oldest >= TimeSpan.FromHours(1)) _started.Dequeue();
+        if (_started.Count >= settings.MaxInvestigationsPerHour) return false;
+        _started.Enqueue(now);
+        return true;
+    }
+
+    /// <summary>Picks up what a stop of Guardkeep interrupted. An action that was running is never repeated by itself.</summary>
+    private void Recover()
+    {
+        foreach (var incident in store.All)
+        {
+            if (incident.Proposals.Any(p => p.State == ProposalState.Running))
+                store.TryUpdate(incident.Id, i => Settle(i with
+                {
+                    Proposals = i.Proposals.Select(p => p.State == ProposalState.Running ? p with { State = ProposalState.Failed, Result = "Guardkeep stopped while this was running. Check the server's state." } : p).ToImmutableList(),
+                }));
+            if (IsStuck(incident)) _queue.Writer.TryWrite(incident.Id);
+            if (incident.State is IncidentState.Queued or IncidentState.Investigating && store.TryUpdate(incident.Id, i => i with { State = IncidentState.Queued }) is not null)
+                _queue.Writer.TryWrite(incident.Id);
+        }
+    }
+
+    private void Notify(Incident incident, string headline, bool askApproval = false)
+    {
+        var silent = switches?.IsSilent(incident.RuleKey) == true;
+        foreach (var notifier in _notifiers.Where(n => !silent || n.IsRecord)) notifier.Notify(incident, headline, askApproval);
+    }
+}

@@ -1,0 +1,27 @@
+[Unit]
+Description=guardkeep helper with the rights for the configured actions
+Requires=guardkeep-helper.socket
+After=guardkeep-helper.socket
+# Both read the settings at the start, so they restart together.
+PartOf=guardkeep.service
+
+[Service]
+Type=notify
+ExecStart=/opt/guardkeep/guardkeep /etc/guardkeep/guardkeep.json --helper
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/guardkeep-helper/bundle
+StateDirectory=guardkeep-helper
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+# It restarts services, edits configuration files and sets firewall rules, so it runs as root. These limits take away what it
+# does not need for that. ProtectSystem is not set, because the files it may edit are up to you.
+ProtectHome=read-only
+PrivateTmp=no
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictNamespaces=yes

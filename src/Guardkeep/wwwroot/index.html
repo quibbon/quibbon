@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{product}</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main id="login" hidden>
+  <form id="login-form">
+    <p class="brand"><img src="/icon.svg" alt="" width="28" height="28">{product}</p>
+    <h1 id="login-title">Sign in</h1>
+    <label for="token">Dashboard token</label>
+    <input id="token" type="password" autocomplete="current-password" required>
+    <button class="primary">Open dashboard</button>
+    <p id="login-error" class="bad" role="alert"></p>
+    <p class="quiet">Every server has a token of its own. To see it, run this on <span id="login-server">the server</span>:</p>
+    <pre>sudo guardkeep token</pre>
+    <p class="quiet">On a Windows server it is in <code>C:\ProgramData\guardkeep\data\dashboard-token</code>.</p>
+  </form>
+  <form id="phone-form" hidden>
+    <p class="brand"><img src="/icon.svg" alt="" width="28" height="28">{product}</p>
+    <h1 id="phone-title">Sign in</h1>
+    <p id="phone-text" class="quiet"></p>
+    <button class="primary" id="phone-go">Sign in</button>
+    <p id="phone-error" class="bad" role="alert"></p>
+  </form>
+</main>
+<div id="app" hidden>
+  <nav id="side" aria-label="Servers">
+    <p class="brand"><img src="/icon.svg" alt="" width="24" height="24">{product}</p>
+    <div id="side-list"></div>
+    <div id="phone-push" hidden><button id="push" class="plain"></button><button id="push-test" class="plain" hidden>Send a test</button><p id="push-note" class="quiet" role="status"></p></div>
+    <div id="side-foot"><span class="quiet"><span id="version"></span><a href="{source}" target="_blank" rel="noopener noreferrer">Source code, AGPL-3.0</a></span><button id="logout" class="plain">Sign out</button></div>
+  </nav>
+  <button id="shade" aria-label="Close the menu" tabindex="-1"></button>
+  <div id="main">
+    <div id="top"><button id="menu" class="plain" aria-label="Menu" aria-controls="side" aria-expanded="false"><span></span></button><b id="top-title"></b><span id="top-waiting"></span></div>
+    <p id="offline" class="notice wrong" role="alert" hidden>No connection to {product}. The values below are old. Trying again…</p>
+    <p id="helper-problem" class="notice wrong" role="alert" hidden></p>
+    <p id="blocking-problem" class="notice wrong" role="alert" hidden></p>
+    <p id="update-notice" class="notice" hidden></p>
+    <main id="page">
+      <header id="head"></header>
+      <div id="tabs" role="navigation" aria-label="Parts of this server"></div>
+      <form id="ask-form">
+        <label for="ask" class="unseen" id="ask-label"></label>
+        <input id="ask" maxlength="4000" required autocomplete="off"><button class="primary">Ask AI</button>
+      </form>
+      <div id="content"></div>
+    </main>
+  </div>
+  <aside id="panel" aria-label="Investigation" hidden>
+    <header id="panel-head"></header>
+    <div id="panel-body" tabindex="0"></div>
+    <form id="reply-form"><label for="reply" class="unseen">Ask or give a hint</label><input id="reply" maxlength="4000" required autocomplete="off" placeholder="Ask or give a hint"><button class="primary">Send</button></form>
+  </aside>
+</div>
+<dialog id="add" aria-labelledby="add-title">
+  <form id="add-form" method="dialog">
+    <h2 id="add-title">Add a server</h2>
+    <p>1. Run this on the server, where {product} is installed:</p>
+    <div id="add-command"></div>
+    <div id="add-calls">
+      <p class="quiet">The hub then calls the server. If the server is behind a router, let it call the hub instead, with the address of the hub in place of HUB:</p>
+      <div id="add-command-calls"></div>
+    </div>
+    <p class="quiet">With <code>--manage</code> at the end, you can also approve fixes for it here. On Windows, docs/install.md has the command.</p>
+    <p class="quiet">Unless the server has an LLM of its own, it uses the one of this hub. Parts of its logs then go there, also when that LLM is an outside service.</p>
+    <p>2. Give it a name, and paste the line that the command shows:</p>
+    <label for="new-name">Name</label>
+    <input id="new-name" maxlength="41" placeholder="web1" required pattern="[a-z0-9][a-z0-9.\-]*" title="Small letters, digits, dots and dashes" autocomplete="off">
+    <label for="new-line">Line from the server</label>
+    <input id="new-line" maxlength="400" required autocomplete="off">
+    <p id="add-message" class="bad" role="alert"></p>
+    <div class="row"><button class="primary" type="submit">Add</button><button type="button" id="add-cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="task" aria-labelledby="task-title">
+  <form id="task-form" method="dialog">
+    <h2 id="task-title"></h2>
+    <label for="task-name">Name</label>
+    <input id="task-name" maxlength="60" required autocomplete="off">
+    <label for="task-kind">What to do</label>
+    <select id="task-kind">
+      <option value="">A task in your own words</option>
+      <option value="security">Security review</option>
+      <option value="cleanup">Look for space to free</option>
+    </select>
+    <div id="task-own">
+      <label for="task-text">Task for the AI</label>
+      <textarea id="task-text" rows="4" maxlength="4000" placeholder="Look for errors in the log of the shop since yesterday, and tell me which are new."></textarea>
+    </div>
+    <p id="task-routine" class="quiet">{product} collects the facts itself, so this report comes even without an AI.</p>
+    <fieldset>
+      <legend>When</legend>
+      <label class="choice"><input type="radio" name="task-when" value="at"> At a time of day</label>
+      <div id="task-at">
+        <input id="task-time" type="time" aria-label="Time"> <span id="task-zone" class="quiet"></span>
+        <div id="task-days" class="days"></div>
+        <p class="quiet">Without a day, it runs every day.</p>
+      </div>
+      <label class="choice"><input type="radio" name="task-when" value="every"> Again and again</label>
+      <div id="task-every">every <input id="task-number" type="number" min="1" max="10080" aria-label="Number"> <select id="task-unit" aria-label="Unit"><option value="1">minutes</option><option value="60">hours</option></select></div>
+    </fieldset>
+    <label class="choice"><input id="task-report" type="checkbox"> Send a message also when all is fine</label>
+    <p class="quiet">It only looks. If something should be done, it proposes an action and waits for your approval. Every run may use tokens of your AI.</p>
+    <p id="task-error" class="bad" role="alert"></p>
+    <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="task-cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="updates" aria-labelledby="updates-title">
+  <form id="updates-form" method="dialog">
+    <h2 id="updates-title">Install security updates</h2>
+    <p id="updates-looking" class="quiet" role="status">Asking the servers what they would install…</p>
+    <div id="updates-list"></div>
+    <p id="updates-how" class="quiet">One server after the other. After each, the hub watches it for five minutes, and stops everything at the first new problem. Services that use the updated packages restart. No server reboots.</p>
+    <p id="updates-error" class="bad" role="alert"></p>
+    <div class="row"><button class="primary" type="submit" id="updates-start">Install</button><button type="button" id="updates-cancel">Cancel</button></div>
+  </form>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>
