@@ -119,6 +119,8 @@
       <option value="website">A website</option>
       <option value="service">A service</option>
       <option value="container">A Docker container</option>
+      <option value="backup" id="watch-kind-backup">A folder with backups</option>
+      <option value="certificate" id="watch-kind-certificate">A certificate, for example of a mail server</option>
     </select>
     <div id="watch-site">
       <label for="watch-url">Address</label>
@@ -128,11 +130,35 @@
       <label for="watch-service">What serves it</label>
       <select id="watch-service"></select>
     </div>
+    <div id="watch-backup">
+      <label for="watch-path">Folder on the server</label>
+      <input id="watch-path" maxlength="300" placeholder="/home/me/backups/shop" autocomplete="off">
+      <label for="watch-files">Files, separated by commas (optional)</label>
+      <input id="watch-files" maxlength="1000" placeholder="shop-*.dump, files-*.tar.gz" autocomplete="off">
+      <p class="quiet">Each pattern needs a new file by itself. Without one, any new file counts.</p>
+      <label for="watch-hours">Tell me when the newest file is older than (hours)</label>
+      <input id="watch-hours" type="number" min="1" max="10000" step="any" value="26">
+      <label class="choice"><input id="watch-recursive" type="checkbox"> Also look in the folders inside it</label>
+    </div>
     <label for="watch-name" id="watch-name-label"></label>
     <input id="watch-name" autocomplete="off">
     <p class="quiet">The server tries it first and tells you when it does not work.</p>
     <p id="watch-error" class="bad" role="alert"></p>
     <div class="row"><button class="primary" type="submit" id="watch-save">Try and save</button><button type="button" id="watch-cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="disk" aria-labelledby="disk-title">
+  <form id="disk-form" method="dialog">
+    <h2 id="disk-title"></h2>
+    <label for="disk-percent">Tell me when more than this is used (%)</label>
+    <input id="disk-percent" type="number" min="1" max="100" step="any">
+    <label for="disk-free">Tell me when less than this is free (GB)</label>
+    <input id="disk-free" type="number" min="0.1" max="1000000" step="any">
+    <p class="quiet">One of the two is enough. Free space suits large disks better.</p>
+    <label class="choice"><input id="disk-required" type="checkbox"> Also tell me when this disk is not there</label>
+    <p class="quiet">After you change a limit here, cleaning this disk always asks you first.</p>
+    <p id="disk-error" class="bad" role="alert"></p>
+    <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="disk-reset">Use the settings file again</button><button type="button" id="disk-cancel">Cancel</button></div>
   </form>
 </dialog>
 <dialog id="note" aria-labelledby="note-title">

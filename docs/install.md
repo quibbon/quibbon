@@ -32,10 +32,10 @@ dotnet publish src/Guardkeep -r linux-x64
 ## Linux
 
 ```
-scp guardkeep-0.21.0-linux-x64.tar.gz my-server:
+scp guardkeep-0.22.0-linux-x64.tar.gz my-server:
 ssh my-server
-tar xzf guardkeep-0.21.0-linux-x64.tar.gz
-sudo sh guardkeep-0.21.0-linux-x64/install.sh
+tar xzf guardkeep-0.22.0-linux-x64.tar.gz
+sudo sh guardkeep-0.22.0-linux-x64/install.sh
 ```
 
 The installer
@@ -236,6 +236,9 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.22.0:** nothing to do. The page "Watched" now also covers disks, databases, certificates and backup folders. Update the hub and
+the server for it. Every 15 minutes, Guardkeep looks whether something new runs on the server, and asks once whether to watch it (`monitor.tellNew`).
+
 **From a version before 0.20.0:** nothing to do. The dashboard can now also change which services, containers and websites are watched, and so can a hub
 with `--manage`. If only the settings file should decide that, add `"changeOnDashboard": false` to `monitor`. Update the hub and the server for this page.
 
@@ -249,7 +252,7 @@ code, the hub first, and the package into the folder `publish` there:
 { "wsl": true, "servers": ["home-server", "web-server"] }
 ```
 
-Then `.\update.ps1 0.21.0` copies the package to all of them and installs it on one after the other. You only type the sudo passwords. If a
+Then `.\update.ps1 0.22.0` copies the package to all of them and installs it on one after the other. You only type the sudo passwords. If a
 server fails, the ones after it stay as they are, and the same command goes on from there. `"wsl": false` uses the ssh of Windows.
 
 **One server:**

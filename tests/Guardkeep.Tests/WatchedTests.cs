@@ -44,8 +44,11 @@ public class WatchedTests
     {
         _settings = settings;
         _list = new WatchedList(settings, Path.Combine(_folder.Path, "watched.json"));
-        _keeper = new WatchedKeeper(settings, _list, _services, _ => Task.FromResult(new FoundHere(["nginx", "redis"], ["main.example.com", "shop.example.com", "old.example.com"], "nginx", [])), (_, _) => { });
+        _keeper = new WatchedKeeper(settings, _list, _services, _ => Task.FromResult(new FoundHere(["nginx", "redis"], ["main.example.com", "shop.example.com", "old.example.com"], "nginx", []) { Kits = [Shop, new KitUse { Kit = "redis", Name = "broken", In = "docker:broken" }] }), (_, _) => { },
+            (use, _) => Task.FromResult(use.Name == "broken" ? "no answer" : null));
     }
+
+    private static readonly KitUse Shop = new() { Kit = "postgres", Name = "shop-db", In = "docker:shop-db", Environment = { ["PGPASSWORD"] = "secret" } };
 
     /// <summary>Knows what runs and what does not.</summary>
     private sealed class Services : IServiceManager
@@ -71,6 +74,146 @@ public class WatchedTests
     }
 
     private Task<WatchedAnswer> Change(WatchedChange change) => _keeper.ChangeAsync(change, "ale", default);
+
+    private WatchedBackup Backup(string name = "shop") => new(name, _folder.Path) { Files = ["*.dump"] };
+
+    [Test]
+    public async Task Disks_backups_applications_and_certificates_count_at_once_and_after_a_restart()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_folder.Path, "a.dump"), "x");
+        var disk = OperatingSystem.IsWindows() ? @"C:\" : "/";
+        var answer = await Change(new WatchedChange { Disks = [new WatchedDisk(disk) { FreeGb = 5 }], Backups = [Backup()], Kits = ["shop-db"], Certificates = ["Mail.example.com:993"] });
+        Assert.That(answer.Doubts, Is.Empty);
+        Check();
+
+        _keeper.Dispose();
+        Start(new Settings());
+        Check();
+
+        await Change(new WatchedChange { Remove = [$"disk:{disk}", "backup:shop", "kit:shop-db", "certificate:mail.example.com:993"] });
+        Assert.That(_settings.Monitor.Disks, Is.Empty);
+        Assert.That(_settings.Monitor.Backups, Is.Empty);
+        Assert.That(_settings.AllKitPlaces(), Is.Empty);
+        Assert.That(_settings.Monitor.CertificateSites().Select(c => c.Name), Does.Not.Contain("mail.example.com:993"));
+
+        void Check()
+        {
+            Assert.That(_settings.Monitor.Disks.Single(), Has.Property("FreeGb").EqualTo(5));
+            Assert.That(_settings.Monitor.IsChosenDisk(disk), Is.True);
+            Assert.That(_settings.Monitor.Backups.Single(), Has.Property("Path").EqualTo(_folder.Path).And.Property("Run").Empty);
+            Assert.That(_settings.AddedKitPlaces().Single().Use.Environment["PGPASSWORD"], Is.EqualTo("secret"));
+            Assert.That(_settings.KitPlaces, Is.Empty, "only those have actions");
+            Assert.That(_settings.Monitor.CertificateSites().Select(c => c.Url), Does.Contain("https://mail.example.com:993/"));
+            foreach (var id in new[] { "backup:shop", "kit:shop-db:connections", "certificate:mail.example.com:993" }) Assert.That(_settings.Monitor.IsAddedWatch(id), Is.True, id);
+            Assert.That(_settings.Monitor.IsAddedWatch("backup:shop2"), Is.False);
+        }
+    }
+
+    [Test]
+    public void The_keeper_refuses_backups_disks_applications_and_certificates_that_are_not_allowed()
+    {
+        var rooted = OperatingSystem.IsWindows() ? @"C:\" : "/";
+        WatchedChange[] wrong =
+        [
+            new() { Backups = [Backup() with { Path = "backups" }] }, new() { Backups = [Backup() with { Path = rooted }] }, new() { Backups = [Backup() with { Path = OperatingSystem.IsWindows() ? @"\\pc\share" : "/etc/ssl" }] },
+            new() { Backups = [Backup() with { Path = OperatingSystem.IsWindows() ? @"C:\Windows\Temp" : "/home/../proc/1" }] }, new() { Backups = [Backup() with { Files = ["../x"] }] }, new() { Backups = [Backup("a:b")] },
+            new() { Backups = [Backup(), Backup()] }, new() { Backups = [Backup() with { MaxAgeHours = double.NaN }] }, new() { Backups = [Backup() with { Files = null! }] },
+            new() { Disks = [new WatchedDisk("data")] }, new() { Disks = [new WatchedDisk(rooted) { Percent = 101 }] }, new() { Disks = [new WatchedDisk(rooted) { FreeGb = -1 }] },
+            new() { Kits = ["postgresql"] }, new() { Kits = ["shop-db", "shop-db"] }, new() { Certificates = ["https://example.com"] }, new() { Certificates = ["-x"] }, new() { Certificates = ["a b"] }, new() { Certificates = ["main"] },
+            new() { Certificates = ["example.com:99999"] }, new() { Remove = ["backup:none"] }, new() { Remove = ["disk:/none"] }, new() { Remove = ["kit:none"] }, new() { Remove = ["certificate:none"] }, new() { Kits = null! },
+        ];
+        foreach (var change in wrong) Assert.That(() => Change(change with { Anyway = true }), Throws.TypeOf<RejectedException>(), JsonSerializer.Serialize(change with { Backups = change.Backups.Select(b => b with { MaxAgeHours = 1 }).ToList() }));
+        Assert.That(File.Exists(Path.Combine(_folder.Path, "watched.json")), Is.False);
+    }
+
+    [Test]
+    public async Task What_cannot_be_read_is_doubted()
+    {
+        Assert.That((await Change(new WatchedChange { Kits = ["broken"] })).Doubts.Single(), Does.Contain("no answer"));
+        Assert.That((await Change(new WatchedChange { Backups = [Backup()] })).Doubts.Single(), Does.Contain("no such file"));
+        Assert.That(_settings.Monitor.Backups, Is.Empty);
+    }
+
+    [Test]
+    public async Task A_backup_and_a_certificate_of_the_settings_file_can_be_left_out()
+    {
+        _keeper.Dispose();
+        Start(new Settings { Monitor = { Websites = [new WebsiteSettings { Name = "main", Url = "https://main.example.com/" }], Backups = [new BackupSettings { Name = "db", Path = _folder.Path, Run = ["dump"] }] } });
+        var before = Guardkeep.Helper.HelperProtocol.Fingerprint(_settings);
+        await Change(new WatchedChange { Remove = ["certificate:main", "backup:db"] });
+        Assert.That(_settings.Monitor.CertificateSites(), Is.Empty);
+        Assert.That(_settings.Monitor.CertificatesNotWatched().Single().Name, Is.EqualTo("main"));
+        Assert.That(_settings.Monitor.Backups, Is.Empty);
+        Assert.That(Guardkeep.Helper.HelperProtocol.Fingerprint(_settings), Is.EqualTo(before), "or service and helper would think that their settings differ");
+        await Change(new WatchedChange { Restore = ["certificate:main", "backup:db"] });
+        Assert.That(_settings.Monitor.CertificateSites().Single().Name, Is.EqualTo("main"));
+        Assert.That(_settings.Monitor.Backups.Single().Run, Is.Not.Empty);
+    }
+
+    [Test]
+    public async Task A_disk_with_a_limit_from_the_dashboard_is_never_cleaned_without_asking()
+    {
+        var disk = OperatingSystem.IsWindows() ? @"C:\" : "/";
+        Snapshot Full() => new(_clock.Now, new MachineMetrics(1, 100, 90, [new DiskUsage(disk, 100L << 30, 30L << 30)], 0, 0), [], []);
+        var rules = new RuleEngine(_settings.Monitor, 0);
+        Assert.That(rules.Evaluate(Full()).Opened, Is.Empty);
+        await Change(new WatchedChange { Disks = [new WatchedDisk(disk) { FreeGb = 40 }] });
+        var opened = rules.Evaluate(Full()).Opened.ToList();
+        _clock.Now += TimeSpan.FromHours(1);
+        Assert.That(opened.Concat(rules.Evaluate(Full()).Opened).Single(), Has.Property("MayActAlone").False);
+    }
+
+    [Test]
+    public void What_is_new_is_told_once_and_only_when_it_stays()
+    {
+        var path = Path.Combine(_folder.Path, "new.json");
+        var news = new NewHere(path, _clock);
+        FoundHere Here(params string[] services) => new(services, [], null, []);
+        Assert.That(news.Take(Here("nginx") with { Notes = ["The containers could not be read."] }), Is.Empty);
+        Assert.That(news.Take(Here("nginx", "docker:db")), Is.Empty, "the first look only remembers");
+        Assert.That(news.Take(Here("nginx", "docker:shop")), Is.Empty);
+        Assert.That(news.Take(Here("nginx")), Is.Empty);
+        Assert.That(news.Take(Here("nginx", "docker:shop")), Is.Empty, "it was away in between");
+        Assert.That(news.Take(Here("nginx", "docker:shop")).Single().Title, Is.EqualTo("A new container is running: shop"));
+        Assert.That(news.Take(Here("nginx", "docker:shop")), Is.Empty);
+
+        news = new NewHere(path, _clock);
+        Assert.That(news.Open.Single().Key, Is.EqualTo("service:docker:shop"));
+        Assert.That(news.Close("service:docker:shop"), Is.True);
+        Assert.That(news.Close("service:docker:shop"), Is.False);
+        news.Take(Here("nginx", "docker:shop"));
+        Assert.That(news.Take(Here("nginx", "docker:shop")), Is.Empty);
+        Assert.That(news.Open, Is.Empty);
+    }
+
+    [Test]
+    public void What_is_known_is_not_found_again()
+    {
+        _settings.Monitor.Backups = [new BackupSettings { Name = "all", Path = _folder.Path, Recursive = true }];
+        var found = new FoundHere(["nginx", "redis"], ["main.example.com", "shop.example.com"], null, [])
+        {
+            Kits = [Shop], Backups = [new FoundBackup(new WatchedBackup("one", Path.Combine(_folder.Path, "one")), ""), new FoundBackup(new WatchedBackup("two", _folder.Path + "2"), "")],
+        }.WithoutKnown(_settings);
+        Assert.That(found.Services, Is.EqualTo(new[] { "redis" }));
+        Assert.That(found.Hosts, Is.EqualTo(new[] { "shop.example.com" }));
+        Assert.That(found.Backups.Single().Backup.Name, Is.EqualTo("two"));
+        Assert.That(found.Kits, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Folders_with_backups_are_found()
+    {
+        foreach (var (folder, file, hours) in new[] { ("backups/shop", "shop-1.dump", 3), ("backups/old", "x.tar.gz", 400), ("backups/notes", "readme.md", 1) })
+        {
+            var full = Path.Combine(_folder.Path, folder);
+            Directory.CreateDirectory(full);
+            File.WriteAllText(Path.Combine(full, file), "x");
+            File.SetLastWriteTimeUtc(Path.Combine(full, file), DateTime.UtcNow.AddHours(-hours));
+        }
+
+        var found = Guardkeep.Setup.FoundBackups.Look([Path.Combine(_folder.Path, "backups"), Path.Combine(_folder.Path, "none")], DateTime.UtcNow);
+        Assert.That(found.Select(f => (f.Backup.Name, f.IsRecent)), Is.EqualTo(new[] { ("old", false), ("shop", true) }));
+    }
 
     private static WatchedChange Site(string name, string url, string service = "") => new() { Websites = [new WatchedSite(name, url, Service: service)] };
 

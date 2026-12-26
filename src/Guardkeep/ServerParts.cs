@@ -16,9 +16,16 @@ namespace Guardkeep;
 internal static class ServerParts
 {
     /// <summary>The specific checks come first: small models tend to take what is at the top of the list.</summary>
-    public static IEnumerable<IProbe> Probes(IServiceProvider services, Settings settings)
+    public static ProbeCatalog Catalog(IServiceProvider services, Settings settings, Func<IProbe, IProbe> wrap, params IProbe[] more)
     {
-        foreach (var probe in KitParts.Probes(settings, services.GetRequiredService<KitRunner>())) yield return probe;
+        List<IProbe> others = [.. Probes(services, settings).Select(wrap), .. more];
+        var runner = services.GetRequiredService<KitRunner>();
+        // Applications can be added on the dashboard.
+        return new ProbeCatalog(() => [.. KitParts.Probes(settings, runner).Select(wrap), .. others]);
+    }
+
+    private static IEnumerable<IProbe> Probes(IServiceProvider services, Settings settings)
+    {
         yield return Create<ServiceProbe>(services);
         if (settings.Diagnostics.Logs.Count > 0)
         {
@@ -50,7 +57,6 @@ internal static class ServerParts
         }
 
         if (WatchesSecurity(settings)) yield return services.GetRequiredService<SecurityWatch>();
-        foreach (var backup in settings.Monitor.Backups) yield return ActivatorUtilities.CreateInstance<BackupWatch>(services, backup);
         if (settings.Monitor.WebErrors.Enabled)
             foreach (var log in settings.Diagnostics.Logs) yield return ActivatorUtilities.CreateInstance<WebErrorsWatch>(services, log, settings.Monitor.WebErrors);
         foreach (var watch in KitParts.Watches(settings, services.GetRequiredService<KitRunner>())) yield return watch;
@@ -59,6 +65,8 @@ internal static class ServerParts
     /// <summary>The same, for what the dashboard can add and remove.</summary>
     private static IEnumerable<IWatch> MovingWatches(IServiceProvider services, Settings settings)
     {
+        foreach (var backup in settings.Monitor.Backups) yield return ActivatorUtilities.CreateInstance<BackupWatch>(services, backup);
+        foreach (var watch in KitParts.Watches(settings.AddedKitPlaces(), services.GetRequiredService<KitRunner>())) yield return watch;
         if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerWatch>(services);
         if (settings.Monitor.WebConfiguration)
             foreach (var service in ReloadServiceAction.Choices(settings)) yield return ActivatorUtilities.CreateInstance<WebConfigurationWatch>(services, service);
@@ -68,7 +76,7 @@ internal static class ServerParts
     public static WatchBoard OpenWatches(IServiceProvider services, Settings settings)
     {
         var certificates = settings.Monitor.Certificates;
-        IEnumerable<IWatch> OfWebsites() => !certificates.Enabled ? [] : RenewCertificateAction.Choices(settings).Select(site => ActivatorUtilities.CreateInstance<CertificateWatch>(services, site, certificates));
+        IEnumerable<IWatch> OfWebsites() => !certificates.Enabled ? [] : settings.Monitor.CertificateSites().Select(site => ActivatorUtilities.CreateInstance<CertificateWatch>(services, site, certificates));
         IEnumerable<IWatch> ofPhones = certificates.Enabled && settings.Phone.Enabled ? [new PhoneCertificateWatch(settings.Phone, certificates, TimeProvider.System)] : [];
         // Four megabytes are more than such a page has.
         var http = new HttpClient { MaxResponseContentBufferSize = 4 << 20 };
@@ -96,7 +104,7 @@ internal static class ServerParts
         // At once, before anything reads what is watched.
         services.AddSingleton(new WatchedList(settings, Path.Combine(data, "watched.json")));
         services.AddSingleton(p => new WatchedKeeper(settings, p.GetRequiredService<WatchedList>(), p.GetRequiredService<IServiceManager>(),
-            new ServerScan(p.GetRequiredService<IProcessRunner>(), p.GetRequiredService<DockerClient>()).LookAsync, p.GetRequiredService<AuditLog>().Write));
+            new ServerScan(p.GetRequiredService<IProcessRunner>(), p.GetRequiredService<DockerClient>()).LookAsync, p.GetRequiredService<AuditLog>().Write, (use, c) => KitParts.TryAsync(use, p.GetRequiredService<KitRunner>(), c)));
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton(new DockerClient(DockerClient.CreateClient())).AddSingleton<LogReader>();
         services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(SystemServices(p.GetRequiredService<IProcessRunner>()), new DockerContainers(p.GetRequiredService<DockerClient>())));
@@ -182,7 +190,7 @@ public sealed class HelperService(IHelperListener listener, Settings settings, I
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("The helper is ready. Actions: {Mode}.", settings.Harness.DryRun ? "dry run, nothing is changed" : "live");
-        var server = new HelperServer(settings, new ProbeCatalog(ServerParts.Probes(services, settings)), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"));
+        var server = new HelperServer(settings, ServerParts.Catalog(services, settings, p => p), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"));
         await server.RunAsync(listener, stoppingToken);
     }
 }

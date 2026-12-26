@@ -54,7 +54,7 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
     public async Task<FoundHere> LookAsync(CancellationToken cancellation)
     {
         var parts = await PartsAsync(cancellation);
-        return new FoundHere(parts.All, OperatingSystem.IsWindows() ? [] : LinuxHosts(parts.Notes), parts.WebServer, parts.Notes);
+        return new FoundHere(parts.All, OperatingSystem.IsWindows() ? [] : LinuxHosts(parts.Notes), parts.WebServer, parts.Notes) { Kits = parts.Kits, Backups = FoundBackups.Look(DateTime.UtcNow) };
     }
 
     private async Task<Parts> PartsAsync(CancellationToken cancellation)

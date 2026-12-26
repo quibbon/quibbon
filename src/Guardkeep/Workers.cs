@@ -22,6 +22,9 @@ public sealed class LatestSnapshot
     /// <summary>How the server came back after a restart, or null when it did not restart lately.</summary>
     public AutomationReport? Restart { get; set; }
 
+    /// <summary>What appeared on the server lately, for the hub.</summary>
+    public AutomationReport? News { get; set; }
+
     public string Overview => Current is { } snapshot ? OverviewProbe.Describe(snapshot) : "";
 
     public void Set(Snapshot snapshot)

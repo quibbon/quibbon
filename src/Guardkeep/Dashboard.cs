@@ -119,6 +119,7 @@ public static class Dashboard
         MapCall(server.MapPost, "/automations/{name}/pause", (route, text) => new(ServerOperation.PauseAutomation, route("name")) { Text = text });
         MapCall(server.MapPost, "/alerts/{name}", (route, text) => new(ServerOperation.SwitchAlerts, route("name")) { Text = text });
         MapCall(server.MapPost, "/look", (_, _) => new(ServerOperation.LookAround));
+        MapCall(server.MapPost, "/new/{key}/leave", (route, _) => new(ServerOperation.LeaveNew, route("key")));
         MapCall(server.MapPost, "/watched", (_, text) => new(ServerOperation.ChangeWatched) { Text = text });
         MapCall(server.MapPost, "/notes", (_, text) => new(ServerOperation.AddNote) { Text = text });
         MapCall(server.MapPost, "/incidents/{id}/notes", (route, text) => new(ServerOperation.AddNote, route("id")) { Text = text });

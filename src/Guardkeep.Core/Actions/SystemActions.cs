@@ -164,6 +164,7 @@ public sealed class RunBackupAction(Settings settings, FreeRunner runner, TimePr
     public static IReadOnlyList<BackupSettings> Choices(Settings settings) => settings.Monitor.Backups.Where(b => b.Run.Count > 0).ToList();
 
     public string Name => "run_backup";
+    public bool IsOffered => Choices(settings).Count > 0;
     public string Description => "Runs a backup now, and checks that it left new files.";
     public bool IsRepeatable => true;
     public IReadOnlyList<Parameter> Parameters => [new("backup", "Which backup", Choices(settings).Select(b => b.Name).ToList())];

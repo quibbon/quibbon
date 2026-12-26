@@ -80,7 +80,19 @@ What you add there has fewer rights than what the settings file names. Guardkeep
 `restart_service` is set to `auto`, and never offers to stop it. The settings file stays as it is, and you get a message about each change.
 `"changeOnDashboard": false` in `monitor` turns this off. Then only the settings file counts.
 
-Disks, databases, backups, log files and the actions are in the settings file: `sudo guardkeep edit`.
+The page also covers these:
+
+- **Disks:** switch each one on or off, and set its limit in percent or in free GB. After you set one here, cleaning that disk always asks you.
+- **Databases and other applications:** what a built-in kit knows and "Look for more" finds, such as PostgreSQL. They are watched and the AI can look at
+  them. Their actions need the settings file.
+- **Backup folders:** you hear when no new file comes. Guardkeep reads only names, sizes and dates there. A program that makes a backup can only be
+  named in the settings file.
+- **Certificates:** those of your https websites are there by themselves. You can add others, such as the one of a mail server.
+
+When something new keeps running on the server, such as a container that you installed yesterday, you get one quiet message, and the dashboard asks:
+"Watch it" or "Not this one". `"tellNew": false` in `monitor` turns that off.
+
+Log files and the actions are in the settings file: `sudo guardkeep edit`.
 
 ## What Guardkeep remembers
 

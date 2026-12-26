@@ -113,12 +113,12 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
             var limit = new ThresholdSettings { Percent = own?.Percent ?? (own?.FreeGb is null ? settings.Disk.Percent : 100), Minutes = minutes };
             var details = Exceeds(limit, disk.UsedPercent) ? Limit($"Disk {disk.Name}", disk.UsedPercent, limit)
                 : own?.FreeGb is { } least && disk.FreeBytes < least * (1L << 30) ? string.Create(CultureInfo.InvariantCulture, $"Disk {disk.Name} has {Text.Size(disk.FreeBytes)} free; the limit is {least:0.#} GB{For(minutes)}.") : null;
-            if (details is not null) yield return (new Problem($"disk:{disk.Name}", $"Disk {disk.Name} is almost full", details), TimeSpan.FromMinutes(minutes));
+            if (details is not null) yield return (new Problem($"disk:{disk.Name}", $"Disk {disk.Name} is almost full", details) { MayActAlone = !settings.IsChosenDisk(disk.Name) }, TimeSpan.FromMinutes(minutes));
         }
 
         foreach (var watch in snapshot.Watches ?? [])
             foreach (var finding in watch.Findings)
-                yield return (new Problem(watch.KeyOf(finding), finding.Title, finding.Details), TimeSpan.FromMinutes(finding.Minutes));
+                yield return (new Problem(watch.KeyOf(finding), finding.Title, finding.Details) { MayActAlone = !settings.IsAddedWatch(watch.Id) }, TimeSpan.FromMinutes(finding.Minutes));
 
         foreach (var missing in settings.Disks.Where(d => d.Required && !machine.Disks.Any(m => d.Is(m.Name))))
             yield return (new Problem($"disk-missing:{missing.Path}", $"Disk {missing.Path} is not there", $"No disk is mounted at {missing.Path}, or Guardkeep cannot see it. Whatever writes there may now fill another disk."), DiskHold);

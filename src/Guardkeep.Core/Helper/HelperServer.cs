@@ -104,11 +104,11 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
                 case HelperOperation.Undo:
                     return new HelperResponse { Succeeded = await changes.UndoAsync(request.Name, cancellation) };
                 case HelperOperation.Watched:
-                    return new HelperResponse { Succeeded = true, Watched = new WatchedAnswer(watched.Choices, [], []) };
+                    return new HelperResponse { Succeeded = true, Watched = ForService(new WatchedAnswer(watched.Choices, [], [])) };
                 case HelperOperation.ChangeWatched when request.Change is { } change:
-                    return new HelperResponse { Succeeded = true, Watched = await watched.ChangeAsync(change, request.By, cancellation) };
+                    return new HelperResponse { Succeeded = true, Watched = ForService(await watched.ChangeAsync(change, request.By, cancellation)) };
                 case HelperOperation.Look:
-                    return new HelperResponse { Succeeded = true, Found = await watched.LookAsync(cancellation) };
+                    return new HelperResponse { Succeeded = true, Found = await watched.LookAsync(cancellation) is var found ? found with { Kits = WithoutSecrets(found.Kits) } : null };
                 default:
                     return new HelperResponse(Refused: "There is no such operation.");
             }
@@ -127,4 +127,9 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
             return new HelperResponse(Failed: "The helper had an unexpected error. Its log has the details.");
         }
     }
+
+    private static WatchedAnswer ForService(WatchedAnswer answer) => answer with { Choices = answer.Choices with { Kits = WithoutSecrets(answer.Choices.Kits) } };
+
+    /// <summary>The environment of an application may contain a password, and only the helper needs it.</summary>
+    private static List<KitUse> WithoutSecrets(IReadOnlyList<KitUse> kits) => kits.Select(k => new KitUse { Kit = k.Kit, Name = k.Name, In = k.In, RunAs = k.RunAs, Options = k.Options, Limits = k.Limits, Off = k.Off }).ToList();
 }

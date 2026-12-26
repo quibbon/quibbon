@@ -196,12 +196,7 @@ else
     if (!settings.Harness.DryRun) services.AddHostedService<BlockService>();
 }
 
-services.AddSingleton(p => new ProbeCatalog(
-[
-    .. ServerParts.Probes(p, settings).Select(probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe),
-    p.GetRequiredService<OverviewProbe>(),
-    p.GetRequiredService<PortsProbe>(),
-]));
+services.AddSingleton(p => ServerParts.Catalog(p, settings, probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe, p.GetRequiredService<OverviewProbe>(), p.GetRequiredService<PortsProbe>()));
 
 services.AddSingleton(p => ActivatorUtilities.CreateInstance<IncidentDesk>(p, settings.Llm));
 services.AddSingleton(new Memory(Path.Combine(data, "memory.json")));
@@ -216,6 +211,8 @@ services.AddSingleton(new Told(Path.Combine(data, "told.json"))).AddSingleton(ne
 if (settings.Updates.Check)
     services.AddHostedService(p => new UpdateWatch(c => p.GetRequiredService<DotNetReleases>().ProblemOfAsync(Environment.Version, c), p.GetRequiredService<LatestSnapshot>(), p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), p.GetRequiredService<ILogger<UpdateWatch>>()));
 services.AddHostedService<RestartWatch>();
+services.AddSingleton(new NewHere(Path.Combine(data, "new.json"), TimeProvider.System));
+if (settings.Monitor is { TellNew: true, ChangeOnDashboard: true }) services.AddHostedService<NewHereWatch>();
 services.AddSingleton(identity);
 if (settings.Fleet.Enabled) services.AddSingleton(settings.Fleet).AddSingleton<FleetLink>().AddSingleton<ICallee>(p => p.GetRequiredService<FleetLink>()).AddHostedService(p => p.GetRequiredService<FleetLink>());
 if (settings.Fleet is { Enabled: true, HubAwayMinutes: > 0 })

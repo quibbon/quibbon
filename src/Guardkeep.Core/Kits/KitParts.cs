@@ -79,10 +79,28 @@ public static class KitParts
     public const string On = "on";
 
     public static IEnumerable<IWatch> Watches(Settings settings, KitRunner runner) =>
-        settings.KitPlaces.SelectMany(p => p.Kit.Monitors.Where(m => p.Has(m.Name)).Select(m => new KitWatch(p, m, runner)));
+        Watches(settings.KitPlaces, runner);
+
+    public static IEnumerable<IWatch> Watches(IEnumerable<KitPlace> places, KitRunner runner) => places.SelectMany(p => p.Kit.Monitors.Where(m => p.Has(m.Name)).Select(m => new KitWatch(p, m, runner)));
+
+    /// <returns>Why the application cannot be watched now, or null.</returns>
+    public static async Task<string?> TryAsync(KitUse use, KitRunner runner, CancellationToken cancellation)
+    {
+        if (KitFiles.BuiltIn.FirstOrDefault(k => k.Name == use.Kit) is not { } kit) return $"there is no kit {use.Kit}.";
+        if (Watches([new KitPlace(use, kit)], runner).FirstOrDefault() is not { } first) return null;
+        try
+        {
+            await first.ReadAsync(cancellation);
+            return null;
+        }
+        catch (Exception e) when (e is ProcessFailedException or IOException)
+        {
+            return Text.OneLine(e.Message, 300);
+        }
+    }
 
     public static IEnumerable<IProbe> Probes(Settings settings, KitRunner runner) =>
-        settings.KitPlaces.GroupBy(p => p.Kit).SelectMany(g => g.Key.Checks.Select(c => (Check: c, Places: g.Where(p => p.Has(c.Name)).ToList()))).Where(c => c.Places.Count > 0)
+        settings.AllKitPlaces().GroupBy(p => p.Kit).SelectMany(g => g.Key.Checks.Select(c => (Check: c, Places: g.Where(p => p.Has(c.Name)).ToList()))).Where(c => c.Places.Count > 0)
         .Select(c => new KitProbe(c.Check, c.Places, runner));
 
     public static IEnumerable<IServerAction> Actions(Settings settings, KitRunner runner) =>

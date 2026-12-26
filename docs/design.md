@@ -95,7 +95,7 @@ An installed Guardkeep is two processes of the same program:
 | Does | dashboard, Telegram, LLM, rules, incidents, automations, CPU and network values | checks that need rights, and the harness: actions, blocks, changes that can be undone, backups, audit log |
 | Talks to | the network, and the helper | the service only, through a Unix socket or a named pipe that no other ordinary account may open |
 
-The helper knows no command to run and no path to read except those in the settings file. It validates every request again, because it
+The helper knows no command to run except those in the settings file, and reads no path except those there and the backup folders below. It validates every request again, because it
 does not trust the service. The service can neither write to the settings nor see or change the audit log. Both compare their settings
 with every request, so a helper that is live can never be shown as a dry run.
 
@@ -104,6 +104,11 @@ them like the settings. The service has a copy (`WatchedList`), for a start with
 never by a mode that is `auto`, and not be stopped. Whoever gets into the dashboard or the account of the service could therefore restart a service that the settings do not
 name, stop watching something, or have the server visit an address and see its status and whether the page contains a text. Each change is
 told and is in the audit log. `monitor.changeOnDashboard` turns all of it off.
+
+An application can only be added by the name under which the scan of the helper finds it, because a kit says which program runs, where, and as which
+account. It gets no actions. A backup folder has no command, cannot be a system folder, and only names, sizes and dates are read. What the helper knows
+about the environment of an application, which may hold a password, never goes to the service. A disk whose limit was chosen on the dashboard, and what was
+added there, never starts an action by itself.
 
 Whoever may use the Docker socket has full rights, so only the helper opens it. The service asks the helper for the state of a container
 and gets one word back. The environment of a container, which often holds passwords, is never shown.

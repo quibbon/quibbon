@@ -42,6 +42,13 @@ public sealed class Settings
     /// <summary>The same, with what their kits say. See <see cref="KitFiles.Load"/>.</summary>
     public IReadOnlyList<KitPlace> KitPlaces { get; internal set; } = [];
 
+    /// <summary>Those that were added on the dashboard. They are watched and can be looked at, and have no actions.</summary>
+    internal IReadOnlyList<KitPlace> AddedKits { get; set; } = [];
+
+    public IReadOnlyList<KitPlace> AddedKitPlaces() => AddedKits;
+
+    public IEnumerable<KitPlace> AllKitPlaces() => KitPlaces.Concat(AddedKits);
+
     /// <summary>Where this Guardkeep waits for others that know its id: its hub, servers of this hub, and the PCs in <see cref="Devices"/>. The
     /// port is only open when one of them is expected.</summary>
     public int Port { get; set; } = Peer.DefaultPort;
@@ -148,8 +155,11 @@ public sealed class MonitorSettings
     public List<string> Services { get; set; } = [];
     public List<WebsiteSettings> Websites { get; set; } = [];
 
-    /// <summary>Whether services, containers and websites can also be added and removed on the dashboard. Everything else needs this file.</summary>
+    /// <summary>Whether what is watched can also be changed on the dashboard. What Guardkeep may do needs this file.</summary>
     public bool ChangeOnDashboard { get; set; } = true;
+
+    /// <summary>Whether you are told when something new runs here that is not watched.</summary>
+    public bool TellNew { get; set; } = true;
 
     /// <summary>What this file names, once the choices of the dashboard are in <see cref="Services"/> and <see cref="Websites"/> too.</summary>
     internal WatchedInFile? InFile { get; set; }
@@ -163,6 +173,30 @@ public sealed class MonitorSettings
 
     /// <summary>Those that are watched, and those of this file that are not wanted.</summary>
     public IEnumerable<WebsiteSettings> KnownWebsites() => Websites.Concat(InFile?.Websites ?? []);
+
+    /// <summary>The same.</summary>
+    public IEnumerable<string> KnownServices() => Services.Concat(InFile?.Services ?? []);
+
+    public IEnumerable<BackupSettings> KnownBackups() => Backups.Concat(InFile?.Backups ?? []);
+
+    internal IReadOnlyList<DiskSettings> ChosenDisks { get; set; } = [];
+    internal IReadOnlySet<string> CertificatesOff { get; set; } = new HashSet<string>();
+    internal IReadOnlyList<WebsiteSettings> AddedCertificates { get; set; } = [];
+    internal IReadOnlyList<string> AddedWatches { get; set; } = [];
+
+    /// <summary>Whether the limits of this disk were chosen on the dashboard.</summary>
+    public bool IsChosenDisk(string disk) => ChosenDisks.Any(d => d.Is(disk));
+
+    /// <summary>Whether the dashboard added what this watch looks at.</summary>
+    public bool IsAddedWatch(string id) => AddedWatches.Any(w => id == w || id.StartsWith(w + ":", StringComparison.Ordinal));
+
+    /// <summary>What has a certificate that is watched: the websites with https, and what was added.</summary>
+    public IEnumerable<WebsiteSettings> CertificateSites() => Websites.Where(w => IsSecure(w) && !CertificatesOff.Contains(w.Name)).Concat(AddedCertificates);
+
+    /// <summary>Websites whose certificate is not wanted.</summary>
+    public IEnumerable<WebsiteSettings> CertificatesNotWatched() => Websites.Where(w => IsSecure(w) && CertificatesOff.Contains(w.Name));
+
+    private static bool IsSecure(WebsiteSettings site) => site.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
     public ThresholdSettings Cpu { get; set; } = new() { Percent = 95, Minutes = 15 };
     public ThresholdSettings Memory { get; set; } = new() { Percent = 90, Minutes = 10 };

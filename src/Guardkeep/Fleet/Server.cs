@@ -1,11 +1,14 @@
+using System.Globalization;
 using System.Text.Json;
 using Guardkeep.Actions;
 using Guardkeep.Attacks;
 using Guardkeep.Incidents;
+using Guardkeep.Kits;
 using Guardkeep.Metrics;
 using Guardkeep.Platform;
 using Guardkeep.Probes;
 using Guardkeep.Security;
+using Guardkeep.Watches;
 
 namespace Guardkeep.Fleet;
 
@@ -38,6 +41,9 @@ public enum ServerOperation
 
     /// <summary>The text is a <see cref="WatchedChange"/>.</summary>
     ChangeWatched,
+
+    /// <summary>Something new on the server does not have to be watched.</summary>
+    LeaveNew,
 
     /// <summary>The text is for the AI. With the name of an incident, it is about that problem.</summary>
     AddNote,
@@ -171,7 +177,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -248,6 +254,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return ServerResponse.Of(await LookAroundAsync(watched, websites, cancellation));
                 case ServerOperation.ChangeWatched:
                     return await ChangeWatchedAsync(watched, websites, ReadChange(request.Text), request.By, cancellation);
+                case ServerOperation.LeaveNew:
+                    return news?.Close(request.Name) == true ? ServerResponse.Done : ServerResponse.NotFound;
                 default:
                     return await DeskOperations.CallAsync(desk, store, request, "", cancellation);
             }
@@ -278,8 +286,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
     {
         try
         {
-            return JsonSerializer.Deserialize<WatchedChange>(json, IncidentStore.Json) is { Services: { } services, Websites: { } sites, Remove: { } remove, Restore: { } restore } change
-                && !services.Contains(null!) && !sites.Contains(null!) && !remove.Contains(null!) && !restore.Contains(null!) ? change : throw new RejectedException("The change is not complete.");
+            return JsonSerializer.Deserialize<WatchedChange>(json, IncidentStore.Json) is { IsComplete: true } change ? change : throw new RejectedException("The change is not complete.");
         }
         catch (JsonException)
         {
@@ -293,9 +300,10 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         var found = await watched.LookAsync(cancellation);
         var known = settings.Monitor.KnownWebsites().Select(w => Uri.TryCreate(w.Url, UriKind.Absolute, out var url) ? url.Host : "").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var visited = await Task.WhenAll(found.Hosts.Where(h => !known.Contains(h)).Take(MostVisits).Select(async h => (Host: h, Visit: await VisitAsync(websites, new WebsiteSettings { Name = h, Url = $"https://{h}/" }, cancellation))));
+        var others = found.WithoutKnown(settings);
         return new
         {
-            found.Services, found.Notes,
+            found.Services, found.Notes, Kits = others.Kits.Select(k => new { k.Name, Title = KitTitle(k.Kit) }), Backups = others.Backups.Select(b => new { b.Backup, b.Text, b.IsRecent }),
             Websites = visited.Select(v => new { Name = v.Host, Url = $"https://{v.Host}/", v.Visit.Works, v.Visit.Text, Service = found.WebServer ?? "" }),
         };
     }
@@ -320,20 +328,66 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
     {
         var trial = await watched.ChangeAsync(change with { IsTrial = true }, by, cancellation);
         var visits = await Task.WhenAll(change.Websites.Take(MostVisits).Select(async w => (w.Name, Visit: await VisitAsync(websites, new WebsiteSettings { Name = w.Name, Url = w.Url.Trim(), Contains = w.Contains.Trim() }, cancellation))));
-        List<string> doubts = [.. trial.Doubts, .. visits.Where(v => !v.Visit.Works).Select(v => $"The website {v.Name} {v.Visit.Text}.")];
+        var certificates = await Task.WhenAll(change.Certificates.Take(MostVisits).Select(c => ReadCertificateAsync(c.Trim(), cancellation)));
+        List<string> doubts = [.. trial.Doubts, .. certificates.Where(c => !c.Works).Select(c => c.Text), .. visits.Where(v => !v.Visit.Works).Select(v => $"The website {v.Name} {v.Visit.Text}.")];
         if (change.IsTrial || (doubts.Count > 0 && !change.Anyway)) return doubts.Count == 0 ? ServerResponse.Of(new { trial.Lines }) : ServerResponse.Conflict with { Message = string.Join(' ', doubts) };
 
         await watched.ChangeAsync(change with { Anyway = true }, by, cancellation);
         // Somebody who wants to stay unnoticed could take things off the list first.
-        Tell("no longer watched", change.Remove.Select(k => k[(k.IndexOf(':', StringComparison.Ordinal) + 1)..]), quiet: false);
-        Tell("now watched", [.. change.Services, .. change.Websites.Select(w => w.Name), .. change.Restore.Select(k => k[(k.IndexOf(':', StringComparison.Ordinal) + 1)..])], quiet: true);
-        return ServerResponse.Of(new { Lines = (List<string>)[.. trial.Lines, .. visits.Where(v => v.Visit.Works).Select(v => $"The website {v.Name} {v.Visit.Text}.")] });
+        Tell("no longer watched", [.. change.Remove.Where(k => !k.StartsWith(WatchedChange.OfDisk, StringComparison.Ordinal)).Select(Named), .. change.Disks.Where(d => !d.Enabled).Select(d => $"disk {d.Path}")], quiet: false);
+        Tell("other limits", [.. change.Disks.Where(d => d.Enabled).Select(d => $"disk {d.Path}, {DiskLimit(d.Percent, d.FreeGb)}"), .. change.Remove.Where(k => k.StartsWith(WatchedChange.OfDisk, StringComparison.Ordinal)).Select(k => $"disk {WatchedChange.NameOf(k)}, as in the settings file")], quiet: false);
+        Tell("now watched", [.. change.Services, .. change.Websites.Select(w => w.Name), .. change.Kits, .. change.Certificates.Select(c => $"certificate of {c}"), .. change.Backups.Select(b => $"backup {b.Name}"), .. change.Restore.Select(Named)], quiet: true);
+        foreach (var key in (List<string>)[.. change.Services.Select(n => WatchedChange.OfService + n), .. change.Websites.Select(n => WatchedChange.OfWebsite + n.Name), .. change.Kits.Select(n => WatchedChange.OfKit + n), .. change.Backups.Select(n => WatchedChange.OfBackup + n.Name)]) news?.Close(key);
+        return ServerResponse.Of(new { Lines = (List<string>)[.. trial.Lines, .. certificates.Where(c => c.Works).Select(c => c.Text), .. visits.Where(v => v.Visit.Works).Select(v => $"The website {v.Name} {v.Visit.Text}.")] });
 
         void Tell(string what, IEnumerable<string> names, bool quiet)
         {
             var list = string.Join(", ", names.Select(n => ServiceNames.IsContainer(n) ? $"{ServiceNames.Plain(n)} (container)" : n));
             if (list.Length == 0) return;
             foreach (var announcer in announcers ?? []) announcer.Announce($"{(quiet ? "🟢" : "🟠")} {char.ToUpperInvariant(what[0])}{what[1..]}, changed by {by}: {Text.OneLine(list, 1000)}", quiet);
+        }
+    }
+
+    private static string Named(string key) => key.StartsWith(WatchedChange.OfCertificate, StringComparison.Ordinal) ? $"certificate of {WatchedChange.NameOf(key)}"
+        : key.StartsWith(WatchedChange.OfBackup, StringComparison.Ordinal) ? $"backup {WatchedChange.NameOf(key)}" : WatchedChange.NameOf(key);
+
+    private string DiskLimit(double? percent, double? freeGb)
+    {
+        var most = string.Create(CultureInfo.InvariantCulture, $"at {percent ?? settings.Monitor.Disk.Percent:0.#} %");
+        var least = string.Create(CultureInfo.InvariantCulture, $"with less than {freeGb:0.#} GB free");
+        return $"warns {(freeGb is null ? most : percent is null ? least : $"{most} or {least}")}";
+    }
+
+    private async Task<(bool Works, string Text)> ReadCertificateAsync(string host, CancellationToken cancellation)
+    {
+        // The helper says in better words what is wrong with it.
+        if (!Uri.TryCreate($"https://{host}/", UriKind.Absolute, out _)) return (true, "");
+        try
+        {
+            var reading = await new CertificateWatch(new WebsiteSettings { Name = host, Url = $"https://{host}/" }, settings.Monitor.Certificates, TimeProvider.System).ReadAsync(cancellation);
+            return (reading.Findings.Count == 0, $"{reading.Lines[0]}.");
+        }
+        catch (ProcessFailedException e)
+        {
+            return (false, $"The certificate of {host} could not be read: {Text.OneLine(e.Message, 200)}");
+        }
+    }
+
+    private static string KitTitle(string kit) => KitFiles.BuiltIn.FirstOrDefault(k => k.Name == kit)?.Title ?? kit;
+
+    /// <summary>The disks that are there, and those that should be.</summary>
+    private IEnumerable<object> Disks()
+    {
+        var monitor = settings.Monitor;
+        var seen = latest.Current?.Machine.Disks ?? [];
+        foreach (var name in seen.Select(d => d.Name).Concat(monitor.Disks.Where(d => !seen.Any(s => d.Is(s.Name))).Select(d => d.Path)))
+        {
+            var own = monitor.Disks.Find(d => d.Is(name));
+            yield return new
+            {
+                Name = name, IsOn = own?.Enabled ?? monitor.Disk.Enabled, own?.Percent, own?.FreeGb, Required = own?.Required ?? false, Limit = DiskLimit(own?.Percent, own?.FreeGb),
+                Usual = monitor.Disk.Percent, IsChosen = monitor.IsChosenDisk(name), Used = seen.FirstOrDefault(d => d.Name == name)?.UsedPercent, Free = seen.FirstOrDefault(d => d.Name == name)?.FreeBytes,
+            };
         }
     }
 
@@ -348,6 +402,11 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Services = monitor.Services.Select(s => new { Name = s, IsAdded = monitor.IsAddedService(s) }),
             Websites = monitor.Websites.Select(w => new { w.Name, w.Url, IsAdded = monitor.IsAddedWebsite(w.Name) }),
             choices.Off,
+            Disks = Disks(),
+            Kits = settings.AllKitPlaces().Select(p => new { p.Name, p.Kit.Title, IsAdded = settings.AddedKitPlaces().Contains(p) }),
+            Certificates = monitor.Certificates.Enabled ? monitor.CertificateSites().Select(c => new { c.Name, IsAdded = choices.Certificates.Contains(c.Name) }) : null,
+            Backups = monitor.Backups.Select(b => new { b.Name, b.Path, b.Files, b.MaxAgeHours, IsAdded = choices.Backups.Any(c => c.Name == b.Name) }),
+            New = (news?.Open ?? []).Where(n => monitor.ChangeOnDashboard),
         };
     }
 
@@ -388,7 +447,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Trend = latest.CpuTrend(TrendSteps),
             Version = Version, UsesHubLlm = hubModel is not null, UpdateNotice = latest.UpdateNotice,
             // One with proposals is among the open incidents.
-            Reports = [.. latest.Restart is { } restart ? [restart] : Array.Empty<AutomationReport>(), .. store.All.Where(i => i is { Automation: not null, State: IncidentState.Answered, Proposals.IsEmpty: true, Diagnosis: not null } && (i.Reports || !i.IsQuiet)).Take(5)
+            Reports = [.. new[] { latest.Restart, latest.News }.OfType<AutomationReport>(), .. store.All.Where(i => i is { Automation: not null, State: IncidentState.Answered, Proposals.IsEmpty: true, Diagnosis: not null } && (i.Reports || !i.IsQuiet)).Take(5)
                 .Select(i => new AutomationReport(i.Title, i.Entries.First(e => e.Kind == EntryKind.Diagnosis).At, i.Diagnosis!.Summary, i.IsQuiet))],
             Websites = settings.Monitor.Websites.Select(w => new Site(w.Name, w.Url, w.DownMinutes, latest.Current?.Websites.FirstOrDefault(s => s.Name == w.Name)?.Up)).ToList(),
         };

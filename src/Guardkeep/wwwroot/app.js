@@ -355,7 +355,7 @@ function problems(list, named) {
 
 function showOverview(card) {
   const now = state.now, open = state.incidents.filter(isOpen).map(i => ({ ...i, of: card.name }));
-  show('content', [at, now, open, state.history.length, Math.floor(Date.now() / 60000)], () => {
+  show('content', [at, now, open, state.watched?.new, state.history.length, Math.floor(Date.now() / 60000)], () => {
     const openCard = open.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, open.some(waits) ? 'Needs you' : 'Open problems'), problems(open.slice(0, 8), false));
     if (!now) return [openCard, el('p', { class: 'quiet' }, 'The first measurements appear in a moment.')];
     const m = now.machine, times = state.history.map(h => h.at);
@@ -365,6 +365,7 @@ function showOverview(card) {
     const traffic = state.history.flatMap(h => [h.networkIn ?? 0, h.networkOut ?? 0]);
     return [
       openCard,
+      state.watched?.new?.length > 0 ? newThings(card) : null,
       el('div', { class: 'figures' },
         el('div', {}, el('span', { class: 'quiet' }, 'CPU'), el('b', {}, percent(m.cpuPercent)), meter(m.cpuPercent)),
         el('div', {}, el('span', { class: 'quiet' }, 'Memory'), el('b', {}, percent(m.memoryPercent)), meter(m.memoryPercent), el('span', { class: 'quiet' }, `${size(m.memoryAvailableBytes)} of ${size(m.memoryTotalBytes)} free`)),
@@ -443,10 +444,22 @@ function watchList(name) {
     const at = state.now?.websites.find(n => n.name === s.name);
     list.push({ key: `website:${s.name}`, isOn: true, isAdded: s.isAdded, url: s.url, status: !at ? ['quiet', 'not checked yet'] : at.up ? ['good', `${at.latencyMs} ms`] : ['bad', 'down'] });
   }
+  // What an application, a backup or a certificate says about itself. The lines begin with what the title above says already.
+  const watch = (key, id, before) => {
+    const read = (state.now?.watches ?? []).filter(r => r.id === id || r.id.startsWith(`${id}:`)), wrong = read.flatMap(r => r.findings), lines = read.flatMap(r => r.lines);
+    const problem = read.find(r => r.problem)?.problem;
+    return wrong.length > 0 ? ['bad', wrong.map(f => f.title).join(', ')] : problem ? ['warn', `could not be read: ${problem}`] : lines.length === 0 ? ['quiet', 'not checked yet'] : ['good', lines.map(l => l.startsWith(before) ? l.slice(before.length).replace(/^[:,]? /, '').replace(/^\*: /, '') : l).slice(0, 3).join(', ')];
+  };
+  for (const d of w.disks ?? []) list.push({ key: `disk:${d.name}`, isOn: d.isOn, disk: d, isAdded: d.isChosen, status: d.used == null ? [d.required ? 'bad' : 'warn', 'not there'] : ['quiet', `${percent(d.used)} used, ${size(d.free)} free`], note: d.isOn ? d.limit : 'not watched' });
+  for (const k of w.kits ?? []) list.push({ key: `kit:${k.name}`, isOn: true, isFixed: !k.isAdded, isAdded: k.isAdded, note: k.title, status: watch(k, `kit:${k.name}`, k.name) });
+  for (const c of w.certificates ?? []) list.push({ key: `certificate:${c.name}`, isOn: true, isAdded: c.isAdded, status: watch(c, `certificate:${c.name}`, `Certificate of ${c.name}`) });
+  for (const b of w.backups ?? []) list.push({ key: `backup:${b.name}`, isOn: true, isAdded: b.isAdded, note: b.path, status: watch(b, `backup:${b.name}`, `Backup ${b.name}`) });
   for (const key of w.off) list.push({ key, isOff: true, status: ['quiet', 'not watched'] });
   const isNew = key => !list.some(e => e.key.toLowerCase() === key.toLowerCase());
   for (const s of look?.services ?? []) if (isNew(`service:${s}`)) list.push({ key: `service:${s}`, isFound: true, works: true, status: ['quiet', 'found, not watched'] });
   for (const s of look?.websites ?? []) if (isNew(`website:${s.name}`)) list.push({ key: `website:${s.name}`, isFound: true, works: s.works, url: s.url, service: s.service, status: [s.works ? 'quiet' : 'warn', s.text] });
+  for (const k of look?.kits ?? []) if (isNew(`kit:${k.name}`)) list.push({ key: `kit:${k.name}`, isFound: true, works: true, note: k.title, status: ['quiet', 'found, not watched'] });
+  for (const b of look?.backups ?? []) if (isNew(`backup:${b.backup.name}`)) list.push({ key: `backup:${b.backup.name}`, isFound: true, works: b.isRecent, backup: b.backup, note: b.backup.path, status: [b.isRecent ? 'quiet' : 'warn', b.text] });
   // Services first, then containers, and the same place whether watched or not.
   const rank = e => `${e.key.startsWith('service:docker:') ? 1 : 0} ${nameOf(e.key).toLowerCase()}`;
   return list.sort((a, b) => rank(a) < rank(b) ? -1 : 1);
@@ -459,13 +472,13 @@ function showWatched(card) {
   if (may && fresh === card.name && looking === '') lookAround(card.name);
   const list = watchList(card.name), look = looks[card.name];
   const isOn = e => picks.of[e.key] ?? !!e.isOn, changed = list.filter(e => isOn(e) !== !!e.isOn);
-  const line = e => el('li', {}, el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: isOn(e), disabled: !may, 'data-k': e.key, onclick: ev => { picks.of[e.key] = ev.target.checked; showWatched(card); } }),
-    el('span', {}, nameOf(e.key).replace(/^docker:/, ''), el('span', { class: 'quiet' }, [e.key.startsWith('service:docker:') ? 'container' : null, e.url && e.url !== `https://${nameOf(e.key)}/` ? e.url : null, e.isAdded ? 'added here' : null].filter(Boolean).map(t => ` · ${t}`).join('')))), el('span', { class: e.status[0] }, e.status[1]));
+  const line = e => el('li', {}, el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: isOn(e), disabled: !may || e.isFixed, 'data-k': e.key, onclick: ev => { picks.of[e.key] = ev.target.checked; showWatched(card); } }),
+    el('span', {}, nameOf(e.key).replace(/^docker:/, ''), el('span', { class: 'quiet' }, [e.key.startsWith('service:docker:') ? 'container' : null, e.url && e.url !== `https://${nameOf(e.key)}/` ? e.url : null, e.note, e.isFixed ? 'in the settings file' : null, e.isAdded ? e.disk ? 'changed here' : 'added here' : null].filter(Boolean).map(t => ` · ${t}`).join('')))), el('span', { class: e.status[0] }, e.status[1], e.disk && may ? [' ', el('button', { class: 'small', 'data-k': `limit ${e.key}`, onclick: () => editDisk(e.disk) }, 'Limit')] : null));
   const part = (title, kind, none) => {
     const lines = list.filter(e => e.key.startsWith(kind));
     return el('section', { class: 'card' }, el('h2', {}, title), lines.length === 0 ? el('p', { class: 'quiet' }, none) : el('ul', { class: 'items watch' }, lines.map(line)));
   };
-  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.mayChange], () => [
+  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.mayChange, w.new], () => [
     el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'What is watched here'), may ? el('div', { class: 'row' },
       el('button', { class: 'small', 'data-k': 'look', disabled: looking !== '', onclick: () => lookAround(card.name) }, looking === card.name ? 'Looking…' : 'Look for more'),
       el('button', { class: 'small', 'data-k': 'add-watch', onclick: addWatch }, 'Add by name')) : null),
@@ -477,8 +490,57 @@ function showWatched(card) {
       (look?.notes ?? []).map(n => el('p', { class: 'warn' }, n)),
       told[card.name] ? el('p', { class: told[card.name].isWrong ? 'bad' : 'good', role: 'status' }, told[card.name].text) : null,
       changed.length === 0 ? null : el('div', { class: 'row after' }, el('button', { class: 'primary', 'data-k': 'save', onclick: e => savePicks(e, card.name) }, `Save ${count(changed.length, 'change')}`), el('button', { 'data-k': 'discard', onclick: () => { picks.of = {}; showWatched(card); } }, 'Discard'))),
+    newThings(card),
     el('div', { class: 'pair' }, part('Services and containers', 'service:', 'None yet.'), part('Websites', 'website:', 'None yet.')),
-    el('p', { class: 'quiet' }, 'Disks, databases, certificates, backups, log files and what may be done without asking are in the settings file on the server.')]);
+    w.disks ? el('div', { class: 'pair' }, part('Disks', 'disk:', 'None seen yet.'), part('Databases and other applications', 'kit:', 'None yet. "Look for more" finds what a kit knows, such as PostgreSQL, MySQL and Redis.')) : null,
+    w.disks ? el('div', { class: 'pair' }, part('Backup folders', 'backup:', 'None yet. Add the folder in which your backups end up, and you hear when no new file comes.'), w.certificates ? part('Certificates', 'certificate:', 'None yet. Those of websites with https appear by themselves.') : null) : null,
+    el('p', { class: 'quiet' }, w.disks ? 'Log files, and what may be done without asking, are in the settings file on the server.' : 'Update this server to choose here also disks, databases, certificates and backups.')]);
+}
+
+/** Something appeared on the server. A person says once whether it should be watched. */
+function newThings(card) {
+  const things = state.watched?.new ?? [], may = mayChange(card);
+  const yes = async (event, thing) => {
+    const [kind, name] = [thing.key.slice(0, thing.key.indexOf(':')), nameOf(thing.key)], button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = 'Trying it…';
+    let change = kind === 'service' ? { services: [name] } : kind === 'kit' ? { kits: [name] } : kind === 'website' ? { websites: [{ name, url: `https://${name}/` }] } : null;
+    if (!change) {
+      // The folder and what is in it, as the server sees them now.
+      const response = await call(on(card.name, '/look'), {}).catch(() => null), found = response?.ok ? (await response.json()).backups?.find(b => b.backup.name === name) : null;
+      if (found) change = { backups: [found.backup] };
+    }
+    const wrong = change ? await changeWatched(card.name, change) : 'It is no longer there.';
+    button.disabled = false;
+    button.textContent = 'Watch it';
+    if (wrong) alert(`It is not watched. ${wrong}`);
+    refresh();
+  };
+  return things.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'New on this server'), el('ul', { class: 'items' }, things.map(t => el('li', {}, el('span', {}, t.title),
+    may ? el('div', { class: 'row' }, el('button', { class: 'small primary', 'data-k': `new ${t.key}`, onclick: e => yes(e, t) }, 'Watch it'), el('button', { class: 'small', 'data-k': `leave ${t.key}`, onclick: e => act(e, card.name, `/new/${encodeURIComponent(t.key)}/leave`, '') }, 'Not this one')) : null))));
+}
+
+let disk = null;
+
+function editDisk(d) {
+  disk = d;
+  $('disk-form').reset();
+  $('disk-title').textContent = `Limit of the disk ${d.name}`;
+  // Without a number of its own, a disk has the usual limit, unless it has one in GB.
+  $('disk-percent').value = d.percent ?? (d.freeGb == null ? d.usual : '');
+  $('disk-free').value = d.freeGb ?? '';
+  $('disk-required').checked = d.required;
+  $('disk-reset').hidden = !d.isChosen;
+  $('disk-error').textContent = '';
+  $('disk').showModal();
+}
+
+async function saveDisk(change) {
+  const wrong = await changeWatched(at.server, change);
+  $('disk-error').textContent = wrong;
+  if (wrong) return;
+  $('disk').close();
+  refresh();
 }
 
 async function lookAround(server) {
@@ -516,10 +578,12 @@ async function changeWatched(server, change) {
 
 async function savePicks(event, server) {
   event.currentTarget.disabled = true;
-  const chosen = watchList(server).filter(e => (picks.of[e.key] ?? !!e.isOn) !== !!e.isOn), added = chosen.filter(e => e.isFound);
+  const all = watchList(server).filter(e => (picks.of[e.key] ?? !!e.isOn) !== !!e.isOn);
+  const disks = all.filter(e => e.disk).map(e => ({ path: e.disk.name, enabled: !e.isOn, percent: e.disk.percent, freeGb: e.disk.freeGb, required: e.disk.required }));
+  const chosen = all.filter(e => !e.disk), added = chosen.filter(e => e.isFound);
   const services = added.filter(e => e.key.startsWith('service:')).map(e => nameOf(e.key)), restore = chosen.filter(e => e.isOff).map(e => e.key), remove = chosen.filter(e => e.isOn).map(e => e.key);
   const watched = service => services.includes(service) || restore.includes(`service:${service}`) || state.watched.services.some(s => s.name === service) && !remove.includes(`service:${service}`);
-  const wrong = await changeWatched(server, { services, restore, remove, websites: added.filter(e => e.url).map(e => ({ name: nameOf(e.key), url: e.url, service: watched(e.service) ? e.service : '' })) });
+  const wrong = await changeWatched(server, { services, restore, remove, disks, kits: added.filter(e => e.key.startsWith('kit:')).map(e => nameOf(e.key)), backups: added.filter(e => e.backup).map(e => e.backup), websites: added.filter(e => e.url).map(e => ({ name: nameOf(e.key), url: e.url, service: watched(e.service) ? e.service : '' })) });
   if (wrong) told[server] = { isWrong: true, text: `Nothing was changed. ${wrong}` };
   else if (picks.server === server) picks.of = {};
   await refresh();
@@ -532,17 +596,21 @@ function addWatch() {
   $('watch-form').reset();
   $('watch-service').replaceChildren(el('option', { value: '' }, 'I do not know'), ...state.watched.services.map(s => el('option', { value: s.name }, s.name.replace(/^docker:/, ''))));
   $('watch-error').textContent = '';
+  // An older server does not know these.
+  for (const kind of ['backup', 'certificate']) $(`watch-kind-${kind}`).hidden = $(`watch-kind-${kind}`).disabled = !(kind === 'backup' ? state.watched.backups : state.watched.certificates);
   showWatchParts();
   $('watch').showModal();
 }
 
 function showWatchParts() {
-  const isSite = $('watch-kind').value === 'website';
+  const kind = $('watch-kind').value, isSite = kind === 'website', isBackup = kind === 'backup';
   $('watch-site').hidden = !isSite;
   $('watch-url').required = isSite;
+  $('watch-backup').hidden = !isBackup;
+  $('watch-path').required = $('watch-hours').required = isBackup;
   $('watch-name').required = !isSite;
-  $('watch-name-label').textContent = isSite ? 'Name on this page (optional)' : $('watch-kind').value === 'container' ? 'Name of the container' : 'Name of the service';
-  $('watch-name').maxLength = isSite ? 60 : 256;
+  $('watch-name-label').textContent = { website: 'Name on this page (optional)', container: 'Name of the container', service: 'Name of the service', backup: 'Name on this page', certificate: 'Host name, with a port if it is not 443, such as mail.example.com:993' }[kind];
+  $('watch-name').maxLength = isSite || isBackup ? 60 : 256;
 }
 
 function showMessages(card) {
@@ -765,7 +833,9 @@ $('watch-form').addEventListener('submit', async e => {
   if (kind === 'website') {
     const url = $('watch-url').value.trim();
     change = { websites: [{ name: name || (URL.canParse(url) ? new URL(url).host : ''), url, contains: $('watch-contains').value.trim(), service: $('watch-service').value }] };
-  } else change = { services: [kind === 'container' ? `docker:${name}` : name] };
+  } else if (kind === 'backup') change = { backups: [{ name, path: $('watch-path').value.trim(), files: $('watch-files').value.split(',').map(f => f.trim()).filter(Boolean), maxAgeHours: Number($('watch-hours').value), recursive: $('watch-recursive').checked }] };
+  else if (kind === 'certificate') change = { certificates: [name] };
+  else change = { services: [kind === 'container' ? `docker:${name}` : name] };
   button.disabled = true;
   button.textContent = 'Trying it…';
   $('watch-error').textContent = '';
@@ -776,6 +846,13 @@ $('watch-form').addEventListener('submit', async e => {
   if (wrong) return;
   $('watch').close();
   refresh();
+});
+$('disk-cancel').addEventListener('click', () => $('disk').close());
+$('disk-reset').addEventListener('click', () => saveDisk({ remove: [`disk:${disk.name}`] }));
+$('disk-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const number = id => $(id).value === '' ? null : Number($(id).value);
+  saveDisk({ disks: [{ path: disk.name, enabled: true, percent: number('disk-percent'), freeGb: number('disk-free'), required: $('disk-required').checked }] });
 });
 $('note-cancel').addEventListener('click', () => $('note').close());
 $('note-form').addEventListener('submit', async e => {
