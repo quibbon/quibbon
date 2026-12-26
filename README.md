@@ -212,7 +212,7 @@ Guardkeep also watches what usually goes wrong unnoticed. Most of it needs no se
 | Certificates of the websites | less than 14 days left | `monitor.certificates.days` |
 | Websites | down, slow, or without the text in `contains` | `monitor.websites` |
 | Containers | restarts again and again, runs out of memory, has a huge log | `monitor.containers` |
-| Backups | a new file is missing, empty, or much smaller than the last | `monitor.backups` |
+| Backups | a new file is missing, empty, or much smaller than the last; on request: it cannot be restored | `monitor.backups`, see [below](#test-whether-a-backup-can-be-restored) |
 | Requests to a web server | more than 10% failed within 5 minutes, and at least 10 | `monitor.webErrors`; it reads the access logs in `diagnostics.logs` |
 | Configuration of nginx, Apache and Caddy | it has mistakes, so the server would not start again | `monitor.webConfiguration` |
 | Numbers on a status page | above or below your limit | `monitor.values`, see [below](#status-pages-and-prometheus) |
@@ -233,7 +233,34 @@ Backups are a list, one entry for each job:
 ```
 
 Each pattern in `files` needs a fresh file of its own, so a missing dump of one database is not hidden by the others. Guardkeep reads only names,
-sizes and dates. That a backup can be restored is something only a test restore shows. With `run`, the action `run_backup` can start it.
+sizes and dates, unless you ask for a test (next section). With `run`, the action `run_backup` can start it.
+
+### Test whether a backup can be restored
+
+A dump can be fresh, large and useless. For dumps of PostgreSQL, MySQL and MariaDB, Guardkeep can restore the newest one every week and count what is in it.
+It needs Docker. When you add a backup folder on the dashboard, choose the watched database it belongs to. In the settings file, it is:
+
+```json
+"backups": [
+  { "name": "shop", "path": "/home/me/backups/shop", "files": ["shop_db-*.dump"], "test": { "database": "shop-db" } },
+  { "name": "crm", "path": "/home/me/backups/crm", "files": ["crm-*.sql.gz"], "test": { "kit": "mysql", "image": "mysql:8.0", "everyDays": 30 } }
+]
+```
+
+`database` is the name of a database in `kits` that runs in a container, and the test uses the same image. For any other, name the kit and an image, which must
+be on the server already (`docker pull`).
+
+The dump goes into a new container that has no network, sees nothing else of the server, uses one processor and at most `memoryMb` (1024) of memory, and is
+deleted afterwards. Your database is not touched. It is no repair, so it also happens in a dry run. Guardkeep first checks that there is enough free memory
+and disk, and stops when less than 1 GB of the disk is left.
+
+You hear about it when the file is damaged, the dump stops before its end, the database refuses something, or there are fewer rows than `minRows` (1) or than half
+of those of the test before (`minPercentOfPrevious`). A new dump is then tested right away. When the test itself did not work, for example because memory was short, you hear
+that too, and it is tried again a day later. "Test now" on the page "Watched" does not wait for the week.
+
+Plain dumps, those of `pg_dump -Fc` and `-Ft`, and files packed with gzip, xz, zstd or bzip2 work. Encrypted files, zip files and dumps in a folder do not. Accounts
+that a PostgreSQL dump names and that are not in it are no problem. For MySQL and MariaDB, do not use `--skip-comments` or `--compact`: without the last line, nobody can tell a
+complete dump from one that was cut off. The AI and the log get only counts, or the code and the line of an error, and never something from the dump.
 
 ### Status pages and Prometheus
 

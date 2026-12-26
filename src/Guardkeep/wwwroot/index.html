@@ -139,6 +139,11 @@
       <label for="watch-hours">Tell me when the newest file is older than (hours)</label>
       <input id="watch-hours" type="number" min="1" max="10000" step="any" value="26">
       <label class="choice"><input id="watch-recursive" type="checkbox"> Also look in the folders inside it</label>
+      <div id="watch-test-part">
+        <label for="watch-test">Try whether the newest dump can be restored</label>
+        <select id="watch-test"></select>
+        <p class="quiet">It is restored into a container without network that is deleted afterwards. Your database is not touched. Every file named above must be a dump of a database.</p>
+      </div>
     </div>
     <label for="watch-name" id="watch-name-label"></label>
     <input id="watch-name" autocomplete="off">

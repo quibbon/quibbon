@@ -62,5 +62,35 @@
       "expect": "^t$",
       "verify": "waiting"
     }
-  ]
+  ],
+  // Accounts that the dump names and that are not there are no reason to fail: 42704, 42710. The same for what every database has.
+  "restore": {
+    "environment": {"POSTGRES_HOST_AUTH_METHOD": "trust"},
+    "arguments": ["-c", "fsync=off", "-c", "full_page_writes=off"],
+    "ready": ["psql", "-X", "-q", "-h", "127.0.0.1", "-U", "postgres", "-c", "select 1"],
+    "load": [
+      "d=/guardkeep/dump",
+      "{unpack} $d >/dev/null 2>&1 || exit 20",
+      "psql -X -q -h 127.0.0.1 -U postgres -c 'create database restored template template0' >/dev/null 2>&1 || exit 30",
+      "case \"$({unpack} $d 2>/dev/null | head -c 7 | tr -d '\\000')\" in",
+      "PGDMP*|toc.dat)",
+      "  {unpack} $d | pg_restore -h 127.0.0.1 -U postgres --no-owner --no-acl -d restored >/dev/null 2>/tmp/errors",
+      "  test $? -eq 0 && exit 0",
+      "  grep 'error: ' /tmp/errors | grep -v 'could not execute query: ERROR:  role \"' >/tmp/other && exit 22",
+      "  grep -q 'ERROR:  role \"' /tmp/errors || exit 22 ;;",
+      "*)",
+      "  {unpack} $d | tail -c 4096 | tr -d '\\000' | grep -q 'PostgreSQL database.* dump complete' || exit 21",
+      "  ( {unpack} $d | psql -X -q -h 127.0.0.1 -U postgres -v VERBOSITY=sqlstate -d restored -f - ; echo $? >/tmp/code ) 2>&1 >/dev/null |",
+      "    sed -n 's/^psql:<stdin>:\\([0-9]*\\): ERROR:  *\\([0-9A-Z]*\\)$/\\1 \\2/p' | grep -v -E ' (42704|42710|42P04|42P06)$' | head -n 1 >/tmp/first",
+      "  if test -s /tmp/first; then cat /tmp/first; exit 22; fi",
+      "  test \"$(cat /tmp/code)\" = 0 || exit 22 ;;",
+      "esac"
+    ],
+    "count": [
+      "psql -X -A -t -h 127.0.0.1 -U postgres -c 'select datname from pg_database where not datistemplate' | while read -r b; do",
+      "  psql -X -A -t -h 127.0.0.1 -U postgres -d \"$b\" -c \"select format('select count(*) from %I.%I;', schemaname, relname) from pg_stat_user_tables t where not exists (select 1 from pg_depend d where d.objid = t.relid and d.deptype = 'e')\" |",
+      "    psql -X -A -t -h 127.0.0.1 -U postgres -d \"$b\" -f - || exit 1",
+      "done"
+    ]
+  }
 }

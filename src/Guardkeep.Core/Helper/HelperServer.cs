@@ -109,6 +109,9 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
                     return new HelperResponse { Succeeded = true, Watched = ForService(await watched.ChangeAsync(change, request.By, cancellation)) };
                 case HelperOperation.Look:
                     return new HelperResponse { Succeeded = true, Found = await watched.LookAsync(cancellation) is var found ? found with { Kits = WithoutSecrets(found.Kits) } : null };
+                case HelperOperation.TestBackup:
+                    await watched.TestBackupAsync(request.Name, request.By, cancellation);
+                    return new HelperResponse { Succeeded = true };
                 default:
                     return new HelperResponse(Refused: "There is no such operation.");
             }

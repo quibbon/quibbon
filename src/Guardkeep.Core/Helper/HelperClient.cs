@@ -173,6 +173,8 @@ public sealed class RemoteWatched(HelperClient helper, WatchedList copy) : IWatc
     public async Task<FoundHere> LookAsync(CancellationToken cancellation) =>
         (await helper.SendAsync(new HelperRequest(HelperOperation.Look, ""), cancellation)).Found ?? throw new HelperException("The helper gave no answer.");
 
+    public Task TestBackupAsync(string backup, string by, CancellationToken cancellation) => helper.SendAsync(new HelperRequest(HelperOperation.TestBackup, "", backup) { By = by }, cancellation);
+
     private WatchedAnswer Take(HelperResponse response)
     {
         var answer = response.Watched ?? throw new HelperException("The helper gave no answer.");

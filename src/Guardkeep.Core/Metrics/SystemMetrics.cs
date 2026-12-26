@@ -47,7 +47,7 @@ public sealed class MetricsReader(TimeProvider clock) : IMetricsReader
     private static (ulong Idle, ulong Total) ReadCpu() =>
         OperatingSystem.IsWindows() ? WindowsNative.Cpu() : ParseProcStat(File.ReadLines("/proc/stat").First());
 
-    private static (long Total, long Available) ReadMemory() =>
+    internal static (long Total, long Available) ReadMemory() =>
         OperatingSystem.IsWindows() ? WindowsNative.Memory() : ParseMemInfo(File.ReadLines("/proc/meminfo"));
 
     internal static (ulong Idle, ulong Total) ParseProcStat(string line)

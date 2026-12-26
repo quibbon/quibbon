@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Guardkeep.Kits;
 using Guardkeep.Platform;
+using Guardkeep.Watches;
 
 namespace Guardkeep;
 
@@ -53,7 +54,10 @@ public sealed record WatchedBackup(string Name, string Path)
     public bool Recursive { get; init; }
     public double MaxAgeHours { get; init; } = 26;
 
-    public BackupSettings ToSettings() => new() { Name = Name, Path = Path, Files = [.. Files], Recursive = Recursive, MaxAgeHours = MaxAgeHours };
+    /// <summary>The watched database whose image is used to test the dumps, or empty for no test.</summary>
+    public string TestWith { get; init; } = "";
+
+    public BackupSettings ToSettings() => new() { Name = Name, Path = Path, Files = [.. Files], Recursive = Recursive, MaxAgeHours = MaxAgeHours, Test = TestWith is { Length: > 0 } ? new RestoreTestSettings { Database = TestWith } : null };
 }
 
 /// <summary>One change that a person made on the dashboard.</summary>
@@ -83,7 +87,7 @@ public sealed record WatchedChange
     public bool IsTrial { get; init; }
 
     public bool IsComplete => Full(Services) && Full(Websites) && Full(Disks) && Full(Kits) && Full(Certificates) && Full(Backups) && Full(Remove) && Full(Restore)
-        && Websites.All(w => w is { Name: not null, Url: not null, Contains: not null, Service: not null }) && Disks.All(d => d.Path is not null) && Backups.All(b => b is { Name: not null, Path: not null } && Full(b.Files));
+        && Websites.All(w => w is { Name: not null, Url: not null, Contains: not null, Service: not null }) && Disks.All(d => d.Path is not null) && Backups.All(b => b is { Name: not null, Path: not null, TestWith: not null } && Full(b.Files));
 
     private static bool Full<T>(IReadOnlyList<T>? list) where T : class => list?.Contains(null!) == false;
 
@@ -149,6 +153,10 @@ public interface IWatched
     Task<WatchedAnswer> ChangeAsync(WatchedChange change, string by, CancellationToken cancellation);
 
     Task<FoundHere> LookAsync(CancellationToken cancellation);
+
+    /// <summary>Has a backup restored for a test soon.</summary>
+    /// <exception cref="RejectedException">It has no such test.</exception>
+    Task TestBackupAsync(string backup, string by, CancellationToken cancellation);
 }
 
 /// <summary>
@@ -222,7 +230,7 @@ public sealed class WatchedList
         _monitor.AddedCertificates = Choices.Certificates.Select(c => new WebsiteSettings { Name = c, Url = $"https://{c}/" }).ToList();
         // A kit that a later version no longer has is left out.
         _settings.AddedKits = Choices.Kits.Where(u => !_settings.Kits.Exists(k => k.Name == u.Name)).Select(u => (Use: u, Kit: KitFiles.BuiltIn.FirstOrDefault(k => k.Name == u.Kit))).Where(p => p.Kit is not null).Select(p => new KitPlace(p.Use, p.Kit!)).ToList();
-        _monitor.AddedWatches = [.. backups.Select(b => $"backup:{b.Name}"), .. Choices.Certificates.Select(c => $"certificate:{c}"), .. newSites.Select(w => $"certificate:{w.Name}"), .. _settings.AddedKits.Select(k => $"kit:{k.Name}")];
+        _monitor.AddedWatches = [.. backups.Select(b => $"backup:{b.Name}"), .. backups.Select(b => $"{RestoreWatch.Name}:{b.Name}"), .. Choices.Certificates.Select(c => $"certificate:{c}"), .. newSites.Select(w => $"certificate:{w.Name}"), .. _settings.AddedKits.Select(k => $"kit:{k.Name}")];
     }
 
     internal static bool SameName(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);

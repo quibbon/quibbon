@@ -124,7 +124,7 @@ if (isHelper)
     helper.Services.AddSystemd().AddWindowsService(o => o.ServiceName = "guardkeep-helper");
     ServerParts.Add(helper.Services, settings, helperData);
     if (!settings.Harness.DryRun) helper.Services.AddHostedService<BlockService>();
-    helper.Services.AddSingleton(listener).AddHostedService<HelperService>();
+    helper.Services.AddSingleton(listener).AddHostedService<HelperService>().AddHostedService<RestoreService>();
     await helper.Build().RunAsync();
     return 0;
 }
@@ -194,6 +194,7 @@ else
 {
     services.AddSingleton<IHarness>(p => p.GetRequiredService<Harness>()).AddSingleton<IBlocks>(p => p.GetRequiredService<BlockList>()).AddSingleton<IAttackReader>(p => p.GetRequiredService<AttackReader>()).AddSingleton<IChanges>(p => p.GetRequiredService<ServerChanges>()).AddSingleton<IWatched>(p => p.GetRequiredService<WatchedKeeper>());
     if (!settings.Harness.DryRun) services.AddHostedService<BlockService>();
+    services.AddHostedService<RestoreService>();
 }
 
 services.AddSingleton(p => ServerParts.Catalog(p, settings, probe => useHelper ? new RemoteProbe(probe, p.GetRequiredService<HelperClient>()) : probe, p.GetRequiredService<OverviewProbe>(), p.GetRequiredService<PortsProbe>()));

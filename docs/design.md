@@ -111,6 +111,13 @@ never by a mode that is `auto`, and not be stopped. Whoever gets into the dashbo
 name, stop watching something, or have the server visit an address and see its status and whether the page contains a text. Each change is
 told and is in the audit log. `monitor.changeOnDashboard` turns all of it off.
 
+**A restore test** (`RestoreTests`) runs in the helper, because only it may talk to Docker. A dump is a program for the database, and the tools that load it can even
+start a shell, so it only runs in a container without network, with five capabilities, no new privileges, and limits for memory, processor and processes. The container sees one
+file, read-only, and gets no password. Links in the backup folder are ignored, because whoever writes there could point one at any file. How to load and count is in the
+kit (`restore`), and the program on the dashboard's side can only name a watched database: the helper takes the image from its container. What the database says about a dump may be
+text from the dump, so only exit codes, counts, line numbers and error codes leave the container. They go to the AI, and the rest goes nowhere. A container that is left after a crash has a label
+and is removed before the next test.
+
 **Jobs report without a login** (`JobBook`), at `/job/KEY/CODE` on the address of the dashboard. The key has 128 random bits, belongs to one job, and only
 says that it ran and how it ended. The service keeps it. A hub that may only look, and phones, see the jobs without their keys. A problem with a job never
 starts an action by itself.

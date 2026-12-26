@@ -527,10 +527,15 @@ function watchList(name) {
     const problem = read.find(r => r.problem)?.problem;
     return wrong.length > 0 ? ['bad', wrong.map(f => f.title).join(', ')] : problem ? ['warn', `could not be read: ${problem}`] : lines.length === 0 ? ['quiet', 'not checked yet'] : ['good', lines.map(l => l.startsWith(before) ? l.slice(before.length).replace(/^[:,]? /, '').replace(/^\*: /, '') : l).slice(0, 3).join(', ')];
   };
+  // A test that is about to run says more than how the last one ended.
+  const testOf = name => {
+    const now = (state.now?.watches ?? []).find(r => r.id === `restore:${name}`)?.lines.find(l => /: (being tested now|the test starts soon)$/.test(l));
+    return now ? ['quiet', now.slice(now.lastIndexOf(': ') + 2)] : watch(null, `restore:${name}`, `Restore of ${name}`);
+  };
   for (const d of w.disks ?? []) list.push({ key: `disk:${d.name}`, isOn: d.isOn, disk: d, isAdded: d.isChosen, status: d.used == null ? [d.required ? 'bad' : 'warn', 'not there'] : ['quiet', `${percent(d.used)} used, ${size(d.free)} free`], note: d.isOn ? d.limit : 'not watched' });
   for (const k of w.kits ?? []) list.push({ key: `kit:${k.name}`, isOn: true, isFixed: !k.isAdded, isAdded: k.isAdded, note: k.title, status: watch(k, `kit:${k.name}`, k.name) });
   for (const c of w.certificates ?? []) list.push({ key: `certificate:${c.name}`, isOn: true, isAdded: c.isAdded, status: watch(c, `certificate:${c.name}`, `Certificate of ${c.name}`) });
-  for (const b of w.backups ?? []) list.push({ key: `backup:${b.name}`, isOn: true, isAdded: b.isAdded, note: b.path, status: watch(b, `backup:${b.name}`, `Backup ${b.name}`) });
+  for (const b of w.backups ?? []) list.push({ key: `backup:${b.name}`, isOn: true, isAdded: b.isAdded, note: b.path, status: watch(b, `backup:${b.name}`, `Backup ${b.name}`), test: b.hasTest ? testOf(b.name) : null, backupName: b.name });
   for (const key of w.off) list.push({ key, isOff: true, status: ['quiet', 'not watched'] });
   const isNew = key => !list.some(e => e.key.toLowerCase() === key.toLowerCase());
   for (const s of look?.services ?? []) if (isNew(`service:${s}`)) list.push({ key: `service:${s}`, isFound: true, works: true, status: ['quiet', 'found, not watched'] });
@@ -550,7 +555,9 @@ function showWatched(card) {
   const list = watchList(card.name), look = looks[card.name];
   const isOn = e => picks.of[e.key] ?? !!e.isOn, changed = list.filter(e => isOn(e) !== !!e.isOn);
   const line = e => el('li', {}, el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: isOn(e), disabled: !may || e.isFixed, 'data-k': e.key, onclick: ev => { picks.of[e.key] = ev.target.checked; showWatched(card); } }),
-    el('span', {}, nameOf(e.key).replace(/^docker:/, ''), el('span', { class: 'quiet' }, [e.key.startsWith('service:docker:') ? 'container' : null, e.url && e.url !== `https://${nameOf(e.key)}/` ? e.url : null, e.note, e.isFixed ? 'in the settings file' : null, e.isAdded ? e.disk ? 'changed here' : 'added here' : null].filter(Boolean).map(t => ` · ${t}`).join('')))), el('span', { class: e.status[0] }, e.status[1], e.disk && may ? [' ', el('button', { class: 'small', 'data-k': `limit ${e.key}`, onclick: () => editDisk(e.disk) }, 'Limit')] : null));
+    el('span', {}, nameOf(e.key).replace(/^docker:/, ''), el('span', { class: 'quiet' }, [e.key.startsWith('service:docker:') ? 'container' : null, e.url && e.url !== `https://${nameOf(e.key)}/` ? e.url : null, e.note, e.isFixed ? 'in the settings file' : null, e.isAdded ? e.disk ? 'changed here' : 'added here' : null].filter(Boolean).map(t => ` · ${t}`).join('')))), el('span', { class: e.status[0] }, e.status[1], e.disk && may ? [' ', el('button', { class: 'small', 'data-k': `limit ${e.key}`, onclick: () => editDisk(e.disk) }, 'Limit')] : null),
+    // Whether the dump can be used is worth a line of its own.
+    e.test ? el('div', { class: 'restore' }, el('span', { class: e.test[0] }, `Restore test: ${e.test[1]}`), mayChange(card) ? el('button', { class: 'small', 'data-k': `test ${e.key}`, onclick: ev => act(ev, card.name, `/backups/${encodeURIComponent(e.backupName)}/test`) }, 'Test now') : null) : null);
   const part = (title, kind, none) => {
     const lines = list.filter(e => e.key.startsWith(kind));
     return el('section', { class: 'card' }, el('h2', {}, title), lines.length === 0 ? el('p', { class: 'quiet' }, none) : el('ul', { class: 'items watch' }, lines.map(line)));
@@ -711,6 +718,10 @@ async function savePicks(event, server) {
 function addWatch() {
   $('watch-form').reset();
   $('watch-service').replaceChildren(el('option', { value: '' }, 'I do not know'), ...state.watched.services.map(s => el('option', { value: s.name }, s.name.replace(/^docker:/, ''))));
+  // Only a database in a container shows which image the test needs. An older server cannot test at all.
+  const testable = (state.watched.kits ?? []).filter(k => k.canRestore);
+  $('watch-test').replaceChildren(el('option', { value: '' }, 'No, only look at names, sizes and dates'), ...testable.map(k => el('option', { value: k.name }, `Every week, with a copy of ${k.name} (${k.title})`)));
+  $('watch-test-part').hidden = testable.length === 0;
   $('watch-error').textContent = '';
   // An older server does not know these.
   for (const kind of ['backup', 'certificate']) $(`watch-kind-${kind}`).hidden = $(`watch-kind-${kind}`).disabled = !(kind === 'backup' ? state.watched.backups : state.watched.certificates);
@@ -949,7 +960,7 @@ $('watch-form').addEventListener('submit', async e => {
   if (kind === 'website') {
     const url = $('watch-url').value.trim();
     change = { websites: [{ name: name || (URL.canParse(url) ? new URL(url).host : ''), url, contains: $('watch-contains').value.trim(), service: $('watch-service').value }] };
-  } else if (kind === 'backup') change = { backups: [{ name, path: $('watch-path').value.trim(), files: $('watch-files').value.split(',').map(f => f.trim()).filter(Boolean), maxAgeHours: Number($('watch-hours').value), recursive: $('watch-recursive').checked }] };
+  } else if (kind === 'backup') change = { backups: [{ name, path: $('watch-path').value.trim(), files: $('watch-files').value.split(',').map(f => f.trim()).filter(Boolean), maxAgeHours: Number($('watch-hours').value), recursive: $('watch-recursive').checked, testWith: $('watch-test').value }] };
   else if (kind === 'certificate') change = { certificates: [name] };
   else change = { services: [kind === 'container' ? `docker:${name}` : name] };
   button.disabled = true;

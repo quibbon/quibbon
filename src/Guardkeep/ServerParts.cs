@@ -66,6 +66,7 @@ internal static class ServerParts
     private static IEnumerable<IWatch> MovingWatches(IServiceProvider services, Settings settings)
     {
         foreach (var backup in settings.Monitor.Backups) yield return ActivatorUtilities.CreateInstance<BackupWatch>(services, backup);
+        foreach (var backup in settings.Monitor.Backups.Where(b => b.Test is not null)) yield return ActivatorUtilities.CreateInstance<RestoreWatch>(services, backup);
         foreach (var watch in KitParts.Watches(settings.AddedKitPlaces(), services.GetRequiredService<KitRunner>())) yield return watch;
         if (settings.Monitor.Services.Exists(ServiceNames.IsContainer)) yield return Create<ContainerWatch>(services);
         if (settings.Monitor.WebConfiguration)
@@ -105,7 +106,8 @@ internal static class ServerParts
         // At once, before anything reads what is watched.
         services.AddSingleton(new WatchedList(settings, Path.Combine(data, "watched.json")));
         services.AddSingleton(p => new WatchedKeeper(settings, p.GetRequiredService<WatchedList>(), p.GetRequiredService<IServiceManager>(),
-            new ServerScan(p.GetRequiredService<IProcessRunner>(), p.GetRequiredService<DockerClient>()).LookAsync, p.GetRequiredService<AuditLog>().Write, (use, c) => KitParts.TryAsync(use, p.GetRequiredService<KitRunner>(), c)));
+            new ServerScan(p.GetRequiredService<IProcessRunner>(), p.GetRequiredService<DockerClient>()).LookAsync, p.GetRequiredService<AuditLog>().Write, (use, c) => KitParts.TryAsync(use, p.GetRequiredService<KitRunner>(), c), p.GetRequiredService<RestoreTests>()));
+        services.AddSingleton(p => new RestoreTests(settings, p.GetRequiredService<DockerClient>(), TimeProvider.System, Path.Combine(data, "restores.json"), p.GetRequiredService<AuditLog>().Write));
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton(new DockerClient(DockerClient.CreateClient())).AddSingleton<LogReader>();
         services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(SystemServices(p.GetRequiredService<IProcessRunner>()), new DockerContainers(p.GetRequiredService<DockerClient>())));
@@ -183,6 +185,28 @@ public sealed class BlockService(BlockList blocks, StoppedServices stopped, Serv
                 logger.LogError(e, "The lists of blocks and stopped services could not be updated");
             }
         }
+    }
+}
+
+/// <summary>Restores backups for a test when it is time. That is no repair, so it also happens in a dry run.</summary>
+public sealed class RestoreService(RestoreTests tests, ILogger<RestoreService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // After a start of the server, everything else is more important.
+        await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        do
+        {
+            try
+            {
+                await tests.RunDueAsync(stoppingToken);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogError(e, "A backup could not be tested");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 }
 

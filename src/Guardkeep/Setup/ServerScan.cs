@@ -8,6 +8,7 @@ using Guardkeep.Actions;
 using Guardkeep.Kits;
 using Guardkeep.Metrics;
 using Guardkeep.Platform;
+using Guardkeep.Watches;
 
 namespace Guardkeep.Setup;
 
@@ -158,7 +159,7 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
         try
         {
             foreach (var container in await docker.ListAsync(cancellation))
-                if (container?["Names"]?[0]?.ToString().TrimStart('/') is { } name && ServiceNames.IsValid(ServiceNames.OfContainer(name)) && KitFor(name, (await docker.InspectAsync(name, cancellation))?["Config"]) is { } use) kits.Add(use);
+                if (container?["Labels"]?[RestoreTests.Label] is null && container?["Names"]?[0]?.ToString().TrimStart('/') is { } name && ServiceNames.IsValid(ServiceNames.OfContainer(name)) && KitFor(name, (await docker.InspectAsync(name, cancellation))?["Config"]) is { } use) kits.Add(use);
         }
         catch (ProcessFailedException e)
         {

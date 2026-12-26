@@ -23,6 +23,30 @@ public sealed record Kit
     public IReadOnlyList<KitMonitor> Monitors { get; init; } = [];
     public IReadOnlyList<KitCheck> Checks { get; init; } = [];
     public IReadOnlyList<KitAction> Actions { get; init; } = [];
+
+    /// <summary>For a database: how to try whether a dump of it can be restored.</summary>
+    public KitRestore? Restore { get; init; }
+}
+
+/// <summary>
+/// Runs in a container that exists only for the test and has no network, so <c>load</c> and <c>count</c> are lines for a shell. The dump is <c>/guardkeep/dump</c>, and
+/// <c>{unpack}</c> stands for the program that writes it out unpacked.
+/// </summary>
+public sealed record KitRestore
+{
+    /// <summary>For the container.</summary>
+    public IReadOnlyDictionary<string, string> Environment { get; init; } = new Dictionary<string, string>();
+    public IReadOnlyList<string> Arguments { get; init; } = [];
+
+    /// <summary>Ends with 0 as soon as the database answers.</summary>
+    public IReadOnlyList<string> Ready { get; init; } = [];
+
+    /// <summary>Ends with 0 when all is loaded, with 20 for a damaged file, 21 for one without its end, and 22 when the database refused
+    /// something. It then may write the line and the code of the first error, such as <c>120 42P01</c>. Other output is ignored.</summary>
+    public IReadOnlyList<string> Load { get; init; } = [];
+
+    /// <summary>Writes the number of rows of each table, one in a line.</summary>
+    public IReadOnlyList<string> Count { get; init; } = [];
 }
 
 /// <summary>How the setup recognizes the application.</summary>
@@ -194,7 +218,17 @@ public static partial class KitFiles
             places.Add(new KitPlace(use, kit));
         }
 
+        foreach (var backup in settings.Monitor.Backups.Where(b => b.Test is not null))
+        {
+            var test = backup.Test!;
+            var where = $"monitor.backups '{backup.Name}': test";
+            if (test.Kit.Length > 0 && kits.FirstOrDefault(k => k.Name == test.Kit)?.Restore is null) problems.Add($"{where}: the kit must be one of {string.Join(", ", kits.Where(k => k.Restore is not null).Select(k => k.Name))}.");
+            // It may also have been added on the dashboard, which is not known yet.
+            if (places.FirstOrDefault(p => p.Name == test.Database) is { } place && (place.Kit.Restore is null || place.Use.In.Length == 0)) problems.Add($"{where}: {test.Database} must be a database in a container. Otherwise, name a kit and an image.");
+        }
+
         settings.KitPlaces = places;
+        settings.KnownKits = kits;
         return problems;
     }
 
@@ -276,6 +310,8 @@ public static partial class KitFiles
                 Require(parameter.SeenIn.Length == 0 || kit.Checks.Any(c => c.Name == parameter.SeenIn && c.Parameters.Count == 0), $"{action.Name}: seenIn of '{parameter.Name}' must be a check without parameters.");
         }
 
+        if (kit.Restore is { } restore)
+            Require(new[] { restore.Ready, restore.Load, restore.Count }.All(r => r is { Count: > 0 } && r[0] is { Length: > 0 }) && restore.Environment.Keys.All(k => VariableName().IsMatch(k)), "restore needs ready, load and count, and names of environment variables.");
         return problems;
 
         void Run(string name, IReadOnlyList<string> run, IReadOnlyList<KitParameter> parameters, int timeout)

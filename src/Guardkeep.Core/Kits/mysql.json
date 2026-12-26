@@ -49,5 +49,24 @@
       "run": ["mysql", "--batch", "--skip-column-names", "--connect-timeout=10", "--user={user}", "--execute", "kill {id}"],
       "verify": "waiting"
     }
-  ]
+  ],
+  // It listens on 127.0.0.1 only after it was set up.
+  "restore": {
+    "environment": {"MYSQL_ALLOW_EMPTY_PASSWORD": "1"},
+    "arguments": ["--skip-log-bin", "--innodb-flush-log-at-trx-commit=0"],
+    "ready": ["mysql", "-h127.0.0.1", "-uroot", "-e", "select 1"],
+    "load": [
+      "d=/guardkeep/dump",
+      "{unpack} $d >/dev/null 2>&1 || exit 20",
+      "{unpack} $d | tail -c 4096 | tr -d '\\000' | grep -q -e '-- Dump completed' || exit 21",
+      "mysql -h127.0.0.1 -uroot -e 'create database restored' >/dev/null 2>&1 || exit 30",
+      "{unpack} $d | mysql -h127.0.0.1 -uroot restored >/dev/null 2>/tmp/errors && exit 0",
+      "sed -n 's/^ERROR \\([0-9]*\\) .*at line \\([0-9]*\\).*/\\2 \\1/p' /tmp/errors | head -n 1",
+      "exit 22"
+    ],
+    "count": [
+      "mysql -h127.0.0.1 -uroot -N -B -e 'select concat(\"select count(*) from \", char(96), table_schema, char(96), \".\", char(96), table_name, char(96), \";\") from information_schema.tables where table_type = \"BASE TABLE\" and table_schema not in (\"mysql\", \"sys\", \"information_schema\", \"performance_schema\")' >/tmp/tables || exit 1",
+      "mysql -h127.0.0.1 -uroot -N -B </tmp/tables"
+    ]
+  }
 }

@@ -44,6 +44,9 @@ public sealed class Settings
     /// <summary>The same, with what their kits say. See <see cref="KitFiles.Load"/>.</summary>
     public IReadOnlyList<KitPlace> KitPlaces { get; internal set; } = [];
 
+    /// <summary>Every kit that could be used.</summary>
+    public IReadOnlyList<Kit> KnownKits { get; internal set; } = KitFiles.BuiltIn;
+
     /// <summary>Those that were added on the dashboard. They are watched and can be looked at, and have no actions.</summary>
     internal IReadOnlyList<KitPlace> AddedKits { get; set; } = [];
 
@@ -283,6 +286,29 @@ public sealed class BackupSettings
     /// <summary>The account that runs it. Empty: root, or on Windows the system.</summary>
     public string RunAs { get; set; } = "";
     public int TimeoutMinutes { get; set; } = 60;
+
+    /// <summary>Optional: restore the newest dump from time to time, to see whether it can be used.</summary>
+    public RestoreTestSettings? Test { get; set; }
+}
+
+/// <summary>How to test the dump of a database. It needs Docker.</summary>
+public sealed record RestoreTestSettings
+{
+    /// <summary>The name of a watched database in a container (<c>kits</c>). The test uses the same image.</summary>
+    public string Database { get; set; } = "";
+
+    /// <summary>Instead of <see cref="Database"/>: the kit, and an image that is on this server.</summary>
+    public string Kit { get; set; } = "";
+    public string Image { get; set; } = "";
+    public double EveryDays { get; set; } = 7;
+
+    /// <summary>A dump with fewer rows, in all tables together, is a problem.</summary>
+    public long MinRows { get; set; } = 1;
+    public int MemoryMb { get; set; } = 1024;
+    public int TimeoutMinutes { get; set; } = 60;
+
+    /// <summary>What a result belongs to.</summary>
+    public override string ToString() => Database.Length > 0 ? Database : $"{Kit} {Image}";
 }
 
 /// <summary>What Guardkeep remembers: what helped against a problem, and the notes of people.</summary>

@@ -78,6 +78,19 @@ public class WatchedTests
     private WatchedBackup Backup(string name = "shop") => new(name, _folder.Path) { Files = ["*.dump"] };
 
     [Test]
+    public async Task A_backup_is_tested_with_a_watched_database_and_nothing_else()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_folder.Path, "shop.dump"), "x");
+        // It is not watched yet, so nobody checked what it is.
+        Assert.ThrowsAsync<RejectedException>(() => Change(new WatchedChange { Backups = [Backup() with { TestWith = "shop-db" }], Anyway = true }));
+        await Change(new WatchedChange { Kits = ["shop-db"], Backups = [Backup() with { TestWith = "shop-db" }], Anyway = true });
+        Assert.That(_settings.Monitor.Backups.Single().Test, Is.EqualTo(new RestoreTestSettings { Database = "shop-db" }));
+        Assert.That(_settings.Monitor.IsAddedWatch($"restore:{Backup().Name}"), Is.True);
+        // This keeper was made without tests.
+        Assert.ThrowsAsync<RejectedException>(() => _keeper.TestBackupAsync(Backup().Name, "ale", CancellationToken.None));
+    }
+
+    [Test]
     public async Task Disks_backups_applications_and_certificates_count_at_once_and_after_a_restart()
     {
         await File.WriteAllTextAsync(Path.Combine(_folder.Path, "a.dump"), "x");

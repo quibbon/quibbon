@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Guardkeep.Kits;
 using Guardkeep.Platform;
 using Guardkeep.Watches;
 
@@ -9,7 +10,7 @@ namespace Guardkeep;
 /// be restarted, but never without a person, and not be stopped.
 /// </summary>
 /// <param name="tryKit">Says why an application cannot be watched now, or null.</param>
-public sealed partial class WatchedKeeper(Settings settings, WatchedList list, IServiceManager services, Func<CancellationToken, Task<FoundHere>> look, Action<string, object> audit, Func<KitUse, CancellationToken, Task<string?>>? tryKit = null) : IWatched, IDisposable
+public sealed partial class WatchedKeeper(Settings settings, WatchedList list, IServiceManager services, Func<CancellationToken, Task<FoundHere>> look, Action<string, object> audit, Func<KitUse, CancellationToken, Task<string?>>? tryKit = null, RestoreTests? restores = null) : IWatched, IDisposable
 {
     private const int Most = 200, MostName = 60, MostUrl = 500, MostText = 200, MostPath = 300, MostPatterns = 20;
 
@@ -25,6 +26,13 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
     public WatchedChoices Choices => list.Choices;
 
     public Task SyncAsync(CancellationToken cancellation) => Task.CompletedTask;
+
+    public Task TestBackupAsync(string backup, string by, CancellationToken cancellation)
+    {
+        (restores ?? throw new RejectedException("This server cannot test backups.")).Want(backup);
+        audit("restore_wanted", new { by, backup });
+        return Task.CompletedTask;
+    }
 
     public Task<FoundHere> LookAsync(CancellationToken cancellation)
     {
@@ -189,6 +197,8 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
             CheckFolder(backup.Path);
             if (backup.Files.Count > MostPatterns || backup.Files.Any(f => f.Length > MostText || Text.OneLine(f, MostText) != f || f.IndexOfAny(['/', '\\']) >= 0)) throw new RejectedException("The files must be names or patterns such as shop-*.dump, without folders.");
             if (backup.MaxAgeHours is not (> 0 and <= 10_000)) throw new RejectedException("The hours must be between 0 and 10000.");
+            if (backup.TestWith.Length > 0 && !settings.KitPlaces.Any(p => p.Name == backup.TestWith && CanTest(p.Use, p.Kit)) && !ofKits.Exists(u => u.Name == backup.TestWith && CanTest(u, KitFiles.BuiltIn.FirstOrDefault(k => k.Name == u.Kit))))
+                throw new RejectedException($"'{Text.OneLine(backup.TestWith, 80)}' is not a watched database in a container that can be used for a test.");
             if (inFile.Backups.Exists(b => WatchedList.SameName(b.Name, backup.Name)) || ofBackups.Exists(b => WatchedList.SameName(b.Name, backup.Name))) throw new RejectedException($"There is already a backup named {backup.Name}.");
             ofBackups.Add(backup);
         }
@@ -196,6 +206,8 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
         if (ofServices.Count + ofWebsites.Count + ofDisks.Count + ofKits.Count + ofCertificates.Count + ofBackups.Count > Most) throw new RejectedException($"At most {Most} entries can be added here.");
         return new WatchedChoices { Services = ofServices, Websites = ofWebsites, Disks = ofDisks, Kits = ofKits, Certificates = ofCertificates, Backups = ofBackups, Off = off, IsChosen = true };
     }
+
+    private static bool CanTest(KitUse use, Kit? kit) => kit?.Restore is not null && use.In.Length > 0;
 
     /// <summary>The helper reads names, sizes and dates there, with full rights.</summary>
     private static void CheckFolder(string path)

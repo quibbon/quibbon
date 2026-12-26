@@ -130,6 +130,7 @@ public static class Dashboard
         MapCall(server.MapPost, "/jobs", (_, text) => new(ServerOperation.SaveJob) { Text = text });
         MapCall(server.MapPost, "/jobs/{id}/show", (route, _) => new(ServerOperation.ShowJob, route("id")));
         MapCall(server.MapPost, "/jobs/{id}/remove", (route, _) => new(ServerOperation.RemoveJob, route("id")));
+        MapCall(server.MapPost, "/backups/{id}/test", (route, _) => new(ServerOperation.TestBackup, route("id")));
         MapCall(server.MapPost, "/watched", (_, text) => new(ServerOperation.ChangeWatched) { Text = text });
         MapCall(server.MapPost, "/notes", (_, text) => new(ServerOperation.AddNote) { Text = text });
         MapCall(server.MapPost, "/incidents/{id}/notes", (route, text) => new(ServerOperation.AddNote, route("id")) { Text = text });

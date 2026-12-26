@@ -67,6 +67,9 @@ public enum ServerOperation
 
     /// <summary>The text is a <see cref="MemoryFile"/>. With <c>replace</c> as the name, what is here is forgotten.</summary>
     ImportMemory,
+
+    /// <summary>Restore the backup with this name for a test soon.</summary>
+    TestBackup,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -277,10 +280,13 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     var imported = memory.Store.Import(ReadMemory(request.Text), request.Name == Replace, DateTimeOffset.UtcNow);
                     TellOfMemory($"{imported.Notes} notes and what helped against {imported.Lessons} problems were imported{(request.Name == Replace ? ", in place of all that was there" : "")}", request.By);
                     return ServerResponse.Of(imported);
-                case ServerOperation.LookAround or ServerOperation.ChangeWatched when watched is null || websites is null:
+                case ServerOperation.LookAround or ServerOperation.ChangeWatched or ServerOperation.TestBackup when watched is null || websites is null:
                     return ServerResponse.BadRequest;
                 case ServerOperation.LookAround:
                     return ServerResponse.Of(await LookAroundAsync(watched, websites, cancellation));
+                case ServerOperation.TestBackup:
+                    await watched.TestBackupAsync(request.Name, request.By, cancellation);
+                    return ServerResponse.Done;
                 case ServerOperation.ChangeWatched:
                     return await ChangeWatchedAsync(watched, websites, ReadChange(request.Text), request.By, cancellation);
                 case ServerOperation.LeaveNew:
@@ -512,9 +518,9 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Websites = monitor.Websites.Select(w => new { w.Name, w.Url, IsAdded = monitor.IsAddedWebsite(w.Name) }),
             choices.Off,
             Disks = Disks(),
-            Kits = settings.AllKitPlaces().Select(p => new { p.Name, p.Kit.Title, IsAdded = settings.AddedKitPlaces().Contains(p) }),
+            Kits = settings.AllKitPlaces().Select(p => new { p.Name, p.Kit.Title, CanRestore = p.Kit.Restore is not null && p.Use.In.Length > 0, IsAdded = settings.AddedKitPlaces().Contains(p) }),
             Certificates = monitor.Certificates.Enabled ? monitor.CertificateSites().Select(c => new { c.Name, IsAdded = choices.Certificates.Contains(c.Name) }) : null,
-            Backups = monitor.Backups.Select(b => new { b.Name, b.Path, b.Files, b.MaxAgeHours, IsAdded = choices.Backups.Any(c => c.Name == b.Name) }),
+            Backups = monitor.Backups.Select(b => new { b.Name, b.Path, b.Files, b.MaxAgeHours, HasTest = b.Test is not null, IsAdded = choices.Backups.Any(c => c.Name == b.Name) }),
             // Without the keys: this also goes to hubs that may only look, and to phones.
             Jobs = jobs?.All.Select(j => new { j.Id, j.Name, j.EveryMinutes, j.LateMinutes, j.LastAt, j.LastCode, j.HasFailed, IsLate = DateTimeOffset.UtcNow > j.DueAt }),
             New = (news?.Open ?? []).Where(n => monitor.ChangeOnDashboard),

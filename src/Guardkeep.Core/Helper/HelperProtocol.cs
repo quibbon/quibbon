@@ -42,6 +42,9 @@ public enum HelperOperation
 
     /// <summary>What runs here and could be watched.</summary>
     Look,
+
+    /// <summary>Restore a backup for a test soon.</summary>
+    TestBackup,
 }
 
 /// <param name="Settings">The sender's <see cref="HelperProtocol.Fingerprint"/>.</param>

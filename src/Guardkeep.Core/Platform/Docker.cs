@@ -70,6 +70,52 @@ public sealed class DockerClient(HttpClient http)
         return JsonNode.Parse(Successful(status, body)) as JsonArray ?? [];
     }
 
+    // ---- The container of a restore test ----
+
+    /// <param name="what">In Docker's own form.</param>
+    /// <returns>Its id.</returns>
+    /// <exception cref="ProcessFailedException">Docker refused.</exception>
+    public async Task<string> CreateAsync(string name, JsonObject what, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Post, $"containers/create?name={Uri.EscapeDataString(name)}", Slow, cancellation, what);
+        return JsonNode.Parse(Successful(status, body))?["Id"]?.ToString() ?? throw new ProcessFailedException("Docker gave the container no id.");
+    }
+
+    /// <exception cref="ProcessFailedException">Docker refused.</exception>
+    public Task StartAsync(string container, CancellationToken cancellation) => PostAsync(container, "start", cancellation);
+
+    /// <summary>Removes a container, running or not, with what it wrote.</summary>
+    /// <exception cref="ProcessFailedException">Docker refused.</exception>
+    public async Task RemoveAsync(string container, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Delete, $"containers/{Uri.EscapeDataString(container)}?force=true&v=true", Slow, cancellation);
+        if (status != HttpStatusCode.NotFound) Successful(status, body);
+    }
+
+    /// <returns>The ids of all containers with this label, running or not.</returns>
+    /// <exception cref="ProcessFailedException">Docker does not answer.</exception>
+    public async Task<IReadOnlyList<string>> LabelledAsync(string label, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Get, $"containers/json?all=true&filters={Uri.EscapeDataString(new JsonObject { ["label"] = new JsonArray(label) }.ToJsonString())}", Quick, cancellation);
+        return (JsonNode.Parse(Successful(status, body)) as JsonArray ?? []).Select(c => c?["Id"]?.ToString()).OfType<string>().ToList();
+    }
+
+    /// <returns>The id of an image that is on this server, or null.</returns>
+    /// <exception cref="ProcessFailedException">Docker does not answer.</exception>
+    public async Task<string?> ImageAsync(string image, CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Get, $"images/{Uri.EscapeDataString(image)}/json", Quick, cancellation);
+        return status == HttpStatusCode.NotFound ? null : JsonNode.Parse(Successful(status, body))?["Id"]?.ToString();
+    }
+
+    /// <returns>The folder in which Docker keeps everything.</returns>
+    /// <exception cref="ProcessFailedException">Docker does not answer.</exception>
+    public async Task<string?> RootAsync(CancellationToken cancellation)
+    {
+        var (status, body) = await SendAsync(HttpMethod.Get, "info", Quick, cancellation);
+        return JsonNode.Parse(Successful(status, body))?["DockerRootDir"]?.ToString();
+    }
+
     /// <exception cref="ProcessFailedException">Docker refused.</exception>
     public Task DisconnectAsync(string network, string container, CancellationToken cancellation) => NetworkAsync(network, "disconnect", new JsonObject { ["Container"] = container, ["Force"] = true }, cancellation);
 

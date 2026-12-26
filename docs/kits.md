@@ -100,3 +100,18 @@ Put a file into `/etc/guardkeep/kits`, or `C:\ProgramData\guardkeep\kits` on Win
 Programs on the server run as root unless you set `runAs`. **Whoever writes a kit therefore has full rights**, so only root can write to the
 folder, and Guardkeep ignores files that others can change. Install only kits that you trust. Do not put passwords into a kit: as
 arguments they would show in the list of processes. Use `environment`.
+
+## Restore test of a database
+
+With `restore`, a kit says how to try whether a dump can be used ([README](../README.md#test-whether-a-backup-can-be-restored)). It runs in a container of its own that is deleted
+afterwards and has no network, so `load` and `count` are lines for a shell:
+
+| Field | What it does |
+|---|---|
+| `environment`, `arguments` | for the container, so that its database lets `root` in without a password |
+| `ready` | a program that ends with 0 as soon as the database answers |
+| `load` | loads the dump. It is `/guardkeep/dump`, and `{unpack}` stands for the program that writes it out unpacked, such as `gzip -dc` |
+| `count` | writes the number of rows of each table, one in a line |
+
+`load` ends with 0 when all went well, 20 for a damaged file, 21 for a dump without its end, and 22 when the database refused something. In that case, it may write the line and the code
+of the first error, such as `120 42P01`. All other output is thrown away. The kits in `src/Guardkeep.Core/Kits` are examples.

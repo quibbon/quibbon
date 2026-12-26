@@ -155,6 +155,9 @@ public static class SettingsCheck
             require(backup.Run.Count == 0 || backup.Run[0].Length > 0, $"{name}: run must start with a program.");
             require(KitFiles.IsAccount(backup.RunAs), $"{name}: '{backup.RunAs}' is not the name of an account.");
             require(backup.TimeoutMinutes is >= 1 and <= 1440, $"{name}: timeoutMinutes must be between 1 and 1440.");
+            if (backup.Test is not { } test) continue;
+            require(test.Database.Length > 0 ? test.Kit.Length + test.Image.Length == 0 : test.Kit.Length > 0 && test.Image.Length > 0, $"{name}: test needs either database, or kit and image.");
+            require(test is { EveryDays: >= 0.04 and <= 366, MinRows: >= 0, MemoryMb: >= 256 and <= 262_144, TimeoutMinutes: >= 1 and <= 1440 }, $"{name}: test: everyDays must be between 0.04 and 366, minRows not negative, memoryMb at least 256, and timeoutMinutes between 1 and 1440.");
         }
 
         require(monitor.WebErrors is { Percent: >= 0 and <= 100, AtLeast: >= 1, Minutes: > 0 and <= 1440 }, "monitor.webErrors: percent must be between 0 and 100, atLeast at least 1, and minutes between 0 and 1440.");
