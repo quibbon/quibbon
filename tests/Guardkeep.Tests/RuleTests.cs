@@ -28,6 +28,26 @@ public class RuleTests
     }
 
     [Test]
+    public void A_container_that_only_runs_for_a_moment_is_still_broken()
+    {
+        var rules = new RuleEngine(new MonitorSettings { Services = ["docker:shop"] });
+        RuleChanges Look(double minute, params ServiceStatus[] services) => rules.Evaluate(new Snapshot(Start.AddMinutes(minute), new MachineMetrics(0, 100, 90, [], 0, 0), services, []));
+        ServiceStatus stopped = new("docker:shop", ServiceState.Stopped), running = new("docker:shop", ServiceState.Running);
+
+        Look(0, stopped);
+        Assert.That(Look(1, stopped).Opened, Has.Count.EqualTo(1));
+        Assert.That(Look(2, running).ClosedKeys, Is.Empty);
+        var again = Look(2.5, stopped);
+        Assert.That((again.Opened.Count, again.ClosedKeys.Count), Is.EqualTo((0, 0)));
+        Assert.That(Look(3, running).ClosedKeys, Is.Empty, "the time starts over");
+        Assert.That(Look(3.5, running).ClosedKeys, Is.EqualTo(new[] { "service:docker:shop" }));
+
+        Look(4, stopped);
+        Look(5, stopped);
+        Assert.That(Look(5.1).ClosedKeys, Has.Count.EqualTo(1), "nobody watches it any more");
+    }
+
+    [Test]
     public void A_disk_can_have_limits_of_its_own()
     {
         const long Gb = 1L << 30;

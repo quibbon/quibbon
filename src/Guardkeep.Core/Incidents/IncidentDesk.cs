@@ -335,6 +335,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         if (store.Find(id) is { } routine && IsRoutineWithoutReport(routine)) await CollectAsync(routine, done, cancellation);
         if (!askLlm) throw new LlmAwayException();
 
+        var told = new HashSet<string>(StringComparer.Ordinal);
         for (var left = settings.MaxSteps; left > 0; left--)
         {
             if (store.Find(id) is not { State: IncidentState.Investigating } incident) return null;
@@ -377,7 +378,9 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             }
 
             var (proposals, rejections) = await PlanAsync(step.Actions, ContextOf(incident), cancellation);
-            if (rejections.Count > 0 && left > 1)
+            // Who hears the same twice and does not change it will not do so the third time. The rest of the answer counts then.
+            var news = rejections.Where(told.Add).ToList();
+            if (left > 1 && news.Count > 0)
             {
                 Append(id, new Entry(clock.GetUtcNow(), EntryKind.Rejected, "", string.Join('\n', rejections)));
                 continue;

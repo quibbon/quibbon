@@ -33,6 +33,9 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
 
     private readonly Dictionary<string, DateTimeOffset> _since = [];
     private readonly HashSet<string> _open = [];
+
+    /// <summary>Since when a container with an open problem runs again.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _runsSince = [];
     private readonly Queue<DateTimeOffset> _attacks = [];
 
     /// <summary>Tells the engine which problems were already reported before a restart.</summary>
@@ -68,6 +71,14 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
 
         // A state that could not be read says nothing: it neither opens a problem nor closes one.
         var unknown = snapshot.Services.Where(s => s.State is ServiceState.Unknown or ServiceState.Changing).Select(s => ServiceKey(s.Name)).ToHashSet();
+        // Docker starts a container that crashes again and again, so for a moment it runs. That is no end of the problem.
+        foreach (var service in snapshot.Services.Where(s => ServiceNames.IsContainer(s.Name)))
+        {
+            var key = ServiceKey(service.Name);
+            if (service.State != ServiceState.Running || !_open.Contains(key)) _runsSince.Remove(key);
+            else if (_runsSince.TryAdd(key, snapshot.At) || snapshot.At - _runsSince[key] < ContainerHold) unknown.Add(key);
+        }
+
         var closed = _open.Where(k => !keys.Contains(k) && !unknown.Contains(k) && !IsUnknownWatch(k) && !(snapshot.Attacks is null && k.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal))).ToList();
         _open.ExceptWith(closed);
         return new RuleChanges(opened, closed);

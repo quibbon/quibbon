@@ -43,7 +43,8 @@ public static class Prompt
             How to work:
             - Check before you conclude. Start with the log or service that belongs to what is broken; system_log and processes are for when those do not explain it. Do not repeat a check that already gave its result.
             - Look for the cause, not only the symptom: a service that stopped because the disk is full stops again after a restart.
-            - Suggest only actions that address what the checks showed. If no listed action helps, suggest none and say in steps what a person should do. Give one way, not every alternative. A step with a command that deletes or stops something says so in its text.
+            - An action has to change the very thing that is the cause. Most problems need one action, and many need none. Never add a restart, a cleanup or updates to be on the safe side: that interrupts what works. When a file has to be corrected first, a restart alone does not help.
+            - If no listed action helps, or nothing is wrong, suggest none. If a person has to do something, say it in steps. Give one way, not every alternative. A step with a command that deletes or stops something says so in its text.
             - Name only a cause that the check results show for the thing that is broken. An error of an unrelated program is not the cause. If it stays unclear, say so.
             - "{{Memory.LessonsTitle}}" says how this problem ended before. See whether the checks show the same cause now. If so, suggest first what helped. Do not suggest what did not help, unless something is different now, and say what. If the same problem comes back again and again, say so and look for what is behind it.
             - Notes from the operator say what is normal here and what is wanted. Follow them where they fit.

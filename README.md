@@ -280,7 +280,7 @@ there it stays off until you add the line.
 | `renew_certificate` | nothing: the https sites in `monitor.websites`, with certbot |
 | `run_backup` | `run` and `runAs` of a backup in `monitor.backups` |
 | `end_process` | nothing: only a process that a check showed, and none that the server needs |
-| `trim_container_log` | the containers in `monitor.services` |
+| `trim_container_log` | the containers in `monitor.services`, when the log has at least 10 MB |
 | `update_container` | the same containers, see [Newer container images](#newer-container-images) |
 | `accept_change`, `lock_account`, `disable_ssh_key`, `end_session`, `isolate_container`, `close_port` | see [New ways into the server](#new-ways-into-the-server) |
 | those of a kit | `kits`, see [docs/kits.md](docs/kits.md) |

@@ -89,6 +89,20 @@ public class IncidentTests
     }
 
     [Test]
+    public async Task A_model_that_repeats_a_refused_action_does_not_go_in_circles()
+    {
+        var model = new ScriptedModel(Shell, Shell, Shell);
+        var desk = Desk(model);
+        var id = Open(desk).Id;
+
+        await desk.InvestigateAsync(id, default);
+
+        Assert.That(model.Requests, Has.Count.EqualTo(2));
+        Assert.That(_store.Find(id)!.Diagnosis, Is.Not.Null);
+        Assert.That(_store.Find(id)!.Proposals, Is.Empty);
+    }
+
+    [Test]
     public async Task An_invented_filter_of_a_check_costs_no_answer_and_is_no_evidence()
     {
         var model = new ScriptedModel("""{"step":"check","check":"overview","check_arguments":[{"name":"203.0.113.9","value":"203.0.113.9"}]}""", Restart);

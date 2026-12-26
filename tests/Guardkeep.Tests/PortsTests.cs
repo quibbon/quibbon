@@ -17,7 +17,7 @@ public class PortsTests
 
         Assert.That(PortsProbe.Describe(PortsProbe.ParseSs(ss), pid => pid == 2714 ? "service old-shop" : ""), Is.EqualTo(new[]
         {
-            "port 80 on all addresses: nginx (pid 11)", "port 443 on all addresses: python3 (pid 2714, service old-shop)", "port 6010 on 127.0.0.1: program not known",
+            "port 80 on all addresses: nginx (pid 11)", "port 443 on all addresses: python3 (pid 2714) of the service old-shop", "port 6010 on 127.0.0.1: program not known",
         }));
     }
 

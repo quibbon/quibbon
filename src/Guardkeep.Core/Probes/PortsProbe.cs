@@ -44,7 +44,7 @@ public sealed partial class PortsProbe(IProcessRunner runner) : IProbe
         {
             var pid = g.Min(l => l.Pid);
             var unit = pid > 0 ? unitOf(pid) : "";
-            return string.Create(CultureInfo.InvariantCulture, $"port {g.Key.Port} on {string.Join(" and ", g.Select(l => l.Address).Distinct().Order(StringComparer.Ordinal))}: {(pid > 0 ? $"{g.Key.Program} (pid {pid}{(unit.Length > 0 ? $", {unit}" : "")})" : "program not known")}");
+            return string.Create(CultureInfo.InvariantCulture, $"port {g.Key.Port} on {string.Join(" and ", g.Select(l => l.Address).Distinct().Order(StringComparer.Ordinal))}: {(pid > 0 ? $"{g.Key.Program} (pid {pid}){(unit.Length > 0 ? $" of the {unit}" : "")}" : "program not known")}");
         }).ToList();
 
     internal static IEnumerable<(string Address, int Port, string Program, int Pid)> ParseSs(string output)

@@ -151,6 +151,8 @@ public class ServerCareTests
     [Test]
     public async Task The_log_of_a_container_is_emptied_while_it_runs()
     {
+        Assert.That(await RefusedAsync("RUN trim_container_log {\"container\":\"docker:shop-db\"}"), Does.Contain("nothing worth losing it"));
+        await ShellAsync("head -c 11M /dev/zero >>$(docker inspect -f '{{.LogPath}}' shop-db)");
         await ActAsync("RUN trim_container_log {\"container\":\"docker:shop-db\"}");
         Assert.That(await ShellAsync("stat -c %s $(docker inspect -f '{{.LogPath}}' shop-db)"), Is.EqualTo("0"));
         Assert.That((await AskAsync("CHECK container_usage {}"))["entries"]!.ToJsonString(), Does.Contain("300.0 MB"));

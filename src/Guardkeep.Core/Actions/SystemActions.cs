@@ -88,14 +88,14 @@ public sealed class EndProcessAction : IServerAction
     ];
 
     public string Name => "end_process";
-    public string Description => "Ends one process that uses too much CPU or memory, when no listed service or container belongs to it. What it did not save is lost.";
+    public string Description => "Ends one process that uses too much CPU or memory, or holds a port that a listed service needs, when no listed service or container belongs to it. What it did not save is lost.";
     public bool AlwaysAsks => true;
-    public IReadOnlyList<Parameter> Parameters => [new("pid", "The process id, as the check processes showed it")];
+    public IReadOnlyList<Parameter> Parameters => [new("pid", "The process id, as the check processes or ports showed it")];
 
     public Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
     {
         var pid = arguments.Number("pid", 0, 2, int.MaxValue);
-        if (!context.Evidence.Any(e => e.Contains($"(pid {pid})", StringComparison.Ordinal))) throw new RejectedException($"No check showed a process {pid}. Use the check processes first.");
+        if (!context.Evidence.Any(e => e.Contains($"(pid {pid})", StringComparison.Ordinal))) throw new RejectedException($"No check showed a process {pid}. Use the check processes or ports first.");
         using var process = Find(pid) ?? throw new RejectedException($"There is no process {pid} any more.");
         try
         {
@@ -189,6 +189,8 @@ public sealed class RunBackupAction(Settings settings, FreeRunner runner, TimePr
 /// <summary>Empties the log that Docker keeps of a container.</summary>
 public sealed class TrimContainerLogAction(Settings settings, DockerClient docker) : IServerAction
 {
+    private const long Least = 10L << 20;
+
     public static IReadOnlyList<string> Choices(Settings settings) => settings.Monitor.Services.Where(s => ServiceNames.IsContainer(s) && !settings.Monitor.IsAddedService(s)).ToList();
 
     public string Name => "trim_container_log";
@@ -205,6 +207,8 @@ public sealed class TrimContainerLogAction(Settings settings, DockerClient docke
         // The files of other drivers have a format that cannot be cut.
         if (container["HostConfig"]?["LogConfig"]?["Type"]?.ToString() is not "json-file" || container["LogPath"]?.ToString() is not { Length: > 0 } path) throw new RejectedException($"The log of {name} is not in a file that can be emptied.");
         var size = new FileInfo(path) is { Exists: true } file ? file.Length : throw new RejectedException($"The log of {name} cannot be found.");
+        // It would free nothing worth it, and it often holds the cause of a problem.
+        if (size < Least) throw new RejectedException($"The log of {name} only has {Text.Size(size)}, so emptying it frees nothing worth losing it.");
         return new ActionPlan($"Empty the log of the container {name}, {path}. What is in it is lost.", token => Task.Run(() =>
         {
             using var log = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
