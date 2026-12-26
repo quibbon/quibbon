@@ -472,6 +472,9 @@ public sealed class LlmSettings
     public string CliPath { get; set; } = "";
     public int TimeoutSeconds { get; set; } = 300;
 
+    /// <summary>How many tokens the model can hold. Logs are shortened to fit. It does not change the model server, which has its own setting. 0: about 20,000 are used at most.</summary>
+    public int ContextTokens { get; set; }
+
     /// <summary>How many answers the model may give in one investigation, including the final diagnosis.</summary>
     public int MaxSteps { get; set; } = 10;
 

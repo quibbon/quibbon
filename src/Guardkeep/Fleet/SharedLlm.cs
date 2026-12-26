@@ -1,3 +1,4 @@
+using System.Globalization;
 using Guardkeep.Llm;
 
 namespace Guardkeep.Fleet;
@@ -52,7 +53,7 @@ public sealed class SharedLlm(Hub hub, HubSettings settings, string description,
         {
             while (true)
             {
-                var next = await member.Server.CallAsync(new ServerRequest(ServerOperation.NextQuestion) { Text = description }, either.Token);
+                var next = await member.Server.CallAsync(new ServerRequest(ServerOperation.NextQuestion) { Text = description, Arguments = { [LocalServer.ContextTokens] = (guest.Model?.ContextTokens ?? 0).ToString(CultureInfo.InvariantCulture) } }, either.Token);
                 if (!next.IsOk) return;
                 if (next.Json.Length == 0) continue;
                 var question = next.Read<Question>();

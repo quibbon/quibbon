@@ -98,6 +98,44 @@ public class LlmTests
         Assert.That(Steps("null"), Is.Empty);
     }
 
+    private static Incident Story(params Entry[] entries) => new("1", "disk:/", "Disk / is almost full", DateTimeOffset.UnixEpoch, "word") { Entries = [new Entry(DateTimeOffset.UnixEpoch, EntryKind.Problem, "", "It has 1 GB left."), .. entries] };
+
+    private static Entry Result(string name, char what, int length = 8000) => new(DateTimeOffset.UnixEpoch, EntryKind.Check, name, "first " + new string(what, length) + " last");
+
+    [Test]
+    public void Old_results_are_shortened_before_the_newest()
+    {
+        var story = Story(Result("a", 'a'), Result("b", 'b'), Result("c", 'c'));
+        Assert.That(Prompt.History(story, false), Does.Not.Contain("shortened"), "it fits");
+
+        var text = Prompt.History(story, false, 12_000);
+        Assert.That(text, Has.Length.LessThan(12_200).And.Contain("It has 1 GB left.").And.Contain(new string('c', 8000)));
+        Assert.That(text.Split("(shortened)"), Has.Length.EqualTo(3), "a and b");
+        Assert.That(text.Split("first "), Has.Length.EqualTo(4), "each keeps its beginning");
+        Assert.That(text.Split(" last"), Has.Length.EqualTo(4), "and its end");
+        Assert.That(Prompt.History(story, false, 12_000), Is.EqualTo(text));
+    }
+
+    [Test]
+    public void However_much_there_is_it_fits([Values(4000, 9000, 30_000)] int room, [Values(1, 5, 50)] int results)
+    {
+        var story = Story([new Entry(DateTimeOffset.UnixEpoch, EntryKind.Note, "Notes", new string('n', 6000)), .. Enumerable.Range(0, results).Select(i => Result($"check {i}", 'x')), new Entry(DateTimeOffset.UnixEpoch, EntryKind.Person, "", new string('p', 4000))]);
+
+        var text = Prompt.History(story, true, room);
+
+        Assert.That(text, Has.Length.LessThan(room + 300).And.Contain("It has 1 GB left.").And.Contain("Message from the operator").And.EndsWith("with what you know."));
+    }
+
+    [Test]
+    public void A_small_model_gets_what_it_can_hold()
+    {
+        var schema = new JsonObject();
+        Assert.That(Prompt.RoomFor(0, "x", schema), Is.EqualTo(60_000), "nobody said");
+        Assert.That(Prompt.RoomFor(1_000_000, "x", schema), Is.EqualTo(60_000), "more is only expensive");
+        Assert.That(Prompt.RoomFor(8000, new string('x', 6000), schema), Is.EqualTo(6000 * 3 - 6002));
+        Assert.That(() => Prompt.RoomFor(4000, new string('x', 6000), schema), Throws.TypeOf<LlmException>().With.Message.Contains("llm.contextTokens"));
+    }
+
     [Test]
     public void Secrets_are_masked()
     {

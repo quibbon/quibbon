@@ -63,6 +63,7 @@ internal sealed class ScriptedModel(params string[] answers) : ILanguageModel
     private readonly Queue<string> _answers = new(answers);
 
     public List<LlmRequest> Requests { get; } = [];
+    public int ContextTokens { get; init; }
 
     public Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {

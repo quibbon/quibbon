@@ -21,6 +21,7 @@ public sealed class HubModel(bool manage, TimeProvider clock) : ILanguageModel
     private readonly List<Waiting> _waiting = [];
     private TaskCompletionSource _asked = NewSignal(), _here = NewSignal();
     private string _hubsModel = "";
+    private int _contextTokens;
 
     private DateTimeOffset? _awaySince = clock.GetUtcNow();
 
@@ -33,6 +34,14 @@ public sealed class HubModel(bool manage, TimeProvider clock) : ILanguageModel
     }
 
     public bool MayStartActions => manage;
+
+    public int ContextTokens
+    {
+        get
+        {
+            lock (_lock) return _contextTokens;
+        }
+    }
 
     /// <summary>For the dashboard.</summary>
     public string Description => AwaySince is not null ? "the hub's, which is not connected" : $"the hub's ({_hubsModel})";
@@ -72,13 +81,14 @@ public sealed class HubModel(bool manage, TimeProvider clock) : ILanguageModel
 
     /// <summary>The hub asks what there is to answer. A question stays until its answer is here.</summary>
     /// <param name="hubsModel">What the hub says about its LLM.</param>
+    /// <param name="contextTokens">What it can hold, or 0 when the hub does not say.</param>
     /// <returns>Null when there was nothing for the given time.</returns>
-    public async Task<Question?> NextAsync(string hubsModel, TimeSpan patience, CancellationToken cancellation)
+    public async Task<Question?> NextAsync(string hubsModel, int contextTokens, TimeSpan patience, CancellationToken cancellation)
     {
         Task asked;
         lock (_lock)
         {
-            (_hubsModel, _awaySince) = (Text.OneLine(hubsModel, 80), null);
+            (_hubsModel, _contextTokens, _awaySince) = (Text.OneLine(hubsModel, 80), contextTokens, null);
             _here.TrySetResult();
             if (_waiting.Count > 0) return _waiting[0].Question;
             if (_asked.Task.IsCompleted) _asked = NewSignal();

@@ -10,6 +10,8 @@ public sealed class OpenAiCompatibleModel(HttpClient http, LlmSettings settings)
 {
     private bool _schemaSupported = true;
 
+    public int ContextTokens => settings.ContextTokens;
+
     public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         var (status, json) = await SendAsync(request, _schemaSupported, cancellation);
@@ -55,6 +57,8 @@ public sealed class ClaudeModel(HttpClient http, LlmSettings settings) : ILangua
 {
     // Thinking counts towards this limit, so it is far above the size of an answer.
     private const int MaxTokens = 16000;
+
+    public int ContextTokens => settings.ContextTokens;
 
     public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {

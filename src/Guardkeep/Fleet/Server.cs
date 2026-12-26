@@ -215,6 +215,9 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
     }
 
     // Less than a hub waits for an answer.
+    /// <summary>With <see cref="ServerOperation.NextQuestion"/>: what the hub's LLM can hold. Older hubs do not send it.</summary>
+    internal const string ContextTokens = "contextTokens";
+
     private static readonly TimeSpan QuestionPatience = TimeSpan.FromSeconds(25);
 
     public static string DescribeLlm(Settings settings) => settings.LlmProvider is var provider && provider is "none" or "hub" ? provider : $"{provider}{(settings.Llm.Model.Length > 0 ? $" · {settings.Llm.Model}" : "")}";
@@ -254,7 +257,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 case ServerOperation.NextQuestion or ServerOperation.Answer when hubModel is null:
                     return ServerResponse.BadRequest with { Message = "This server does not use the LLM of the hub." };
                 case ServerOperation.NextQuestion:
-                    return await hubModel.NextAsync(request.Text, QuestionPatience, cancellation) is { } question ? ServerResponse.Of(question) : ServerResponse.Done;
+                    return await hubModel.NextAsync(request.Text, int.TryParse(request.Arguments.GetValueOrDefault(ContextTokens), NumberStyles.None, CultureInfo.InvariantCulture, out var tokens) ? tokens : 0, QuestionPatience, cancellation) is { } question ? ServerResponse.Of(question) : ServerResponse.Done;
                 case ServerOperation.Answer:
                     return hubModel.Give(request.Name, request.Text, request.Failed) ? ServerResponse.Done : ServerResponse.NotFound;
                 case ServerOperation.AddNote or ServerOperation.Forget or ServerOperation.SearchMemory or ServerOperation.CleanMemory or ServerOperation.ExportMemory or ServerOperation.ImportMemory when memory is null:

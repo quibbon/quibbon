@@ -27,6 +27,7 @@ public class SharedLlmTests
     private sealed class Model(Func<LlmRequest, CancellationToken, Task<string>> answer) : ILanguageModel
     {
         public ConcurrentQueue<LlmRequest> Requests { get; } = [];
+        public int ContextTokens { get; init; }
 
         public Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
         {
@@ -137,7 +138,7 @@ public class SharedLlmTests
     }
 
     /// <summary>Asks for a check first, and then for the restart.</summary>
-    private static Model Good() => new((request, _) => Task.FromResult(request.Prompt.Contains("this is ", StringComparison.Ordinal) ? Restart : Check));
+    private static Model Good() => new((request, _) => Task.FromResult(request.Prompt.Contains("this is ", StringComparison.Ordinal) ? Restart : Check)) { ContextTokens = 32_000 };
 
     [Test]
     public async Task The_hub_investigates_by_itself_and_the_server_keeps_the_decision()
@@ -150,6 +151,7 @@ public class SharedLlmTests
         await UntilAsync(() => web.State(id) == IncidentState.WaitingForApproval);
         Assert.That(model.Requests, Has.Count.EqualTo(2));
         Assert.That(web.Model.Description, Is.EqualTo("the hub's (claude · big)"));
+        Assert.That(web.Model.ContextTokens, Is.EqualTo(32_000), "the server shortens its logs for the model of the hub");
         Assert.That(web.Notifier.Sent[^1], Is.EqualTo(("Waiting for your approval", true)));
         await Task.Delay(300);
         Assert.That(web.Services.Restarted, Is.Empty, "with view, the LLM of the hub must not start an action, even one in auto mode");

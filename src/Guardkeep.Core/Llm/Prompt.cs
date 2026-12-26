@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Nodes;
 using Guardkeep.Actions;
 using Guardkeep.Incidents;
 using Guardkeep.Probes;
@@ -9,9 +10,17 @@ namespace Guardkeep.Llm;
 /// <summary>Writes the prompt from the incident's history. The same history always gives the same text, which lets a model server reuse its cache.</summary>
 public static class Prompt
 {
-    /// <summary>Longer histories lose the middle of their older check results first.</summary>
+    /// <summary>In characters. More costs a lot, because every step sends it again, and seldom helps.</summary>
     private const int MaxHistory = 60_000;
-    private const int ShortenedCheck = 600;
+    private const int LeastHistory = 4000, ShortenedCheck = 600, ShortenedOther = 200;
+
+    /// <summary>The heading and the markers of an entry.</summary>
+    private const int Around = 90;
+
+    /// <summary>English has about four, but logs are full of numbers and names. A question that is too long loses its beginning without a word on some servers.</summary>
+    private const int CharactersPerToken = 3;
+    private const int MostForAnswer = 4000;
+    private const string Cut = "\n… (shortened) …\n";
 
     /// <summary>How every question of a Guardkeep begins.</summary>
     public const string Opening = "You are the diagnosis part of Guardkeep, which looks after ";
@@ -56,25 +65,67 @@ public static class Prompt
         return text.ToString();
     }
 
-    public static string History(Incident incident, bool mustConclude)
+    /// <summary>How many characters of history fit next to the rest of the question.</summary>
+    /// <param name="contextTokens">What the model can hold, question and answer together, or 0 when nobody said.</param>
+    /// <exception cref="LlmException">Nothing useful fits.</exception>
+    public static int RoomFor(int contextTokens, string system, JsonObject schema)
     {
-        var excess = incident.Entries.Sum(e => e.Text.Length) - MaxHistory;
-        var text = new StringBuilder($"Incident: {incident.Title}\n");
-        foreach (var entry in incident.Entries)
-        {
-            var body = entry.Text;
-            if (excess > 0 && entry.Kind == EntryKind.Check && body.Length > ShortenedCheck)
-            {
-                excess -= body.Length - ShortenedCheck;
-                body = body[..ShortenedCheck] + "\n… (shortened)";
-            }
+        if (contextTokens <= 0) return MaxHistory;
+        var needed = system.Length + schema.ToJsonString().Length;
+        var room = (contextTokens - Math.Min(contextTokens / 4, MostForAnswer)) * CharactersPerToken - needed;
+        return room >= LeastHistory ? Math.Min(room, MaxHistory)
+            : throw new LlmException($"The context of the model is too small: {contextTokens} tokens (llm.contextTokens). The list of checks and actions alone needs about {needed / CharactersPerToken}. Use a model with a larger context.");
+    }
 
+    /// <param name="room">See <see cref="RoomFor"/>.</param>
+    public static string History(Incident incident, bool mustConclude, int room = MaxHistory)
+    {
+        var (bodies, leftOut) = Fit(incident.Entries, room);
+        var text = new StringBuilder($"Incident: {incident.Title}\n");
+        foreach (var (entry, body) in incident.Entries.Zip(bodies))
+        {
+            if (body is null) continue;
             text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"## {Label(entry.Kind)}{(entry.Title.Length > 0 ? $": {entry.Title}" : "")}");
             text.AppendLine(entry.Kind is EntryKind.Check or EntryKind.Problem or EntryKind.Action ? $"<DATA {incident.Boundary}>\n{body}\n</DATA {incident.Boundary}>" : body);
         }
 
+        if (leftOut > 0) text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"({leftOut} older entries are left out, because they do not fit.)");
         text.AppendLine().Append(mustConclude ? "Now give your diagnosis, with what you know." : "Answer with your next step.");
         return text.ToString();
+    }
+
+    /// <summary>Shortens what matters least first: older check results, then the newest one, then the rest. The first entry says what it is all about, so it goes last.</summary>
+    /// <returns>The text of each entry, or null for one that is left out.</returns>
+    private static (string?[] Bodies, int LeftOut) Fit(IReadOnlyList<Entry> entries, int room)
+    {
+        var bodies = entries.Select(e => (string?)e.Text).ToArray();
+        var excess = entries.Sum(e => e.Text.Length + e.Title.Length + Around) - room;
+        var newest = -1;
+        for (var i = 0; i < entries.Count; i++)
+            if (entries[i].Kind == EntryKind.Check) newest = i;
+
+        void Shorten(int i, int length)
+        {
+            if (excess <= 0 || bodies[i]!.Length <= length + Cut.Length) return;
+            var shorter = string.Concat(bodies[i].AsSpan(0, length / 4), Cut, bodies[i].AsSpan(bodies[i]!.Length - (length - length / 4)));
+            excess -= bodies[i]!.Length - shorter.Length;
+            bodies[i] = shorter;
+        }
+
+        for (var i = 0; i < newest; i++)
+            if (entries[i].Kind == EntryKind.Check) Shorten(i, ShortenedCheck);
+        if (newest >= 0) Shorten(newest, Math.Max(ShortenedCheck, bodies[newest]!.Length - excess - Cut.Length));
+        for (var i = 1; i < entries.Count; i++) Shorten(i, ShortenedOther);
+        if (entries.Count > 0) Shorten(0, ShortenedCheck);
+
+        var leftOut = 0;
+        for (var i = 1; i < entries.Count - 1 && excess > 0; i++, leftOut++)
+        {
+            excess -= bodies[i]!.Length + entries[i].Title.Length + Around;
+            bodies[i] = null;
+        }
+
+        return (bodies, leftOut);
     }
 
     private static string Label(EntryKind kind) => kind switch

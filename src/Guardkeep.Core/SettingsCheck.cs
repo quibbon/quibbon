@@ -80,6 +80,7 @@ public static class SettingsCheck
         // cmd.exe parses the arguments of a batch file again, and they contain text from the servers of a hub.
         Require(Path.GetExtension(settings.Llm.CliPath).ToLowerInvariant() is not (".bat" or ".cmd"), "llm.cliPath cannot be a .bat or .cmd file. Give the path of the program itself, an .exe file.");
         Require(settings.Llm.MaxSteps is >= 2 and <= 50, "llm.maxSteps must be between 2 and 50.");
+        Require(settings.Llm.ContextTokens is 0 or >= 4000 and <= 10_000_000, "llm.contextTokens must be 0 or at least 4000.");
         Require(settings.Llm.TimeoutSeconds is >= 5 and <= 3600, "llm.timeoutSeconds must be between 5 and 3600.");
 
         CheckNamed("diagnostics.logs", settings.Diagnostics.Logs, containers: true, Require);

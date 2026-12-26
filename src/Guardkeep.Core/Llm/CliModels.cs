@@ -12,6 +12,8 @@ public abstract class CliModel(IProcessRunner runner, LlmSettings settings, stri
 {
     protected LlmSettings Settings => settings;
 
+    public int ContextTokens => settings.ContextTokens;
+
     public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         var directory = Directory.CreateTempSubdirectory("guardkeep-llm-");

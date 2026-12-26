@@ -26,6 +26,9 @@ public interface ILanguageModel
     /// <exception cref="LlmException">There is no answer.</exception>
     Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation);
 
+    /// <summary>How many tokens the model can hold, question and answer together. 0: nobody said.</summary>
+    int ContextTokens => 0;
+
     /// <summary>Since when the model is away, if it is. Only one on another machine that comes and goes ever is.</summary>
     DateTimeOffset? AwaySince => null;
 
@@ -38,6 +41,8 @@ public interface ILanguageModel
 /// <summary>Lets several users of one LLM take turns, answer by answer. A local one would only get slower by working on several.</summary>
 public sealed class TakingTurns(ILanguageModel model, SemaphoreSlim turn) : ILanguageModel
 {
+    public int ContextTokens => model.ContextTokens;
+
     public async Task<string> AnswerAsync(LlmRequest request, CancellationToken cancellation)
     {
         await turn.WaitAsync(cancellation);
