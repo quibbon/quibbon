@@ -94,6 +94,19 @@ When something new keeps running on the server, such as a container that you ins
 
 Log files and the actions are in the settings file: `sudo guardkeep edit`.
 
+## Jobs that report in
+
+Some things fail silently: a nightly import that no longer starts leaves no error anywhere. Under "Watched", "Add a job" asks for a name, how often the job
+runs and how late it may be. Then it shows a command like this one, which you put right after the program of the job, for example in the crontab:
+
+```
+0 2 * * * /usr/local/bin/import.sh; curl -fsS -m 10 --retry 5 --retry-delay 30 --retry-connrefused http://127.0.0.1:5088/job/2f6c…/$?
+```
+
+`$?` is how the program ended. You hear when it is not 0, and when no report comes in time. In a systemd unit, use
+`ExecStopPost=/usr/bin/curl -fsS -m 10 http://127.0.0.1:5088/job/2f6c…/${EXIT_STATUS}`. The address works only on the server itself, so a job in a container
+is best started from outside, such as `docker exec shop import.sh; curl …`. Whoever knows it can say that the job ran, and nothing else.
+
 ## What Guardkeep remembers
 
 When a problem ends, Guardkeep keeps which action ended it, which one did not help, and the cause that was found. When the same problem comes back, the

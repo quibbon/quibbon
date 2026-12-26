@@ -211,6 +211,7 @@ services.AddSingleton(new Told(Path.Combine(data, "told.json"))).AddSingleton(ne
 if (settings.Updates.Check)
     services.AddHostedService(p => new UpdateWatch(c => p.GetRequiredService<DotNetReleases>().ProblemOfAsync(Environment.Version, c), p.GetRequiredService<LatestSnapshot>(), p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), p.GetRequiredService<ILogger<UpdateWatch>>()));
 services.AddHostedService<RestartWatch>();
+services.AddSingleton(new JobBook(Path.Combine(data, "jobs.json"), TimeProvider.System));
 services.AddSingleton(new NewHere(Path.Combine(data, "new.json"), TimeProvider.System));
 if (settings.Monitor is { TellNew: true, ChangeOnDashboard: true }) services.AddHostedService<NewHereWatch>();
 services.AddSingleton(identity);

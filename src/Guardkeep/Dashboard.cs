@@ -4,9 +4,11 @@ using System.Security.Cryptography;
 using System.Text;
 using Guardkeep.Fleet;
 using Guardkeep.Incidents;
+using Guardkeep.Watches;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Guardkeep;
 
@@ -103,6 +105,11 @@ public static class Dashboard
             return TypedResults.NoContent();
         });
 
+        // For jobs on this server. The key in the address is all they need, and it is good for nothing else.
+        foreach (var route in (string[])["/job/{key}", "/job/{key}/{code}"])
+            app.MapMethods(route, ["GET", "POST"], IResult (string key, string? code, [FromServices] JobBook jobs) =>
+                code is { Length: > 20 } || code?.All(char.IsAsciiLetterOrDigit) == false ? TypedResults.BadRequest() : jobs.Report(key, code ?? "") ? TypedResults.NoContent() : TypedResults.NotFound());
+
         var api = app.MapGroup("/api").RequireAuthorization();
         api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync());
 
@@ -120,6 +127,9 @@ public static class Dashboard
         MapCall(server.MapPost, "/alerts/{name}", (route, text) => new(ServerOperation.SwitchAlerts, route("name")) { Text = text });
         MapCall(server.MapPost, "/look", (_, _) => new(ServerOperation.LookAround));
         MapCall(server.MapPost, "/new/{key}/leave", (route, _) => new(ServerOperation.LeaveNew, route("key")));
+        MapCall(server.MapPost, "/jobs", (_, text) => new(ServerOperation.SaveJob) { Text = text });
+        MapCall(server.MapPost, "/jobs/{id}/show", (route, _) => new(ServerOperation.ShowJob, route("id")));
+        MapCall(server.MapPost, "/jobs/{id}/remove", (route, _) => new(ServerOperation.RemoveJob, route("id")));
         MapCall(server.MapPost, "/watched", (_, text) => new(ServerOperation.ChangeWatched) { Text = text });
         MapCall(server.MapPost, "/notes", (_, text) => new(ServerOperation.AddNote) { Text = text });
         MapCall(server.MapPost, "/incidents/{id}/notes", (route, text) => new(ServerOperation.AddNote, route("id")) { Text = text });

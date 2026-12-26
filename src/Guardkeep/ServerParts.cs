@@ -80,13 +80,14 @@ internal static class ServerParts
         IEnumerable<IWatch> ofPhones = certificates.Enabled && settings.Phone.Enabled ? [new PhoneCertificateWatch(settings.Phone, certificates, TimeProvider.System)] : [];
         // Four megabytes are more than such a page has.
         var http = new HttpClient { MaxResponseContentBufferSize = 4 << 20 };
-        return Board(services, [.. ofPhones, .. settings.Monitor.Values.Select(v => new ValueWatch(v, http))], OfWebsites, null);
+        return Board(services, [.. ofPhones, new JobWatch(services.GetRequiredService<JobBook>(), TimeProvider.System), .. settings.Monitor.Values.Select(v => new ValueWatch(v, http))], OfWebsites, null);
     }
 
     private static WatchBoard Board(IServiceProvider services, IEnumerable<IWatch> watches, Func<IEnumerable<IWatch>> moving, Func<IReadOnlyList<string>>? stopped)
     {
         var board = new WatchBoard(watches, TimeProvider.System, stopped);
         board.Move(moving());
+        if (stopped is null) services.GetRequiredService<JobBook>().Changed += board.Refresh;
         services.GetRequiredService<WatchedList>().Changed += () => board.Move(moving());
         // This is how Guardkeep sees whether an action helped.
         services.GetRequiredService<Harness>().Acted += board.Refresh;

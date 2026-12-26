@@ -111,6 +111,10 @@ never by a mode that is `auto`, and not be stopped. Whoever gets into the dashbo
 name, stop watching something, or have the server visit an address and see its status and whether the page contains a text. Each change is
 told and is in the audit log. `monitor.changeOnDashboard` turns all of it off.
 
+**Jobs report without a login** (`JobBook`), at `/job/KEY/CODE` on the address of the dashboard. The key has 128 random bits, belongs to one job, and only
+says that it ran and how it ended. The service keeps it. A hub that may only look, and phones, see the jobs without their keys. A problem with a job never
+starts an action by itself.
+
 An application can only be added by the name under which the scan of the helper finds it, because a kit says which program runs, where, and as which
 account. It gets no actions. A backup folder has no command, cannot be a system folder, and only names, sizes and dates are read. What the helper knows
 about the environment of an application, which may hold a password, never goes to the service. A disk whose limit was chosen on the dashboard, and what was

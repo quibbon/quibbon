@@ -197,6 +197,8 @@ dialog input, dialog select, dialog textarea { background: var(--bg); }
 #memory fieldset { display: grid; gap: .5rem; justify-items: start; }
 #memory fieldset > input, #memory fieldset > select { width: 100%; }
 dialog textarea, #task-kind, #watch select { width: 100%; }
+#job input[type=number] { width: 8rem; }
+#job pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #watch-site, #watch-backup { display: grid; gap: .6rem; }
 .watch > li { flex-wrap: wrap; gap: 0 1rem; padding: .3rem 0; }
 .watch > li > :first-child { flex-basis: 12rem; }

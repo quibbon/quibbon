@@ -1,4 +1,5 @@
 using Guardkeep.Kits;
+using Guardkeep.Watches;
 
 namespace Guardkeep;
 
@@ -189,7 +190,7 @@ public sealed class MonitorSettings
     public bool IsChosenDisk(string disk) => ChosenDisks.Any(d => d.Is(disk));
 
     /// <summary>Whether the dashboard added what this watch looks at.</summary>
-    public bool IsAddedWatch(string id) => AddedWatches.Any(w => id == w || id.StartsWith(w + ":", StringComparison.Ordinal));
+    public bool IsAddedWatch(string id) => id == JobWatch.Name || AddedWatches.Any(w => id == w || id.StartsWith(w + ":", StringComparison.Ordinal));
 
     /// <summary>What has a certificate that is watched: the websites with https, and what was added.</summary>
     public IEnumerable<WebsiteSettings> CertificateSites() => Websites.Where(w => IsSecure(w) && !CertificatesOff.Contains(w.Name)).Concat(AddedCertificates);

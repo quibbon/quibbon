@@ -555,7 +555,7 @@ function showWatched(card) {
     const lines = list.filter(e => e.key.startsWith(kind));
     return el('section', { class: 'card' }, el('h2', {}, title), lines.length === 0 ? el('p', { class: 'quiet' }, none) : el('ul', { class: 'items watch' }, lines.map(line)));
   };
-  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.mayChange, w.new], () => [
+  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.mayChange, w.new, w.jobs, Math.floor(Date.now() / 60000)], () => [
     el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'What is watched here'), may ? el('div', { class: 'row' },
       el('button', { class: 'small', 'data-k': 'look', disabled: looking !== '', onclick: () => lookAround(card.name) }, looking === card.name ? 'Looking…' : 'Look for more'),
       el('button', { class: 'small', 'data-k': 'add-watch', onclick: addWatch }, 'Add by name')) : null),
@@ -570,8 +570,47 @@ function showWatched(card) {
     newThings(card),
     el('div', { class: 'pair' }, part('Services and containers', 'service:', 'None yet.'), part('Websites', 'website:', 'None yet.')),
     w.disks ? el('div', { class: 'pair' }, part('Disks', 'disk:', 'None seen yet.'), part('Databases and other applications', 'kit:', 'None yet. "Look for more" finds what a kit knows, such as PostgreSQL, MySQL and Redis.')) : null,
+    jobList(card, may),
     w.disks ? el('div', { class: 'pair' }, part('Backup folders', 'backup:', 'None yet. Add the folder in which your backups end up, and you hear when no new file comes.'), w.certificates ? part('Certificates', 'certificate:', 'None yet. Those of websites with https appear by themselves.') : null) : null,
     el('p', { class: 'quiet' }, w.disks ? 'Log files, and what may be done without asking, are in the settings file on the server.' : 'Update this server to choose here also disks, databases, certificates and backups.')]);
+}
+
+const times = minutes => minutes % 1440 === 0 ? count(minutes / 1440, 'day') : minutes % 60 === 0 ? count(minutes / 60, 'hour') : count(minutes, 'minute');
+
+function jobList(card, may) {
+  const jobs = state.watched.jobs;
+  if (!jobs) return null;
+  const status = j => j.isLate ? ['bad', j.lastAt ? `late, last report ${since(j.lastAt)}` : 'did not report'] : j.hasFailed ? ['bad', `ended with ${j.lastCode} ${since(j.lastAt)}`] : j.lastAt ? ['good', `reported ${since(j.lastAt)}`] : ['quiet', 'no report yet'];
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Jobs that report in'), may ? el('button', { class: 'small', 'data-k': 'add-job', onclick: () => editJob(null) }, 'Add a job') : null),
+    jobs.length === 0 ? el('p', { class: 'quiet' }, `None yet. A nightly import or backup can call ${product} when it is done, and you hear when it failed or did not run.`)
+      : el('ul', { class: 'items watch' }, jobs.map(j => el('li', {}, el('span', {}, j.name, el('span', { class: 'quiet' }, ` · every ${times(j.everyMinutes).replace(/^1 /, '')}, at most ${times(j.lateMinutes)} late`)),
+        el('span', { class: status(j)[0] }, status(j)[1], may ? [' ', el('button', { class: 'small', 'data-k': `job ${j.id}`, onclick: () => editJob(j) }, 'Change'), ' ',
+          el('button', { class: 'small', 'data-k': `job-off ${j.id}`, onclick: e => { if (confirm(`Stop waiting for the job "${j.name}"? Take the call out of the job too.`)) act(e, card.name, `/jobs/${j.id}/remove`); } }, 'Remove')] : null)))));
+}
+
+let job = null;
+
+async function editJob(j) {
+  job = j;
+  $('job-form').reset();
+  $('job-title').textContent = j ? 'Change the job' : 'New job that reports in';
+  $('job-name').value = j?.name ?? '';
+  for (const [id, minutes] of [['every', j?.everyMinutes ?? 1440], ['late', j?.lateMinutes ?? 60]]) {
+    const unit = minutes % 1440 === 0 ? 1440 : minutes % 60 === 0 ? 60 : 1;
+    $(`job-${id}`).value = minutes / unit;
+    $(`job-${id}-unit`).value = unit;
+  }
+  $('job-error').textContent = '';
+  $('job-how').hidden = true;
+  $('job').showModal();
+  const response = j ? await call(on(at.server, `/jobs/${j.id}/show`), {}).catch(() => null) : null;
+  if (response?.ok && job === j) showHow(await response.json());
+}
+
+function showHow(how) {
+  $('job-command').replaceChildren(command(how.command));
+  $('job-example').textContent = how.example;
+  $('job-how').hidden = false;
 }
 
 /** Something appeared on the server. A person says once whether it should be watched. */
@@ -923,6 +962,21 @@ $('watch-form').addEventListener('submit', async e => {
   if (wrong) return;
   $('watch').close();
   refresh();
+});
+$('job-cancel').addEventListener('click', () => $('job').close());
+$('job-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const minutes = id => Number($(`job-${id}`).value) * Number($(`job-${id}-unit`).value);
+  const response = await call(on(at.server, '/jobs'), { text: JSON.stringify({ id: job?.id ?? '', name: $('job-name').value, everyMinutes: minutes('every'), lateMinutes: minutes('late') }) }).catch(() => null);
+  $('job-error').textContent = response?.ok ? '' : response ? await message(response) : 'The server could not be asked. Try again.';
+  if (!response?.ok) return;
+  refresh();
+  if (job) { $('job').close(); return; }
+  // A new one still has to be told where to call.
+  const how = await response.json();
+  job = { id: how.id };
+  $('job-title').textContent = `Now let "${how.name}" report`;
+  showHow(how);
 });
 $('disk-cancel').addEventListener('click', () => $('disk').close());
 $('disk-reset').addEventListener('click', () => saveDisk({ remove: [`disk:${disk.name}`] }));

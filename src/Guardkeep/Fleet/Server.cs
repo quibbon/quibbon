@@ -45,6 +45,13 @@ public enum ServerOperation
     /// <summary>Something new on the server does not have to be watched.</summary>
     LeaveNew,
 
+    /// <summary>The text is a <see cref="JobChange"/>. The answer is how the job reports.</summary>
+    SaveJob,
+
+    /// <summary>How the job reports. This contains its key, so a hub that may only look does not get it.</summary>
+    ShowJob,
+    RemoveJob,
+
     /// <summary>The text is for the AI. With the name of an incident, it is about that problem.</summary>
     AddNote,
 
@@ -187,7 +194,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -278,6 +285,21 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     return await ChangeWatchedAsync(watched, websites, ReadChange(request.Text), request.By, cancellation);
                 case ServerOperation.LeaveNew:
                     return news?.Close(request.Name) == true ? ServerResponse.Done : ServerResponse.NotFound;
+                case ServerOperation.SaveJob or ServerOperation.ShowJob or ServerOperation.RemoveJob when jobs is null:
+                    return ServerResponse.BadRequest;
+                case ServerOperation.SaveJob or ServerOperation.RemoveJob when !settings.Monitor.ChangeOnDashboard:
+                    return ServerResponse.BadRequest with { Message = "The settings file does not allow this (monitor.changeOnDashboard)." };
+                case ServerOperation.SaveJob:
+                    var job = jobs.Save(ReadJob(request.Text));
+                    foreach (var announcer in announcers ?? []) announcer.Announce($"🟢 Job {job.Name} should report every {JobWatch.Describe(TimeSpan.FromMinutes(job.EveryMinutes))}, by {request.By}", quiet: true);
+                    return ServerResponse.Of(HowToReport(job));
+                case ServerOperation.ShowJob:
+                    return jobs.All.FirstOrDefault(j => j.Id == request.Name) is { } shown ? ServerResponse.Of(HowToReport(shown)) : ServerResponse.NotFound;
+                case ServerOperation.RemoveJob:
+                    if (jobs.Remove(request.Name) is not { } removed) return ServerResponse.NotFound;
+                    // Somebody who wants to stay unnoticed could take it off the list first.
+                    foreach (var announcer in announcers ?? []) announcer.Announce($"🟠 Job {removed.Name} no longer has to report, by {request.By}");
+                    return ServerResponse.Done;
                 default:
                     return await DeskOperations.CallAsync(desk, store, request, "", cancellation);
             }
@@ -343,6 +365,31 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         Lessons = content.Lessons.Take(most).Select(l => new { l.Key, l.Title, l.Times, l.Unaided, l.LastAt, Fixes = l.Fixes.Reverse().Select(f => new { f.Preview, f.Helped, f.Failed }) }),
         Total = content.Lessons.Count,
     };
+
+    private static JobChange ReadJob(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<JobChange>(json, IncidentStore.Json) is { Id: not null, Name: not null } change ? change : throw new RejectedException("The job is not complete.");
+        }
+        catch (JsonException)
+        {
+            throw new RejectedException("The job cannot be read.");
+        }
+    }
+
+    /// <summary>What to put after the program, for the operating system of this server.</summary>
+    private object HowToReport(Job job)
+    {
+        var url = $"{settings.Dashboard.Url.Split(';')[0].TrimEnd('/')}/job/{job.Key}";
+        // A few tries more, because Guardkeep may just be restarting after an update.
+        var command = OperatingSystem.IsWindows() ? $"curl.exe -fsS -m 10 --retry 5 --retry-delay 30 --retry-connrefused {url}/$LASTEXITCODE" : $"curl -fsS -m 10 --retry 5 --retry-delay 30 --retry-connrefused {url}/$?";
+        return new
+        {
+            job.Id, job.Name, Command = command,
+            Example = OperatingSystem.IsWindows() ? $"C:\\scripts\\backup.exe; {command}" : $"0 2 * * * /usr/local/bin/backup.sh; {command}",
+        };
+    }
 
     private static WatchedChange ReadChange(string json)
     {
@@ -468,6 +515,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Kits = settings.AllKitPlaces().Select(p => new { p.Name, p.Kit.Title, IsAdded = settings.AddedKitPlaces().Contains(p) }),
             Certificates = monitor.Certificates.Enabled ? monitor.CertificateSites().Select(c => new { c.Name, IsAdded = choices.Certificates.Contains(c.Name) }) : null,
             Backups = monitor.Backups.Select(b => new { b.Name, b.Path, b.Files, b.MaxAgeHours, IsAdded = choices.Backups.Any(c => c.Name == b.Name) }),
+            // Without the keys: this also goes to hubs that may only look, and to phones.
+            Jobs = jobs?.All.Select(j => new { j.Id, j.Name, j.EveryMinutes, j.LateMinutes, j.LastAt, j.LastCode, j.HasFailed, IsLate = DateTimeOffset.UtcNow > j.DueAt }),
             New = (news?.Open ?? []).Where(n => monitor.ChangeOnDashboard),
         };
     }
