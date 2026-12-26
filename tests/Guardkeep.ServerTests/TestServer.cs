@@ -79,12 +79,13 @@ public sealed class TestServer
         return JsonNode.Parse(result.Stdout)!;
     }
 
-    public static async Task UntilAsync(Func<Task<bool>> condition)
+    /// <param name="seen">Says what was there instead, when it does not happen.</param>
+    public static async Task UntilAsync(Func<Task<bool>> condition, Func<Task<string>>? seen = null)
     {
         var watch = Stopwatch.StartNew();
         while (!await condition())
         {
-            if (watch.Elapsed > TimeSpan.FromMinutes(2)) Assert.Fail("It did not happen within two minutes.");
+            if (watch.Elapsed > TimeSpan.FromMinutes(2)) Assert.Fail($"It did not happen within two minutes. {(seen is null ? "" : await seen())}");
             await Task.Delay(1000);
         }
     }

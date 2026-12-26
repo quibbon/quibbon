@@ -56,7 +56,9 @@ echo 'console.error("no mail server"); process.exit(1);' >/home/shop/mailer.js
 # Without the time, PM2 would restart it forever when this computer is busy.
 echo '{ "apps": [{ "name": "mailer", "script": "/home/shop/mailer.js", "min_uptime": 60000 }] }' >/home/shop/mailer.json
 nodes=/home/shop/.nvm/node/bin
-su shop -c "PATH=$nodes:\$PATH; cd ~; DB_PASSWORD=secret-of-the-app pm2 start web.js --name web -i 2; pm2 start mailer.json; pm2 save; pm2 kill" >/dev/null
+su shop -c "PATH=$nodes:\$PATH; cd ~; DB_PASSWORD=secret-of-the-app pm2 start web.js --name web -i 2; pm2 start mailer.json
+    # Between two restarts the app counts as stopped. Saved like that, it would stay stopped and nothing would be wrong.
+    timeout 60 sh -c 'until pm2 jlist | grep -q \\\"status\\\":\\\"errored\\\"; do sleep 1; done'; pm2 save; pm2 kill" >/dev/null
 env PATH=$nodes:$PATH pm2 startup systemd -u shop --hp /home/shop >/dev/null
 systemctl start pm2-shop
 

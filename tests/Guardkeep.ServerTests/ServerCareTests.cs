@@ -91,7 +91,7 @@ public class ServerCareTests
     [Test]
     public async Task PM2_of_another_account_is_found_watched_and_its_apps_restart()
     {
-        await UntilAsync(async () => await IsWrongAsync("kit:pm2-shop:running"));
+        await UntilAsync(async () => await IsWrongAsync("kit:pm2-shop:running"), async () => $"{await WatchAsync("kit:pm2-shop:running")}\n{await ShellAsync("systemctl status pm2-shop --no-pager; su shop -c 'PATH=/home/shop/.nvm/node/bin:$PATH pm2 list --no-color'; tail -n 40 /home/shop/.pm2/pm2.log; grep -E 'name|status' /home/shop/.pm2/dump.pm2 || true")}");
         Assert.That((await WatchAsync("kit:pm2-shop:running"))!.ToJsonString(), Does.Contain("mailer was given up after").And.Not.Contain("web"));
 
         var restarted = await AskAsync("CHECK pm2_apps {\"on\":\"pm2-shop\"} RUN pm2_restart {\"on\":\"pm2-shop\",\"app\":\"web\"}");
