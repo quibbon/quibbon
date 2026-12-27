@@ -32,10 +32,10 @@ dotnet publish src/Guardkeep -r linux-x64
 ## Linux
 
 ```
-scp guardkeep-0.25.0-linux-x64.tar.gz my-server:
+scp guardkeep-0.40.0-linux-x64.tar.gz my-server:
 ssh my-server
-tar xzf guardkeep-0.25.0-linux-x64.tar.gz
-sudo sh guardkeep-0.25.0-linux-x64/install.sh
+tar xzf guardkeep-0.40.0-linux-x64.tar.gz
+sudo sh guardkeep-0.40.0-linux-x64/install.sh
 ```
 
 The installer
@@ -306,7 +306,7 @@ code, the hub first, and the package into the folder `publish` there:
 { "wsl": true, "servers": ["home-server", "web-server"] }
 ```
 
-Then `.\update.ps1 0.25.0` copies the package to all of them and installs it on one after the other. You only type the sudo passwords. If a
+Then `.\update.ps1 0.40.0` copies the package to all of them and installs it on one after the other. You only type the sudo passwords. If a
 server fails, the ones after it stay as they are, and the same command goes on from there. `"wsl": false` uses the ssh of Windows.
 
 **One server:**

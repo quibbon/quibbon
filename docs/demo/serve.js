@@ -84,7 +84,7 @@ function card(m, i) {
   const problems = problemsOf(m.name);
   return {
     outside: m.name === 'shop' ? [{ name: 'shop.example.com', isUp: !isDown(), latencyMs: 143, note: '' }] : m.name === 'mail' ? [{ name: 'webmail.example.com', isUp: true, latencyMs: 96, note: '' }] : m.name === 'media' ? [{ name: 'photos.example.org', isUp: true, latencyMs: 211, note: '' }] : [],
-    updateNotice: '', name: m.name, group: m.group ?? '', online: true, lastSeen: ago(0), managed: true, problem: '', version, machine: m.machine ?? m.name, system: 'Linux', dryRun: false,
+    updateNotice: '', name: m.name, group: m.group ?? '', online: true, lastSeen: ago(0), managed: true, problem: '', version, tokens: tokens(m, i), machine: m.machine ?? m.name, system: 'Linux', dryRun: false,
     cpu: m.cpu, memory: m.memory, fullestDisk: m.disk, os: m.os, upSince: ago(m.days * 1440), diskFree: m.free, networkIn: m.down, networkOut: m.up, trend: wave(i + 3, 60, m.cpu, 14),
     problems, open: problems.length, waiting: problems.filter(p => !p.isSilent && ['waitingForApproval', 'needsYou'].includes(p.state)).length,
   };
@@ -96,6 +96,13 @@ const statusPages = {
   choices: [{ server: 'shop', site: 'shop.example.com' }, { server: 'mail', site: 'webmail.example.com' }, { server: 'media', site: 'photos.example.org' }],
 };
 
+// The AI is only needed when something breaks, so most of the time nothing is used.
+const tokens = (m, i) => {
+  const use = (answers, input, output) => ({ answers, input, output, isEstimated: false }), tonight = m.name === 'shop' && !['quiet', 'found'].includes(stage) ? [3, 9480, 463] : [0, 0, 0];
+  const plus = (answers, input, output) => use(tonight[0] + answers, tonight[1] + input, tonight[2] + output);
+  return { lastHour: plus(0, 0, 0), today: plus(0, 0, 0), week: plus(9 + i, 41200 + 7300 * i, 2100 + 240 * i), month: plus(38 + 4 * i, 172000 + 31000 * i, 8900 + 900 * i), total: plus(96 + 11 * i, 431000 + 84000 * i, 22400 + 2300 * i), since: ago(60 * 24 * 74) };
+};
+
 const servers = () => ({ isHub: true, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
 
 const actions = [
@@ -105,7 +112,7 @@ const actions = [
   ['update_container', 'Updates a container to the newest image of the same name and tag. Its settings and volumes stay. If the new one does not work, the old one comes back.', 'ask'],
 ].map(([name, description, mode]) => ({ name, description, mode }));
 
-const topics = [['services', 'Services, containers and failed jobs'], ['websites', 'Websites, certificates and web servers'], ['load', 'CPU, memory and other limits'], ['disks', 'Disks'], ['backups', 'Backups and jobs that report in'], ['updates', 'Updates and needed reboots'], ['applications', 'Databases and other applications'], ['security', 'New accounts, SSH keys and open ports'], ['attacks', 'Attacks']].map(([id, title]) => ({ id, title, isOn: true }));
+const topics = [['services', 'Services, containers and failed jobs'], ['websites', 'Websites, certificates and web servers'], ['load', 'CPU, memory and other limits'], ['disks', 'Disks'], ['backups', 'Backups and jobs that report in'], ['updates', 'Updates and needed reboots'], ['applications', 'Databases and other applications'], ['security', 'New accounts, SSH keys and open ports'], ['attacks', 'Attacks']].map(([id, title]) => ({ id, title, isOn: true })).concat({ id: 'attacks-at-once', title: 'Each attack right away, not only in the summary at 8:00', isOn: false });
 
 function state(name) {
   if (name === 'fleet') return { incidents: [{ id: 'demo-question', title: 'Is anything unusual on any server this week?', state: 'answered', openedAt: ago(60 * 9), ruleKey: null }], llm: 'qwen3:14b' };
@@ -116,7 +123,7 @@ function state(name) {
   const valid = days => new Date(now() + days * 864e5).toISOString().slice(0, 10);
   const used = isDown() ? 100 : 14;
   return {
-    llm: 'qwen3:14b', hasTimeline: true, hasTrends: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', updateNotice: '',
+    llm: 'qwen3:14b', hasTimeline: true, hasTrends: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', blocksByItself: isShop, updateNotice: '',
     now: {
       machine: { cpuPercent: cpu.at(-1), memoryPercent: memory.at(-1), memoryAvailableBytes: 16 * GB * (1 - memory.at(-1) / 100), memoryTotalBytes: 16 * GB, disks: [{ name: '/', usedPercent: m.disk, freeBytes: m.free, totalBytes: m.free / (1 - m.disk / 100) }] },
       forecasts: name === 'media' ? [{ name: '/', days: 9.2, bytesPerDay: m.free / 9.2 }] : [],
@@ -138,7 +145,7 @@ function state(name) {
     alerts: { alertsItself: true, topics, problems: [] }, blocks: isShop ? [{ address: '203.0.113.47', until: new Date(now() + 20 * 36e5).toISOString() }] : [], changes: isShop ? [{ id: 'demo-update', title: 'Container shop-web has a newer image of ghcr.io/example/shop-web:2', at: ago(60 * 70) }] : [], actions,
     memory: { isForAi: true, total: 1, notes: isShop ? [{ id: 'n1', text: 'The shop is slow every Monday morning because of the newsletter. That is normal.', title: '', by: 'dashboard', at: ago(60 * 200) }] : [], lessons: isShop ? [{ key: 'l1', title: 'Disk / is almost full', times: 3, lastAt: ago(60 * 400), unaided: 0, fixes: [{ helped: 3, failed: 0, preview: 'Permanently delete files: old-logs = /var/log/*.gz and subdirectories, older than 14 days.' }] }] : [] },
     watched: {
-      mayChange: true, attacks: { isOn: true, logs: isShop ? ['nginx-access'] : [], problem: '' }, services: services.map(s => ({ name: s, isAdded: s === 'docker:shop-reports' })), websites: isShop ? [{ name: 'shop.example.com', url: 'https://shop.example.com/', isAdded: false }] : [], off: [], new: [],
+      mayChange: true, logs: isShop ? ['nginx-access', 'nginx-error'] : ['nginx-error'], attacks: { isOn: true, logs: isShop ? ['nginx-access'] : [], problem: '' }, services: services.map(s => ({ name: s, isAdded: s === 'docker:shop-reports' })), websites: isShop ? [{ name: 'shop.example.com', url: 'https://shop.example.com/', isAdded: false }] : [], off: [], new: [],
       disks: [{ name: '/', isOn: true, used: m.disk, free: m.free, percent: 90, usual: 90, limit: 'at most 90%', isChosen: false }], kits: isShop ? [{ name: 'shop-db', title: 'PostgreSQL', isAdded: true, canRestore: true }] : [],
       certificates: isShop ? [{ name: 'shop.example.com', isAdded: false }] : [], backups: isShop ? [{ name: 'shop', path: '/var/backups/shop', isAdded: true, hasTest: true }] : [],
       jobs: isShop ? [{ id: 'j1', name: 'Nightly import of prices', everyMinutes: 1440, lateMinutes: 60, lastAt: ago(74), lastCode: '0', isLate: false, hasFailed: false }] : [],
