@@ -820,24 +820,31 @@ function attackCard(card, may) {
   const found = look?.webLogs ?? [], offered = [...found, ...a.logs.filter(l => !found.some(f => f.name === l)).map(name => ({ name, requests: 0 }))];
   const chosen = pick?.logs ?? (a.isOn && a.logs.length > 0 ? a.logs : found.map(f => f.name));
   const choose = (name, on) => { attackPick = { server: card.name, logs: on ? [...chosen, name] : chosen.filter(l => l !== name) }; showWatched(card); };
-  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Attacks'), may && !pick ? el('div', { class: 'row' }, el('button', { class: a.isOn ? 'small' : 'small primary', 'data-k': 'attacks', disabled: looking !== '', onclick: open }, a.isOn ? 'Choose web logs' : 'Switch on'),
+  const mine = state.watched.logs;
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Logs and attacks'), may && !pick ? el('div', { class: 'row' }, el('button', { class: a.isOn ? 'small' : 'small primary', 'data-k': 'attacks', disabled: looking !== '', onclick: open }, a.isOn ? 'Choose logs' : 'Switch on and choose logs'),
     a.isOn ? el('button', { class: 'small', 'data-k': 'attacks-off', onclick: e => { if (confirm(`Stop looking for attacks on ${labelOf(card)}? You no longer hear of password guessing, scanners and floods.`)) save(e, { on: false, logs: a.logs }); } }, 'Switch off') : null) : null),
-    a.isOn ? el('p', {}, `${product} looks for password guessing in the logins`, a.logs.length > 0 ? `, and for scanners and floods in the web logs of ${a.logs.map(logName).join(', ')}.` : '. No web log is chosen, so scanners and floods are not noticed.')
+    a.isOn && pick ? el('p', { class: 'quiet' }, 'The logins to the server are always searched for password guessing.') : a.isOn ? [el('p', { class: 'quiet' }, `Every minute, ${product} searches these for attacks:`),
+      el('ul', { class: 'items' }, [el('li', {}, el('span', {}, 'Logins to the server', el('span', { class: 'quiet' }, ' · for password guessing')), el('span', { class: 'quiet' }, 'always')),
+        a.logs.map(l => el('li', {}, el('span', {}, logName(l), el('span', { class: 'quiet' }, `${l.startsWith('docker:') ? ' · output of the container' : ' · log file'}, for scanners and floods`)), el('span', { class: 'quiet' }, 'chosen')))]),
+      a.logs.length > 0 ? null : el('p', { class: 'warn' }, 'No log of a web server is chosen, so scanners and floods are not noticed.')]
       : el('p', { class: 'warn' }, `${product} does not look for attacks on this server, so you do not hear of password guessing, scanners and floods from it.`),
     a.problem ? el('p', { class: 'bad' }, `The last search did not work: ${a.problem}`) : null,
-    !pick ? null : isLooking || !look ? el('p', { class: 'quiet', role: 'status' }, isLooking ? 'Looking for web logs…' : 'The logs could not be read.') : [
+    !pick ? null : isLooking || !look ? el('p', { class: 'quiet', role: 'status' }, isLooking ? 'Looking for logs of web servers…' : 'The logs could not be read.') : [
       look.attackGuard ? el('p', {}, `${look.attackGuard} watches for attacks here too. With both, you hear of most attacks twice.`) : null,
-      offered.length === 0 ? el('p', { class: 'quiet' }, 'No web log with visitors from the internet was found, so only the logins are watched.') : [el('p', { class: 'quiet' }, 'The logins are always watched. Search these web logs too:'),
-        offered.map(l => el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: chosen.includes(l.name), 'data-k': `log ${l.name}`, onclick: e => choose(l.name, e.target.checked) }), el('span', {}, logName(l.name), el('span', { class: 'quiet' }, ` · ${l.requests > 0 ? `${count(l.requests, 'recent request')} from the internet` : 'no recent request from the internet'}`))))]],
-    pick && !isLooking ? el('div', { class: 'row after' }, look ? el('button', { class: 'primary', 'data-k': 'attacks-save', onclick: e => save(e, { on: true, logs: chosen }) }, a.isOn ? 'Save' : 'Watch for attacks') : null, el('button', { 'data-k': 'attacks-close', onclick: close }, 'Cancel')) : null);
+      offered.length === 0 ? el('p', {}, 'No log with visitors from the internet was found, so there is none to choose.') : [el('p', {}, 'Tick the logs to search, then save:'),
+        offered.map(l => el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: chosen.includes(l.name), 'data-k': `log ${l.name}`, onclick: e => choose(l.name, e.target.checked) }), el('span', {}, logName(l.name), el('span', { class: 'quiet' }, ` · ${l.requests > 0 ? `${count(l.requests, 'recent request')} from the internet` : 'no recent request from the internet'}`))))],
+      el('p', { class: 'quiet' }, 'Offered are the containers and the log files in the settings that show visitors from the internet with their own addresses. Is a log file missing? On the server, run ', el('code', {}, 'sudo guardkeep edit'), ' and add its name and path to ', el('code', {}, 'diagnostics.logs'), '.')],
+    pick && !isLooking ? el('div', { class: 'row after' }, look ? el('button', { class: 'primary', 'data-k': 'attacks-save', onclick: e => save(e, { on: true, logs: chosen }) }, a.isOn ? 'Save' : 'Watch for attacks') : null, el('button', { 'data-k': 'attacks-close', onclick: close }, 'Cancel')) : null,
+    !mine ? null : el('p', { class: 'quiet' }, mine.length === 0 ? 'No log file is in the settings for the AI to read when it looks into a problem.' : `When the AI looks into a problem, it may also read ${mine.length === 1 ? 'the log' : 'the logs'} ${mine.map(logName).join(', ')}, as the settings say.`));
 }
 
 function jobList(card, may) {
   const jobs = state.watched.jobs;
   if (!jobs) return null;
   const status = j => j.isLate ? ['bad', j.lastAt ? `late, last report ${since(j.lastAt)}` : 'did not report'] : j.hasFailed ? ['bad', `ended with ${j.lastCode} ${since(j.lastAt)}`] : j.lastAt ? ['good', `reported ${since(j.lastAt)}`] : ['quiet', 'no report yet'];
-  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Jobs that report in'), may ? el('button', { class: 'small', 'data-k': 'add-job', onclick: () => editJob(null) }, 'Add a job') : null),
-    jobs.length === 0 ? el('p', { class: 'quiet' }, `None yet. A nightly import or backup can call ${product} when it is done, and you hear when it failed or did not run.`)
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Jobs that report in'), may ? el('button', { class: 'small', 'data-k': 'add-job', onclick: () => editJob(null) }, 'Expect a job') : null),
+    el('p', { class: 'quiet' }, `${product} starts none of these. They are jobs that already run on this server by themselves, such as a nightly import in the crontab. Each calls ${product} when it is done, and you hear when one failed or did not call in time.`),
+    jobs.length === 0 ? el('p', { class: 'quiet' }, 'None yet. "Expect a job" gives you one line to add to the job.')
       : el('ul', { class: 'items watch' }, jobs.map(j => el('li', {}, el('span', {}, j.name, el('span', { class: 'quiet' }, ` · every ${times(j.everyMinutes).replace(/^1 /, '')}, at most ${times(j.lateMinutes)} late`)),
         el('span', { class: status(j)[0] }, status(j)[1], may ? [' ', el('button', { class: 'small', 'data-k': `job ${j.id}`, onclick: () => editJob(j) }, 'Change'), ' ',
           el('button', { class: 'small', 'data-k': `job-off ${j.id}`, onclick: e => { if (confirm(`Stop waiting for the job "${j.name}"? Take the call out of the job too.`)) act(e, card.name, `/jobs/${j.id}/remove`); } }, 'Remove')] : null)))));
@@ -848,7 +855,7 @@ let job = null;
 async function editJob(j) {
   job = j;
   $('job-form').reset();
-  $('job-title').textContent = j ? 'Change the job' : 'New job that reports in';
+  $('job-title').textContent = j ? 'Change the job' : 'Expect a job';
   $('job-name').value = j?.name ?? '';
   for (const [id, minutes] of [['every', j?.everyMinutes ?? 1440], ['late', j?.lateMinutes ?? 60]]) {
     const unit = minutes % 1440 === 0 ? 1440 : minutes % 60 === 0 ? 60 : 1;

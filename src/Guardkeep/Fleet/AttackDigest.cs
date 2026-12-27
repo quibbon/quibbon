@@ -33,7 +33,8 @@ public sealed class AttackDigest(LocalServer local, Hub? hub, Told told, IEnumer
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        do
+        // Not right at the start: the servers of a hub first have to connect.
+        while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
@@ -44,7 +45,6 @@ public sealed class AttackDigest(LocalServer local, Hub? hub, Told told, IEnumer
                 logger.LogError(e, "The summary of the attacks failed");
             }
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
     internal async Task LookAsync(CancellationToken cancellation)
@@ -88,6 +88,6 @@ public sealed class AttackDigest(LocalServer local, Hub? hub, Told told, IEnumer
             text.Append(CultureInfo.InvariantCulture, $"\n{name}: {day.Found} {(day.Found == 1 ? "attacker" : "attackers")}. {string.Join(", ", kinds)}. {(day.Blocked == 0 ? "None was" : $"{day.Blocked} {(day.Blocked == 1 ? "was" : "were")}")} blocked, {day.Open} still open on the dashboard.");
         }
 
-        return text.Append("\n\nNobody got in: about that, you hear at once.").ToString();
+        return text.Append("\n\nIf somebody signs in after guessing passwords, you hear at once.").ToString();
     }
 }

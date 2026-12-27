@@ -620,6 +620,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Kits = settings.AllKitPlaces().Select(p => new { p.Name, p.Kit.Title, CanRestore = p.Kit.Restore is not null && p.Use.In.Length > 0, IsAdded = settings.AddedKitPlaces().Contains(p) }),
             Certificates = monitor.Certificates.Enabled ? monitor.CertificateSites().Select(c => new { c.Name, IsAdded = choices.Certificates.Contains(c.Name) }) : null,
             Backups = monitor.Backups.Select(b => new { b.Name, b.Path, b.Files, b.MaxAgeHours, HasTest = b.Test is not null, IsAdded = choices.Backups.Any(c => c.Name == b.Name) }),
+            // What was chosen here for the attacks is in the list below.
+            Logs = settings.Diagnostics.Logs.Where(l => !settings.Diagnostics.IsAddedLog(l.Name)).Select(l => l.Name),
             Attacks = new { IsOn = settings.Attacks.Enabled, settings.Attacks.Logs, Problem = settings.Attacks.Enabled ? Text.OneLine(attacks?.Problem ?? "", 300) : "" },
             // Without the keys: this also goes to hubs that may only look, and to phones.
             Jobs = jobs?.All.Select(j => new { j.Id, j.Name, j.EveryMinutes, j.LateMinutes, j.LastAt, j.LastCode, j.HasFailed, IsLate = DateTimeOffset.UtcNow > j.DueAt }),

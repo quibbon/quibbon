@@ -255,6 +255,8 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.40.0:** nothing to do. "Watched" now lists the logs that are searched for attacks, and "Expect a job" is the new name of "Add a job".
+
 **From a version before 0.39.0:** nothing to do. "Overview" and "All servers" now show the tokens that the AI used.
 
 **From a version before 0.38.0:** nothing changes by itself. "Safety" has a new switch to block clear attackers without asking you.

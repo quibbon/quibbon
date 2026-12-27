@@ -155,15 +155,16 @@
 <dialog id="job" aria-labelledby="job-title">
   <form id="job-form" method="dialog">
     <h2 id="job-title"></h2>
+    <p class="quiet">This starts nothing. Describe a job that already runs on the server by itself. After you save, you get one line to add to it, with which it reports in here.</p>
     <label for="job-name">Name</label>
     <input id="job-name" maxlength="60" required autocomplete="off" placeholder="Nightly import">
-    <label for="job-every">It runs every</label>
+    <label for="job-every">The job runs every</label>
     <div class="row"><input id="job-every" type="number" min="1" max="10000" required> <select id="job-every-unit" aria-label="Unit"><option value="1">minutes</option><option value="60">hours</option><option value="1440">days</option></select></div>
     <label for="job-late">Tell me when its report is late by more than</label>
     <div class="row"><input id="job-late" type="number" min="1" max="10000" required> <select id="job-late-unit" aria-label="Unit"><option value="1">minutes</option><option value="60">hours</option><option value="1440">days</option></select></div>
     <p class="quiet">Allow for the time that the job itself needs. Where it only runs on weekdays, allow for the weekend.</p>
     <div id="job-how" hidden>
-      <p>Put this right after the program of the job, on this server. It says when the job was done, and whether it ended well:</p>
+      <p><b>Now add this to the job</b>, right after its program, on this server. Until then, nothing reports in. It says when the job was done, and whether it ended well:</p>
       <div id="job-command"></div>
       <p class="quiet">For example:</p>
       <pre id="job-example"></pre>

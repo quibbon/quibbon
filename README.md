@@ -176,8 +176,9 @@ Log files and the actions are in the settings file: `sudo guardkeep edit`.
 
 ## Jobs that report in
 
-Some things fail silently: a nightly import that no longer starts leaves no error anywhere. Under "Watched", "Add a job" asks for a name, how often the job
-runs and how late it may be. Then it shows a command like this one, which you put right after the program of the job, for example in the crontab:
+Some things fail silently: a nightly import that no longer starts leaves no error anywhere. Guardkeep does not start such a job:
+cron, a systemd timer or the Task Scheduler does, and the job reports in here. Under "Watched", "Expect a job" asks for a name, how often the job runs and how late it
+may be. Then it shows a command like this one, which you put right after the program of the job, for example in the crontab:
 
 ```
 0 2 * * * /usr/local/bin/import.sh; curl -fsS -m 10 --retry 5 --retry-delay 30 --retry-connrefused http://127.0.0.1:5088/job/2f6c…/$?
@@ -275,7 +276,8 @@ far. Another one is a class with two methods, one to read and one to write ([doc
 
 `"attacks": { "enabled": true, "logs": ["nginx-access"] }` looks for password guessing over SSH (on Windows, in all failed logins), and in the
 named web server logs for scanners and floods. The names are those in `diagnostics.logs`, and the logs must be in the common or combined
-format of nginx and Apache. The logs of IIS and the JSON of Caddy and Traefik are not understood yet.
+format of nginx and Apache. On the dashboard, "Choose logs" under "Watched" switches it on and offers the logs that have visitors from the internet: the output of
+containers, and the files in `diagnostics.logs`. The logs of IIS and the JSON of Caddy and Traefik are not understood yet.
 
 An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing.
 When the AI does not suggest it, the alert has a button "Block" with the address, also after the attack. A public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.

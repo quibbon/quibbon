@@ -467,6 +467,32 @@ public class FleetTests
     }
 
     [Test]
+    public async Task The_attacks_of_a_day_come_as_one_message_in_the_morning()
+    {
+        var settings = new Settings();
+        var store = new IncidentStore(Path.Combine(_folder.Path, "attacks.json"));
+        store.Add(new Incident("a", "attack:203.0.113.9", "Possible attack from 203.0.113.9: password guessing", DateTimeOffset.UtcNow.AddMinutes(-5), "x") { State = IncidentState.NeedsYou });
+        var harness = new Harness([], settings.Harness, new AuditLog(Path.Combine(_folder.Path, "a.jsonl"), _clock), _clock);
+        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, new ScriptedModel(), settings.Llm, [], _clock);
+        var blocks = new BlockList(new FakeFirewall(), Path.Combine(_folder.Path, "b.json"), new AuditLog(Path.Combine(_folder.Path, "a.jsonl"), _clock), _clock);
+        var server = new LocalServer(settings, new LatestSnapshot(), store, desk, new ProbeCatalog([]), harness, blocks, new AutomationSchedule([], _ => null, _clock));
+        var announcements = new Announcements();
+        AttackDigest New() => new(server, null, new Told(Path.Combine(_folder.Path, "digest.json")), [announcements], _clock, NullLogger<AttackDigest>.Instance);
+        var midnight = _clock.Now - TimeZoneInfo.ConvertTime(_clock.Now, _clock.LocalTimeZone).TimeOfDay;
+
+        foreach (var (hours, messages) in new[] { (12.0, 0), (31.9, 0), (32.1, 1), (40, 1), (55.9, 1), (56.1, 2) })
+        {
+            _clock.Now = midnight.AddHours(hours);
+            using var digest = New(); // Also after a restart.
+            await digest.LookAsync(default);
+            Assert.That(announcements.Texts, Has.Count.EqualTo(messages), $"after {hours} hours");
+        }
+
+        Assert.That(announcements.Texts[0], Does.Contain("1 attacker. 1 guessed passwords. None was blocked, 1 still open"));
+        Assert.That(announcements.Quiet, Is.All.True);
+    }
+
+    [Test]
     public async Task A_server_that_is_gone_is_told_once_and_so_is_its_return()
     {
         var (local, _, _) = Machine("local", "hubd");
