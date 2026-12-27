@@ -615,7 +615,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             MayChange = monitor.ChangeOnDashboard, choices.IsChosen,
             Services = monitor.Services.Select(s => new { Name = s, IsAdded = monitor.IsAddedService(s) }),
             Websites = monitor.Websites.Select(w => new { w.Name, w.Url, IsAdded = monitor.IsAddedWebsite(w.Name) }),
-            choices.Off,
+            choices.Off, choices.Hidden,
             Disks = Disks(),
             Kits = settings.AllKitPlaces().Select(p => new { p.Name, p.Kit.Title, CanRestore = p.Kit.Restore is not null && p.Use.In.Length > 0, IsAdded = settings.AddedKitPlaces().Contains(p) }),
             Certificates = monitor.Certificates.Enabled ? monitor.CertificateSites().Select(c => new { c.Name, IsAdded = choices.Certificates.Contains(c.Name) }) : null,

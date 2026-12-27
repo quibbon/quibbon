@@ -725,6 +725,9 @@ function showTasks(card) {
 let picks = { server: '', of: {} }, looks = {}, looking = '', told = {}, fresh = '';
 const nameOf = key => key.slice(key.indexOf(':') + 1);
 
+// The server whose list also shows what was removed from it.
+let withRemoved = '';
+
 function watchList(name) {
   const w = state.watched, look = looks[name], list = [];
   const states = { running: ['good', 'running'], stopped: ['bad', 'stopped'], stoppedOnPurpose: ['warn', 'stopped on purpose'], notFound: ['bad', 'not found'] };
@@ -751,7 +754,7 @@ function watchList(name) {
   for (const k of w.kits ?? []) list.push({ key: `kit:${k.name}`, isOn: true, isFixed: !k.isAdded, isAdded: k.isAdded, note: k.title, status: watch(k, `kit:${k.name}`, k.name) });
   for (const c of w.certificates ?? []) list.push({ key: `certificate:${c.name}`, isOn: true, isAdded: c.isAdded, status: watch(c, `certificate:${c.name}`, `Certificate of ${c.name}`) });
   for (const b of w.backups ?? []) list.push({ key: `backup:${b.name}`, isOn: true, isAdded: b.isAdded, note: b.path, status: watch(b, `backup:${b.name}`, `Backup ${b.name}`), test: b.hasTest ? testOf(b.name) : null, backupName: b.name });
-  for (const key of w.off) list.push({ key, isOff: true, status: ['quiet', 'not watched'] });
+  for (const key of w.off) if (withRemoved === name || !w.hidden?.includes(key)) list.push({ key, isOff: true, canHide: w.hidden && !w.hidden.includes(key), status: ['quiet', 'not watched'] });
   const isNew = key => !list.some(e => e.key.toLowerCase() === key.toLowerCase());
   for (const s of look?.services ?? []) if (isNew(`service:${s}`)) list.push({ key: `service:${s}`, isFound: true, works: true, status: ['quiet', 'found, not watched'] });
   for (const s of look?.websites ?? []) if (isNew(`website:${s.name}`)) list.push({ key: `website:${s.name}`, isFound: true, works: s.works, url: s.url, service: s.service, status: [s.works ? 'quiet' : 'warn', s.text] });
@@ -770,14 +773,14 @@ function showWatched(card) {
   const list = watchList(card.name), look = looks[card.name];
   const isOn = e => picks.of[e.key] ?? !!e.isOn, changed = list.filter(e => isOn(e) !== !!e.isOn);
   const line = e => el('li', {}, el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: isOn(e), disabled: !may || e.isFixed, 'data-k': e.key, onclick: ev => { picks.of[e.key] = ev.target.checked; showWatched(card); } }),
-    el('span', {}, nameOf(e.key).replace(/^docker:/, ''), el('span', { class: 'quiet' }, [e.key.startsWith('service:docker:') ? 'container' : null, e.url && e.url !== `https://${nameOf(e.key)}/` ? e.url : null, e.note, e.isFixed ? 'in the settings file' : null, e.isAdded ? e.disk ? 'changed here' : 'added here' : null].filter(Boolean).map(t => ` · ${t}`).join('')))), el('span', { class: e.status[0] }, e.status[1], e.disk && may ? [' ', el('button', { class: 'small', 'data-k': `limit ${e.key}`, onclick: () => editDisk(e.disk) }, 'Limit')] : null),
+    el('span', {}, nameOf(e.key).replace(/^docker:/, ''), el('span', { class: 'quiet' }, [e.key.startsWith('service:docker:') ? 'container' : null, e.url && e.url !== `https://${nameOf(e.key)}/` ? e.url : null, e.note, e.isFixed ? 'in the settings file' : null, e.isAdded ? e.disk ? 'changed here' : 'added here' : null].filter(Boolean).map(t => ` · ${t}`).join('')))), el('span', { class: e.status[0] }, e.status[1], e.disk && may ? [' ', el('button', { class: 'small', 'data-k': `limit ${e.key}`, onclick: () => editDisk(e.disk) }, 'Limit')] : e.canHide && may ? [' ', el('button', { class: 'small', 'data-k': `hide ${e.key}`, onclick: ev => hideWatched(ev, card.name, e.key) }, 'Remove')] : null),
     // Whether the dump can be used is worth a line of its own.
     e.test ? el('div', { class: 'restore' }, el('span', { class: e.test[0] }, `Restore test: ${e.test[1]}`), mayChange(card) ? el('button', { class: 'small', 'data-k': `test ${e.key}`, onclick: ev => act(ev, card.name, `/backups/${encodeURIComponent(e.backupName)}/test`) }, 'Test now') : null) : null);
   const part = (title, kind, none) => {
     const lines = list.filter(e => e.key.startsWith(kind));
     return el('section', { class: 'card' }, el('h2', {}, title), lines.length === 0 ? el('p', { class: 'quiet' }, none) : el('ul', { class: 'items watch' }, lines.map(line)));
   };
-  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.attacks, look?.webLogs, attackPick, w.mayChange, w.new, w.jobs, Math.floor(Date.now() / 60000)], () => [
+  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.attacks, look?.webLogs, attackPick, w.mayChange, w.new, w.jobs, w.hidden, withRemoved, Math.floor(Date.now() / 60000)], () => [
     el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'What is watched here'), may ? el('div', { class: 'row' },
       el('button', { class: 'small', 'data-k': 'look', disabled: looking !== '', onclick: () => lookAround(card.name) }, looking === card.name ? 'Looking…' : 'Look for more'),
       el('button', { class: 'small', 'data-k': 'add-watch', onclick: addWatch }, 'Add by name')) : null),
@@ -788,6 +791,7 @@ function showWatched(card) {
       look && looking === '' && !told[card.name] ? el('p', { role: 'status' }, list.some(e => e.isFound) ? `Found ${count(list.filter(e => e.isFound).length, 'thing')} that ${list.filter(e => e.isFound).length === 1 ? 'is' : 'are'} not watched yet.` : 'Everything that was found is in the list already.') : null,
       (look?.notes ?? []).map(n => el('p', { class: 'warn' }, n)),
       told[card.name] ? el('p', { class: told[card.name].isWrong ? 'bad' : 'good', role: 'status' }, told[card.name].text) : null,
+      w.hidden?.length > 0 ? el('p', { class: 'quiet' }, `${count(w.hidden.length, 'entry', 'entries')} removed from the lists. `, el('button', { class: 'small', 'data-k': 'removed', onclick: () => { withRemoved = withRemoved === card.name ? '' : card.name; showWatched(card); } }, withRemoved === card.name ? 'Hide' : 'Show')) : null,
       changed.length === 0 ? null : el('div', { class: 'row after' }, el('button', { class: 'primary', 'data-k': 'save', onclick: e => savePicks(e, card.name) }, `Save ${count(changed.length, 'change')}`), el('button', { 'data-k': 'discard', onclick: () => { picks.of = {}; showWatched(card); } }, 'Discard'))),
     newThings(card),
     el('div', { class: 'pair' }, part('Services and containers', 'service:', 'None yet.'), part('Websites', 'website:', 'None yet.')),
@@ -952,6 +956,14 @@ async function changeWatched(server, change) {
   } catch {
     return 'The server could not be asked. Try again.';
   }
+}
+
+async function hideWatched(event, server, key) {
+  event.currentTarget.disabled = true;
+  const wrong = await changeWatched(server, { hide: [key] });
+  told[server] = wrong ? { isWrong: true, text: `Nothing was changed. ${wrong}` } : { text: `${nameOf(key).replace(/^docker:/, '')} was removed from the list.` };
+  delete picks.of[key];
+  await refresh();
 }
 
 async function savePicks(event, server) {

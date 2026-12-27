@@ -158,6 +158,7 @@ before it saves it, and watches it at once, without a restart. On a hub, this wo
 
 What you add there has fewer rights than what the settings file names. Guardkeep may offer to restart it, but always asks, also when
 `restart_service` is set to `auto`, and never offers to stop it. The settings file stays as it is, and you get a message about each change.
+What you untick stays in the list as "not watched". "Remove" takes it off the list too, and "Show" brings it back.
 `"changeOnDashboard": false` in `monitor` turns this off. Then only the settings file counts.
 
 The page also covers these:

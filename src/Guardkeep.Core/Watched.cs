@@ -23,13 +23,16 @@ public sealed record WatchedChoices
     /// <summary>What the settings file names and is not wanted, as in <see cref="WatchedChange.Remove"/>.</summary>
     public IReadOnlyList<string> Off { get; init; } = [];
 
+    /// <summary>Those among <see cref="Off"/> that nobody wants to see in the list any more.</summary>
+    public IReadOnlyList<string> Hidden { get; init; } = [];
+
     /// <summary>Null: as the settings file says.</summary>
     public WatchedAttacks? Attacks { get; init; }
 
     /// <summary>Whether a person looked through it once.</summary>
     public bool IsChosen { get; init; }
 
-    internal bool IsComplete => Services is not null && Websites is not null && Disks is not null && Kits is not null && Certificates is not null && Backups is not null && Off is not null && Attacks is null or { Logs: not null };
+    internal bool IsComplete => Services is not null && Websites is not null && Disks is not null && Kits is not null && Certificates is not null && Backups is not null && Off is not null && Hidden is not null && Attacks is null or { Logs: not null };
 
     public bool Equals(WatchedChoices? other) => other is not null && JsonSerializer.Serialize(this) == JsonSerializer.Serialize(other);
 
@@ -91,13 +94,16 @@ public sealed record WatchedChange
     /// <summary>The same, for what the settings file names and was removed before.</summary>
     public IReadOnlyList<string> Restore { get; init; } = [];
 
+    /// <summary>The same, for what is not watched and should also leave the list.</summary>
+    public IReadOnlyList<string> Hide { get; init; } = [];
+
     /// <summary>Also what does not work at the moment.</summary>
     public bool Anyway { get; init; }
 
     /// <summary>Only look whether it is allowed and works.</summary>
     public bool IsTrial { get; init; }
 
-    public bool IsComplete => Full(Services) && Full(Websites) && Full(Disks) && Full(Kits) && Full(Certificates) && Full(Backups) && Full(Remove) && Full(Restore) && (Attacks is null || Full(Attacks.Logs))
+    public bool IsComplete => Full(Services) && Full(Websites) && Full(Disks) && Full(Kits) && Full(Certificates) && Full(Backups) && Full(Remove) && Full(Restore) && Full(Hide) && (Attacks is null || Full(Attacks.Logs))
         && Websites.All(w => w is { Name: not null, Url: not null, Contains: not null, Service: not null }) && Disks.All(d => d.Path is not null) && Backups.All(b => b is { Name: not null, Path: not null, TestWith: not null } && Full(b.Files));
 
     private static bool Full<T>(IReadOnlyList<T>? list) where T : class => list?.Contains(null!) == false;

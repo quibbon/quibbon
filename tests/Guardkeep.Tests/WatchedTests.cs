@@ -268,6 +268,25 @@ public class WatchedTests
     }
 
     [Test]
+    public async Task What_is_not_watched_can_leave_the_list_and_come_back()
+    {
+        Assert.ThrowsAsync<RejectedException>(() => Change(new WatchedChange { Hide = ["service:nginx"] }), "It is still watched.");
+        await Change(new WatchedChange { Remove = ["service:nginx", "service:docker:db"] });
+        await Change(new WatchedChange { Hide = ["service:nginx", "service:docker:db"] });
+        Assert.That((_list.Choices.Off.Count, _list.Choices.Hidden), Is.EqualTo((2, new[] { "service:nginx", "service:docker:db" })).Using<(int, IReadOnlyList<string>)>((a, b) => a.Item1 == b.Item1 && a.Item2.SequenceEqual(b.Item2)));
+
+        // The settings file no longer names one of them, and after a restart neither is watched.
+        Start(new Settings { Monitor = { Services = ["nginx"] } });
+        Assert.That(_settings.Monitor.Services, Is.Empty);
+        await Change(new WatchedChange { Hide = ["service:docker:db"] });
+        Assert.That(_list.Choices.Off, Is.EqualTo(new[] { "service:nginx" }), "Nothing is left of the other.");
+
+        await Change(new WatchedChange { Services = ["nginx"] });
+        Assert.That(_settings.Monitor.Services, Is.EqualTo(new[] { "nginx" }));
+        Assert.That(_list.Choices.Hidden, Is.Empty);
+    }
+
+    [Test]
     public void The_keeper_refuses_what_is_not_allowed()
     {
         WatchedChange[] wrong =

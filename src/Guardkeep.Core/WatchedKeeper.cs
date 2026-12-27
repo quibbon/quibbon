@@ -93,7 +93,7 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
             if (change.IsTrial || (doubts.Count > 0 && !change.Anyway)) return new WatchedAnswer(list.Choices, doubts, lines);
             if (!next.Equals(list.Choices))
             {
-                audit("watched_changed", new { by, change.Services, Websites = change.Websites.Select(w => new { w.Name, w.Url }), change.Disks, change.Kits, change.Certificates, change.Backups, change.Attacks, change.Remove, change.Restore });
+                audit("watched_changed", new { by, change.Services, Websites = change.Websites.Select(w => new { w.Name, w.Url }), change.Disks, change.Kits, change.Certificates, change.Backups, change.Attacks, change.Remove, change.Restore, change.Hide });
                 list.Set(next);
             }
 
@@ -137,17 +137,18 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
             // Its certificate goes with it.
             if (isOwn && kind == WatchedChange.OfWebsite) off.Remove(WatchedChange.OfCertificate + name);
             if (isOwn) continue;
-            var isInFile = kind switch
-            {
-                WatchedChange.OfService => inFile.Services.Contains(name),
-                WatchedChange.OfWebsite => inFile.Websites.Exists(w => w.Name == name),
-                WatchedChange.OfCertificate => inFile.Websites.Exists(w => w.Name == name) || ofWebsites.Exists(w => w.Name == name),
-                WatchedChange.OfBackup => inFile.Backups.Exists(b => b.Name == name),
-                WatchedChange.OfKit when settings.Kits.Exists(k => k.Name == name) => throw new RejectedException($"{name} is in the settings file (kits), with its actions. It can only be removed there."),
-                _ => false,
-            };
-            if (!isInFile) throw new RejectedException($"'{Text.OneLine(key, 80)}' is not watched.");
+            if (kind == WatchedChange.OfKit && settings.Kits.Exists(k => k.Name == name)) throw new RejectedException($"{name} is in the settings file (kits), with its actions. It can only be removed there.");
+            if (!IsNamed(key)) throw new RejectedException($"'{Text.OneLine(key, 80)}' is not watched.");
             if (!off.Contains(key)) off.Add(key);
+        }
+
+        var hidden = now.Hidden.ToList();
+        foreach (var key in change.Hide)
+        {
+            if (!off.Contains(key)) throw new RejectedException($"'{Text.OneLine(key, 80)}' is still watched, or not in the list.");
+            // Without a trace, unless it would be watched again then.
+            if (IsNamed(key)) hidden.Add(key);
+            else off.Remove(key);
         }
 
         foreach (var given in change.Services)
@@ -214,7 +215,20 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
         }
 
         if (ofServices.Count + ofWebsites.Count + ofDisks.Count + ofKits.Count + ofCertificates.Count + ofBackups.Count > Most) throw new RejectedException($"At most {Most} entries can be added here.");
-        return new WatchedChoices { Services = ofServices, Websites = ofWebsites, Disks = ofDisks, Kits = ofKits, Certificates = ofCertificates, Backups = ofBackups, Off = off, Attacks = change.Attacks is { } a ? a with { Logs = a.Logs.Distinct().ToList() } : now.Attacks, IsChosen = true };
+        return new WatchedChoices { Services = ofServices, Websites = ofWebsites, Disks = ofDisks, Kits = ofKits, Certificates = ofCertificates, Backups = ofBackups, Off = off, Hidden = hidden.Where(off.Contains).Distinct().ToList(), Attacks = change.Attacks is { } a ? a with { Logs = a.Logs.Distinct().ToList() } : now.Attacks, IsChosen = true };
+
+        bool IsNamed(string key)
+        {
+            var name = WatchedChange.NameOf(key);
+            return key[..^name.Length] switch
+            {
+                WatchedChange.OfService => inFile.Services.Contains(name),
+                WatchedChange.OfWebsite => inFile.Websites.Exists(w => w.Name == name),
+                WatchedChange.OfCertificate => inFile.Websites.Exists(w => w.Name == name) || ofWebsites.Exists(w => w.Name == name),
+                WatchedChange.OfBackup => inFile.Backups.Exists(b => b.Name == name),
+                _ => false,
+            };
+        }
     }
 
     private static bool CanTest(KitUse use, Kit? kit) => kit?.Restore is not null && use.In.Length > 0;
