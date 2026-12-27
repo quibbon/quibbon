@@ -266,7 +266,7 @@ public class AttackTests
         await Round(all);
         await Round(all);
         Assert.That(blocks.Active.Any(b => b.Address == Attacker), Is.False);
-        Assert.That(store.All.First(i => i.RuleKey == $"attack:{Attacker}").State, Is.Not.EqualTo(IncidentState.Resolved), "It waits for a person.");
+        Assert.That(store.FindOpen($"attack:{Attacker}")?.State, Is.EqualTo(IncidentState.NeedsYou), "It waits for a person.");
 
         settings.Harness.DryRun = true;
         await Round("203.0.113.20");
