@@ -255,6 +255,9 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.36.0:** nothing to do. "Problems" can now ignore open problems and clear the list of finished ones, and an alert about an attack can also block
+the range of the attacker.
+
 **From a version before 0.35.0:** look at "Watched" on each server. It now says whether Guardkeep looks for attacks there, and can switch it on. A server that was set up
 beside fail2ban, CrowdSec or Homunculus.Sec, or before version 0.6.0, does not look for them. An alert about an attack also has a button to block the address.
 

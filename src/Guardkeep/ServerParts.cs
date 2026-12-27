@@ -150,7 +150,7 @@ internal static class ServerParts
         foreach (var custom in settings.Harness.Custom) services.AddSingleton<IServerAction>(p => new CustomCommandAction(custom, p.GetRequiredService<IProcessRunner>()));
         services.AddSingleton<IFirewall>(p => OperatingSystem.IsWindows() ? new WindowsFirewall(p.GetRequiredService<IProcessRunner>()) : new IptablesFirewall(p.GetRequiredService<IProcessRunner>()));
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<BlockList>(p, Path.Combine(data, "blocks.json")));
-        if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, BlockAddressAction>();
+        if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, BlockAddressAction>().AddSingleton<IServerAction, BlockRangeAction>();
         AddMoreActions(services, settings);
         services.AddSingleton<Harness>().AddSingleton<AttackReader>().AddSingleton<WebLogFinder>();
         services.AddSingleton(p => new Timeline(EventSources(p, settings), Directory.CreateDirectory(Path.Combine(data, "timeline")).FullName, TimeProvider.System,

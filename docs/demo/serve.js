@@ -100,7 +100,7 @@ const servers = () => ({ isHub: true, phone: '', id: 'demo', port: 0, waiting: 0
 
 const actions = [
   ['restart_service', 'Restarts a service or container, or starts it when it is stopped.', 'ask'], ['reload_service', 'Has a web server read its configuration and certificates again, without an interruption. The configuration is tested first.', 'auto'],
-  ['clean_disk', 'Frees disk space by deleting old files from one of the cleanup targets. The files cannot be restored.', 'ask'], ['block_address', 'Blocks one public IP address that attacks or floods this server, for a limited time.', 'ask'],
+  ['clean_disk', 'Frees disk space by deleting old files from one of the cleanup targets. The files cannot be restored.', 'ask'], ['block_address', 'Blocks one public IP address that attacks or floods this server, for a limited time.', 'ask'], ['block_range', 'Blocks a range of up to 256 addresses for a limited time.', 'ask'],
   ['install_security_updates', 'Installs the security updates that wait, and no others. Services of the updated packages restart.', 'ask'], ['run_backup', 'Runs a backup now, and checks that it left new files.', 'ask'],
   ['update_container', 'Updates a container to the newest image of the same name and tag. Its settings and volumes stay. If the new one does not work, the old one comes back.', 'ask'],
 ].map(([name, description, mode]) => ({ name, description, mode }));

@@ -59,7 +59,7 @@ public sealed class MonitorService(Settings settings, Collector collector, RuleE
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        rules.Restore(store.All.Where(i => i.RuleKey is not null && i.State != IncidentState.Resolved).Select(i => i.RuleKey!));
+        rules.Restore(store.All.Where(i => i.HoldsRule).Select(i => i.RuleKey!));
 
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(settings.Monitor.IntervalSeconds));
         string? problem = null;
@@ -73,6 +73,7 @@ public sealed class MonitorService(Settings settings, Collector collector, RuleE
                 if (attacks.Problem is { } now && now != problem) logger.LogWarning("The logs could not be searched for attacks: {Problem}", now);
                 problem = attacks.Problem;
                 desk.Apply(rules.Evaluate(snapshot), rules, OverviewProbe.Describe(snapshot));
+                desk.FollowAttacks(snapshot.Attacks ?? []);
                 trends?.Add(snapshot);
             }
             catch (Exception e) when (e is not OperationCanceledException)

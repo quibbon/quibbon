@@ -69,6 +69,7 @@ and the end of the web server logs, and returns the attacks they show now. It ke
 a problem like any other: it opens an incident, and the LLM judges it and may suggest `block_address`.
 
 - An attack is over when the address is blocked, or was quiet for a day (logins) or an hour (web requests).
+- Password guessing counts for a day, but its incident closes after three quiet hours and opens again, without a message, with the next attempt.
 - Only `maxPerHour` attacks are reported per hour, the worst first, so they cannot use up the investigations. A login from an address that
   guessed before is always reported, and never leads to an automatic action.
 - Private addresses and those in `neverBlock` are not reported. Behind a proxy or a CDN, the log must show the address of the visitor,

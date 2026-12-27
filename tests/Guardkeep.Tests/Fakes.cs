@@ -100,10 +100,10 @@ internal sealed class FakeFirewall : IFirewall
 
     public string? Problem => IsMissing ? "not installed" : null;
 
-    public Task BlockAsync(System.Net.IPAddress address, CancellationToken cancellation) =>
-        IsMissing ? throw new Guardkeep.Platform.ProcessFailedException("Cannot start iptables", notStarted: true) : Refuse ? throw new ActionFailedException("no") : Task.FromResult(Blocked.Add(address.ToString()));
+    public Task BlockAsync(System.Net.IPNetwork source, CancellationToken cancellation) =>
+        IsMissing ? throw new Guardkeep.Platform.ProcessFailedException("Cannot start iptables", notStarted: true) : Refuse ? throw new ActionFailedException("no") : Task.FromResult(Blocked.Add(source.Short()));
 
-    public Task UnblockAsync(System.Net.IPAddress address, CancellationToken cancellation) => IsMissing ? throw new Guardkeep.Platform.ProcessFailedException("Cannot start iptables", notStarted: true) : Task.FromResult(Blocked.Remove(address.ToString()));
+    public Task UnblockAsync(System.Net.IPNetwork source, CancellationToken cancellation) => IsMissing ? throw new Guardkeep.Platform.ProcessFailedException("Cannot start iptables", notStarted: true) : Task.FromResult(Blocked.Remove(source.Short()));
 }
 
 /// <summary>A folder that is gone after the test.</summary>

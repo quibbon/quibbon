@@ -87,6 +87,15 @@ public enum ServerOperation
 
     /// <summary>Block the address behind the attack with this id.</summary>
     BlockAttacker,
+
+    /// <summary>The same for the range around it.</summary>
+    BlockRange,
+
+    /// <summary>Close open problems without a fix. The text is a list of their ids, so that nothing is closed that a person did not see.</summary>
+    Ignore,
+
+    /// <summary>The same for what is over: take it off the list.</summary>
+    Hide,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -202,16 +211,33 @@ internal static class DeskOperations
             ServerOperation.Ask => usable ? ServerResponse.Of(desk.Ask(request.Text, overview)) : ServerResponse.BadRequest,
             ServerOperation.Say => !usable ? ServerResponse.BadRequest : desk.Say(request.Name, request.Text) ? ServerResponse.Done : ServerResponse.Conflict,
             ServerOperation.Approve => await desk.ApproveAsync(request.Name, request.Proposal, request.By, cancellation) is { } result ? ServerResponse.Of(result) : ServerResponse.Conflict,
-            ServerOperation.BlockAttacker => await desk.BlockAttackerAsync(request.Name, request.By, cancellation) is { } blocked ? ServerResponse.Of(blocked) : ServerResponse.NotFound,
+            ServerOperation.Ignore => Each(id => desk.Ignore(id, request.By)),
+            ServerOperation.Hide => Each(desk.Hide),
+            ServerOperation.BlockAttacker or ServerOperation.BlockRange => await desk.BlockAttackerAsync(request.Name, request.By, request.Operation == ServerOperation.BlockRange, cancellation) is { } blocked ? ServerResponse.Of(blocked) : ServerResponse.NotFound,
             ServerOperation.Decline => desk.Decline(request.Name, request.Proposal, request.By) ? ServerResponse.Done : ServerResponse.Conflict,
             _ => ServerResponse.BadRequest,
         };
+
+        ServerResponse Each(Func<string, bool> change)
+        {
+            try
+            {
+                var ids = JsonSerializer.Deserialize<List<string?>>(request.Text) ?? [];
+                return ids.OfType<string>().Take(MaxAtOnce).Select(change).ToList().Contains(true) ? ServerResponse.Done : ServerResponse.Conflict;
+            }
+            catch (JsonException)
+            {
+                return ServerResponse.BadRequest;
+            }
+        }
     }
+
+    private const int MaxAtOnce = 500;
 
     /// <summary>For the list on the dashboard.</summary>
     public static object List(IncidentStore store, AlertSwitches? switches = null) =>
         // Automation runs that found nothing are reached through their automation.
-        store.All.Where(i => !i.IsQuiet).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), IsSilent = switches?.IsSilent(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) });
+        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) });
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>

@@ -14,7 +14,7 @@ public static class SettingsCheck
 {
     private static readonly string[] Providers = ["openai", "claude", "claude-cli", "codex-cli", "hub", "none"];
     private static readonly string[] Modes = ["ask", "auto", "off"];
-    private static readonly string[] AlwaysAsk = [AnyCommandAction.ActionName, "reboot_server", "stop_service", "end_process", "trim_container_log", "accept_change", "lock_account", "disable_ssh_key", "end_session", "close_port", "isolate_container", UpdateContainerAction.ActionName];
+    private static readonly string[] AlwaysAsk = [AnyCommandAction.ActionName, "reboot_server", "stop_service", "end_process", "trim_container_log", "accept_change", "lock_account", "disable_ssh_key", "end_session", "close_port", "isolate_container", UpdateContainerAction.ActionName, BlockRangeAction.ActionName];
 
     /// <summary>Says where a settings file is not valid, for the person who has to correct it. It does not repeat the text there, which may be a password.</summary>
     public static string Explain(Exception problem)

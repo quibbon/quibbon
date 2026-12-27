@@ -153,17 +153,105 @@ public class AttackTests
         string IdOf(string key) => store.All.Single(i => i.RuleKey == key).Id;
 
         var id = IdOf($"attack:{Attacker}");
-        Assert.ThrowsAsync<RejectedException>(() => desk.BlockAttackerAsync(id, "ale", default), "The AI still looks.");
+        Assert.ThrowsAsync<RejectedException>(() => desk.BlockAttackerAsync(id, "ale", false, default), "The AI still looks.");
         await desk.InvestigateAsync(id, default);
         desk.Resolve(id, "The problem is gone.");
-        Assert.That((await desk.BlockAttackerAsync(id, "ale", default))!.Succeeded, Is.True);
+        Assert.That((await desk.BlockAttackerAsync(id, "ale", false, default))!.Succeeded, Is.True);
         Assert.That(blocks.Active.Single().Address, Is.EqualTo(Attacker));
         Assert.That((store.Find(id)!.State, store.Find(id)!.Proposals.Single().State), Is.EqualTo((IncidentState.Resolved, ProposalState.Succeeded)));
 
-        Assert.That(await desk.BlockAttackerAsync(IdOf("attack:203.0.113.0/24"), "ale", default), Is.Null, "A whole network is not blocked.");
-        Assert.ThrowsAsync<RejectedException>(() => desk.BlockAttackerAsync(IdOf("attack:198.51.100.7"), "ale", default), "It is protected.");
+        Assert.That(await desk.BlockAttackerAsync(IdOf("attack:203.0.113.0/24"), "ale", false, default), Is.Null, "A whole network is not blocked.");
+        Assert.ThrowsAsync<RejectedException>(() => desk.BlockAttackerAsync(IdOf("attack:198.51.100.7"), "ale", false, default), "It is protected.");
         Assert.That(blocks.Active, Has.Count.EqualTo(1));
         Assert.That(new[] { "attack:login:2001:db8::1", "attack:1.2.3.4", "attack:1.2.3.0/24", "service:nginx", null }.Select(Attack.AddressOf), Is.EqualTo(new[] { "2001:db8::1", "1.2.3.4", null, null, null }));
+    }
+
+    [Test]
+    public async Task A_range_is_blocked_only_by_a_person_or_after_several_of_its_addresses()
+    {
+        using var folder = new TempFolder();
+        var clock = new FakeClock { Now = Now };
+        var audit = new AuditLog(Path.Combine(folder.Path, "audit.jsonl"), clock);
+        var runner = new FakeRunner();
+        var path = Path.Combine(folder.Path, "blocks.json");
+        using var blocks = new BlockList(new IptablesFirewall(runner, () => true), path, audit, clock);
+        var settings = new Settings();
+        settings.Harness.DryRun = false;
+        settings.Harness.Modes["block_range"] = "auto";
+        var action = new BlockRangeAction(settings.Harness.Firewall, blocks, new NeverBlock(["198.51.100.7"]));
+        var harness = new Harness([action], settings.Harness, audit, clock);
+        Assert.That(harness.Mode("block_range"), Is.EqualTo(ActionMode.Ask));
+
+        Task Plan(string range, string evidence) => harness.PlanAsync("block_range", new Dictionary<string, string> { ["range"] = range }, new ActionContext([evidence]), default);
+        const string two = "203.0.113.9: 20 logins, 203.0.113.10: 21, 198.51.100.8 and 198.51.100.9, 10.0.0.1 10.0.0.2";
+        Assert.DoesNotThrowAsync(() => Plan("203.0.113.0/24", two));
+        foreach (var bad in new[] { "203.0.0.0/16", "203.0.113.9/24", "203.0.113.9", "198.51.100.0/24", "10.0.0.0/24", "2001:db8::/48", "0.0.0.0/0", "x/24" })
+            Assert.ThrowsAsync<RejectedException>(() => Plan(bad, two), bad);
+        Assert.ThrowsAsync<RejectedException>(() => Plan("203.0.113.0/24", "203.0.113.9 and 203.0.113.9 again"), "one address only");
+
+        var store = new IncidentStore(Path.Combine(folder.Path, "incidents.json"));
+        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, new ScriptedModel("""{"step":"diagnosis","check":"none","summary":"x","cause":"x","severity":"low","actions":[]}"""), settings.Llm, [], clock);
+        var engine = new RuleEngine(settings.Monitor, 10);
+        desk.Apply(engine.Evaluate(Snap([new Attack(Attacker, "x", "y")])), engine);
+        var id = store.All.Single().Id;
+        await desk.InvestigateAsync(id, default);
+        Assert.That((await desk.BlockAttackerAsync(id, "ale", true, default))!.Succeeded, Is.True);
+        Assert.That(blocks.Active.Single().Address, Is.EqualTo("203.0.113.0/24"));
+
+        using var again = new BlockList(new IptablesFirewall(runner, () => true), path, audit, clock);
+        await again.RestoreAsync(default);
+        Assert.That(await again.UnblockAsync("203.0.113.0/24", default), Is.True);
+        Assert.That(again.Active, Is.Empty);
+        Assert.That(new[] { "attack:1.2.3.4", "attack:login:1.2.3.4", "attack:1.2.3.0/24", "attack:2001:db8:1:2:3::4", "service:nginx" }.Select(Attack.RangeOf), Is.EqualTo(new[] { "1.2.3.0/24", "1.2.3.0/24", "1.2.3.0/24", "2001:db8:1:2::/64", null }));
+    }
+
+    [Test]
+    public void Neighbours_that_attack_are_named()
+    {
+        var found = Find([.. Failed(Attacker, 6, Second), .. Failed("203.0.113.10", 6, Second), .. Failed("198.51.100.1", 6, Second)]);
+        Assert.That(found.Single(a => a.Source == Attacker).Details, Does.Contain("203.0.113.0/24 attack too: 203.0.113.10."));
+        Assert.That(found.Single(a => a.Source == "198.51.100.1").Details, Does.Not.Contain("attack too"));
+        Assert.That(found.Select(a => a.LastAt), Is.All.EqualTo(Now));
+    }
+
+    [Test]
+    public async Task An_attacker_who_went_quiet_leaves_the_list_and_comes_back()
+    {
+        using var folder = new TempFolder();
+        var clock = new FakeClock { Now = Now };
+        var settings = new Settings();
+        var store = new IncidentStore(Path.Combine(folder.Path, "incidents.json"));
+        var harness = new Harness([], settings.Harness, new AuditLog(Path.Combine(folder.Path, "audit.jsonl"), clock), clock);
+        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, new ScriptedModel("""{"step":"diagnosis","check":"none","summary":"x","cause":"x","severity":"low","actions":[]}"""), settings.Llm, [], clock);
+        var engine = new RuleEngine(settings.Monitor, 10);
+        var last = Now;
+        void Round(params Attack[] attacks)
+        {
+            desk.Apply(engine.Evaluate(Snap(attacks)), engine);
+            desk.FollowAttacks(attacks);
+        }
+
+        Attack Seen(bool gotIn = false) => new(Attacker, "x", "y", gotIn) { LastAt = last };
+        Round(Seen(), Seen(gotIn: true));
+        foreach (var incident in store.All) await desk.InvestigateAsync(incident.Id, default);
+        Incident Guessing() => store.All.Single(i => i.RuleKey == $"attack:{Attacker}");
+
+        clock.Now += TimeSpan.FromHours(2);
+        Round(Seen(), Seen(gotIn: true));
+        Assert.That(Guessing().State, Is.EqualTo(IncidentState.NeedsYou));
+        clock.Now += TimeSpan.FromHours(2);
+        Round(Seen(), Seen(gotIn: true));
+        Assert.That((Guessing().State, Guessing().IsQuietNow), Is.EqualTo((IncidentState.Resolved, true)));
+        Assert.That(store.All.Single(i => i.RuleKey!.Contains("login")).State, Is.EqualTo(IncidentState.NeedsYou), "Somebody who got in stays.");
+
+        last = clock.Now;
+        Round(Seen());
+        Assert.That((Guessing().State, Guessing().IsIgnored), Is.EqualTo((IncidentState.NeedsYou, false)));
+
+        // What a person ignores does not come back while it goes on.
+        Assert.That(desk.Ignore(Guessing().Id, "ale"), Is.True);
+        Round(Seen());
+        Assert.That(Guessing().State, Is.EqualTo(IncidentState.Resolved));
     }
 
     [Test]

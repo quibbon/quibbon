@@ -36,8 +36,8 @@ public sealed class AttackReader(Settings settings, IProcessRunner runner, LogRe
         }
 
         var isProtected = neverBlock.For();
-        var blocked = blocks.Active.Select(b => b.Address).ToHashSet();
-        var attacks = AttackRules.Find(await FailedLoginsProbe.ReadAsync(runner, cancellation), requests, settings.Attacks, a => blocked.Contains(a.ToString()) || isProtected(a), clock.GetUtcNow());
+        var blocked = blocks.Active.Select(b => BlockList.NetworkOf(b.Address)).ToList();
+        var attacks = AttackRules.Find(await FailedLoginsProbe.ReadAsync(runner, cancellation), requests, settings.Attacks, a => blocked.Exists(b => b.Contains(a)) || isProtected(a), clock.GetUtcNow());
         return attacks.Take(MaxAttacks).ToList();
     }
 }

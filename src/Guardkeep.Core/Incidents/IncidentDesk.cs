@@ -37,6 +37,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     private readonly Channel<string> _plain = Channel.CreateUnbounded<string>();
     private readonly Queue<DateTimeOffset> _started = [];
     private readonly Lock _automationLock = new();
+    private static readonly TimeSpan QuietAfter = TimeSpan.FromHours(3);
     private readonly List<INotifier> _notifiers = notifiers.ToList();
 
     // ---- What happens from outside ----
@@ -51,6 +52,8 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                 memory?.Learn(resolved, clock.GetUtcNow());
                 Notify(resolved, "Resolved");
             }
+            else
+                foreach (var ignored in store.All.Where(i => i.IsIgnored && i.RuleKey == key)) store.TryUpdate(ignored.Id, i => i with { IsIgnored = false, IsQuietNow = false });
 
         foreach (var problem in changes.Opened)
         {
@@ -168,21 +171,52 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     }
 
     /// <summary>A person blocks the attacker, whatever the LLM thinks of it, and also when the attack is over. It goes through the harness like any other action.</summary>
-    /// <returns>Null when this is no attack from a single address.</returns>
+    /// <returns>Null when this is no attack, or one from a whole range and only an address is wanted.</returns>
     /// <exception cref="RejectedException">It is not possible, or not now.</exception>
-    public async Task<ActionResult?> BlockAttackerAsync(string id, string by, CancellationToken cancellation)
+    /// <param name="range">The whole range around it.</param>
+    public async Task<ActionResult?> BlockAttackerAsync(string id, string by, bool range, CancellationToken cancellation)
     {
-        if (store.Find(id) is not { } incident || Attack.AddressOf(incident.RuleKey) is not { } address) return null;
-        var arguments = new Dictionary<string, string> { ["address"] = address };
-        var plan = await harness.PlanAsync(BlockAddressAction.ActionName, arguments, ContextOf(incident), cancellation);
-        var proposal = new Proposal(RandomNumberGenerator.GetHexString(8, lowercase: true), BlockAddressAction.ActionName, arguments, $"Chosen by {by}.", plan.Preview, plan.Estimate);
+        if (store.Find(id) is not { } incident || (range ? Attack.RangeOf(incident.RuleKey) : Attack.AddressOf(incident.RuleKey)) is not { } source) return null;
+        var (action, arguments) = range ? (BlockRangeAction.ActionName, new Dictionary<string, string> { ["range"] = source }) : (BlockAddressAction.ActionName, new Dictionary<string, string> { ["address"] = source });
+        // For a range, a person may decide after one address, while the LLM has to see several.
+        var choice = new Entry(clock.GetUtcNow(), EntryKind.Check, $"{by} chose what to block", source);
+        var plan = await harness.PlanAsync(action, arguments, ContextOf(incident.With(choice)), cancellation);
+        var proposal = new Proposal(RandomNumberGenerator.GetHexString(8, lowercase: true), action, arguments, $"Chosen by {by}.", plan.Preview, plan.Estimate);
         // The investigation would take back what is added meanwhile.
-        if (store.TryUpdate(id, i => i.State is IncidentState.Queued or IncidentState.Investigating ? null : i with { Proposals = i.Proposals.Add(proposal) }) is null) throw new RejectedException("The AI is still looking at this. Try again when it is done.");
+        if (store.TryUpdate(id, i => i.State is IncidentState.Queued or IncidentState.Investigating ? null : i.With(choice) with { Proposals = i.Proposals.Add(proposal) }) is null) throw new RejectedException("The AI is still looking at this. Try again when it is done.");
         return await ApproveAsync(id, proposal.Id, by, cancellation);
     }
 
     public Incident? Resolve(string id, string note) => store.TryUpdate(id, i => i.State == IncidentState.Resolved ? null
         : (WasFixed(i) ? i.Judge(helped: true) : i).ExpirePending() with { State = IncidentState.Resolved, ResolvedAt = clock.GetUtcNow(), Entries = i.Entries.Add(Note(note)) });
+
+    /// <summary>A person does not want to see it any more. An action or an investigation that is running is not interrupted.</summary>
+    public bool Ignore(string id, string by) => Close(id, $"{by} ignores this. You are told again only if it goes away and comes back.", quiet: false);
+
+    /// <summary>Takes something that is over off the list.</summary>
+    public bool Hide(string id) => store.TryUpdate(id, i => i.IsHidden || i.State is not (IncidentState.Resolved or IncidentState.Answered) ? null : i with { IsHidden = true }) is not null;
+
+    /// <summary>Password guessing counts for a day, but nobody has to look at an attacker who left hours ago.</summary>
+    public void FollowAttacks(IEnumerable<Attack> attacks)
+    {
+        foreach (var attack in attacks.Where(a => !a.GotIn && a.LastAt is not null))
+        {
+            if (clock.GetUtcNow() - attack.LastAt > QuietAfter)
+            {
+                if (store.FindOpen(attack.Key) is { State: IncidentState.NeedsYou or IncidentState.WaitingForApproval } open)
+                    Close(open.Id, "Nothing came from there for 3 hours, so this is closed. It is back here when the attacker is.", quiet: true);
+            }
+            else if (store.All.FirstOrDefault(i => i.IsQuietNow && i.RuleKey == attack.Key) is { } quiet)
+                store.TryUpdate(quiet.Id, i => !i.IsQuietNow ? null : Settle((i with { IsIgnored = false, IsQuietNow = false, IsHidden = false, ResolvedAt = null }).With(Note("The attacker is back."))));
+        }
+    }
+
+    private bool Close(string id, string note, bool quiet) => store.TryUpdate(id, i =>
+        i.State is not (IncidentState.NeedsYou or IncidentState.WaitingForApproval or IncidentState.Verifying) || i.Proposals.Any(p => p.State == ProposalState.Running) ? null
+            : i.ExpirePending().With(Note(note)) with
+            {
+                State = i.RuleKey is null ? IncidentState.Answered : IncidentState.Resolved, ResolvedAt = clock.GetUtcNow(), IsIgnored = i.RuleKey is not null, IsQuietNow = quiet, WaitsForLlm = false,
+            }) is not null;
 
     /// <summary>It ended so soon after an action that this was the reason.</summary>
     private bool WasFixed(Incident incident) => incident.ActedAt is { } at && (incident.State == IncidentState.Verifying || clock.GetUtcNow() - at <= VerifyFor);

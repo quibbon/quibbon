@@ -50,7 +50,7 @@ public static class Week
         var problems = found[false].ToList();
         if (problems.Count > 0)
         {
-            var solved = problems.Count(i => i.State == IncidentState.Resolved);
+            var solved = problems.Count(i => i is { State: IncidentState.Resolved, IsIgnored: false });
             Add(WeekKind.Problem, $"{Count(problems.Count, "problem")}, {(solved == problems.Count ? problems.Count == 1 ? "solved" : "all solved" : solved == 0 ? "not solved" : $"{solved.ToString(CultureInfo.InvariantCulture)} solved")}: {Named(problems.Select(i => i.Title))}");
         }
 

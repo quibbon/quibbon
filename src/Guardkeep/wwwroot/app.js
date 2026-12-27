@@ -480,11 +480,12 @@ function serverLine(s) {
 }
 
 /** @param {boolean} named Whether each line says its server. */
-function problems(list, named) {
+function problems(list, named, some = []) {
   return el('ul', { class: 'items' }, list.map(i => el('li', {}, el('a', { class: 'problem', href: linkTo(i.of, i.id), 'data-k': `${i.of} ${i.id}`, 'aria-current': String(i.id === at.incident) },
     dot(waits(i) ? 'warn' : i.state === 'resolved' ? 'good' : ''),
-    el('span', {}, el('b', {}, i.title), el('span', { class: waits(i) ? 'warn' : 'quiet' }, stateText[i.state]),
-      el('span', { class: 'quiet' }, [named ? (i.of === 'fleet' ? 'all servers' : labelOf(cardOf(i.of))) : null, i.openedAt ? since(i.openedAt) : null, i.isSilent ? 'no messages' : null].filter(Boolean).map(t => ` · ${t}`).join('')))))));
+    el('span', {}, el('b', {}, i.title), el('span', { class: waits(i) ? 'warn' : 'quiet' }, i.state === 'resolved' && i.isQuietNow ? 'The attacker is quiet' : i.state === 'resolved' && i.isIgnored ? 'Ignored' : stateText[i.state]),
+      el('span', { class: 'quiet' }, [named ? (i.of === 'fleet' ? 'all servers' : labelOf(cardOf(i.of))) : null, i.openedAt ? since(i.openedAt) : null, i.isSilent ? 'no messages' : null].filter(Boolean).map(t => ` · ${t}`).join('')))),
+    some.includes(i) ? el('button', { class: 'small', 'data-k': `ignore ${i.id}`, onclick: e => ignore(e, i.of, [i]) }, 'Ignore') : null)));
 }
 
 // One server.
@@ -550,11 +551,22 @@ function showOverview(card) {
   });
 }
 
+const canIgnore = i => i.canIgnore && ['needsYou', 'waitingForApproval', 'verifying'].includes(i.state);
+const ignoring = 'Its proposals are declined. You are told again only if it goes away and comes back.';
+
+function ignore(event, server, list) {
+  if (confirm(list.length === 1 ? `Ignore "${list[0].title}"? ${ignoring}` : `Ignore all ${list.length} open problems of this server? Their proposals are declined. You are told of one again only if it goes away and comes back.`)) act(event, server, '/incidents/ignore', JSON.stringify(list.map(i => i.id)));
+}
+
+// What was over a week ago is only in the way.
+const isLately = i => Date.now() - Date.parse(i.resolvedAt ?? i.openedAt) < 7 * 24 * 36e5;
+
 function showProblems(card) {
-  const list = state.incidents.map(i => ({ ...i, of: card.name })), open = list.filter(isOpen), closed = list.filter(i => !isOpen(i));
+  const list = state.incidents.map(i => ({ ...i, of: card.name })), open = list.filter(isOpen), closed = list.filter(i => !isOpen(i) && isLately(i));
+  const may = mayChange(card), some = may ? open.filter(canIgnore) : [], done = may ? closed.filter(i => i.canIgnore) : [];
   show('content', [at, list, state.memory, recall.server === card.name ? recall.found : null, mayChange(card), Math.floor(Date.now() / 60000)], () => [
-    el('section', { class: 'card' }, el('h2', {}, 'Open'), open.length === 0 ? el('p', { class: 'quiet' }, 'Nothing is open. When a rule finds a problem, it appears here.') : problems(open, false)),
-    closed.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Done'), problems(closed, false)),
+    el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Open'), some.length > 1 ? el('button', { class: 'small', 'data-k': 'ignore-all', onclick: e => ignore(e, card.name, some) }, 'Ignore all') : null), open.length === 0 ? el('p', { class: 'quiet' }, 'Nothing is open. When a rule finds a problem, it appears here.') : problems(open, false, some)),
+    closed.length === 0 ? null : el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Done'), done.length > 0 ? el('button', { class: 'small', 'data-k': 'clear-done', onclick: e => act(e, card.name, '/incidents/hide', JSON.stringify(list.filter(i => !isOpen(i)).map(i => i.id))) }, 'Clear the list') : null), problems(closed, false)),
     state.memory ? remembered(card, state.memory) : null]);
 }
 
@@ -1025,22 +1037,27 @@ async function showPanel(mine) {
   $('reply-form').querySelector('button').disabled = busy;
 
   const canNote = may && !isPhone && incident.ruleKey && at.server === of && !!state?.memory;
-  show('panel-head', [of, incident.title, incident.state, known?.isSilent, known?.canBeSilent, may, canNote], () => [
+  show('panel-head', [of, incident.title, incident.state, known?.isSilent, known?.canBeSilent, known?.canIgnore, may, canNote], () => [
     el('div', { class: 'title' }, el('h2', {}, incident.title), el('button', { class: 'plain', 'data-k': 'close', 'aria-label': 'Close', onclick: () => { location.hash = link(at.server, at.tab); } }, '✕')),
     el('div', { class: 'row' }, el('span', {}, el('span', { class: stateClass[incident.state] ?? 'quiet' }, stateText[incident.state]), el('span', { class: 'quiet' }, ` · ${of === 'fleet' ? 'all servers' : labelOf(cardOf(of))}`)),
       may && !isPhone && known?.canBeSilent ? el('button', { class: 'small', 'data-k': 'silent', onclick: e => act(e, of, `/alerts/${id}`, known.isSilent ? 'on' : 'off') }, known.isSilent ? 'Send messages again' : 'No messages about this') : null,
+      may && !isPhone && known && canIgnore({ ...known, state: incident.state }) ? el('button', { class: 'small', 'data-k': 'ignore', onclick: e => ignore(e, of, [known]) }, 'Ignore') : null,
       canNote ? el('button', { class: 'small', 'data-k': 'note', onclick: () => addNote(of, incident) }, 'Add a note') : null)]);
 
   const body = $('panel-body'), wasAtEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
   const notBlocking = known?.isAttack && incident.state !== 'resolved' && at.server === of ? state?.blockingProblem : null;
   // The AI may see it differently, or not have looked at all. Whom to block is for a person to say.
-  const attacker = may && !isPhone && at.server === of && !busy && !state?.blockingProblem ? known?.attacker : null;
-  const block = attacker && state.blocks.find(b => b.address === attacker);
-  const canBlock = attacker && !block && !incident.proposals.some(p => p.action === 'block_address' && ['pending', 'running'].includes(p.state));
-  const changed = show('panel-body', [of, id, incident, may, notBlocking, attacker, block, canBlock], () => [
-    notBlocking ? el('p', { class: 'notice' }, notBlocking) : block ? el('p', { class: 'told good' }, `${attacker} is blocked until ${time(block.until)}. "Safety" ends that.`) : null,
+  const isFree = may && !isPhone && at.server === of && !busy && !state?.blockingProblem, attacker = isFree ? known?.attacker : null, range = isFree ? known?.attackerRange : null;
+  const block = (attacker || range) && (state.blocks.find(b => b.address === range) ?? state.blocks.find(b => b.address === attacker));
+  const isProposed = action => incident.proposals.some(p => p.action === action && ['pending', 'running'].includes(p.state));
+  const canBlock = attacker && !block && !isProposed('block_address'), canBlockRange = range && block?.address !== range && state.actions.some(a => a.name === 'block_range') && !isProposed('block_range');
+  const others = canBlockRange ? new Set(state.incidents.filter(i => i.attackerRange === range && i.attacker && i.attacker !== attacker).map(i => i.attacker)).size : 0;
+  const changed = show('panel-body', [of, id, incident, may, notBlocking, attacker, range, block, canBlock, canBlockRange, others], () => [
+    notBlocking ? el('p', { class: 'notice' }, notBlocking) : block ? el('p', { class: 'told good' }, `${block.address} is blocked until ${time(block.until)}. "Safety" ends that.`) : null,
     ...conversation(incident, of, may),
-    canBlock ? el('div', { class: 'row' }, el('button', { 'data-k': 'block', onclick: e => { if (confirm(`Block all traffic from ${attacker} for 24 hours?`)) act(e, of, `/incidents/${encodeURIComponent(id)}/block`); } }, `Block ${attacker}`)) : null]);
+    others > 0 ? el('p', {}, `${count(others, 'other address', 'other addresses')} of the range ${range} attacked here lately.`) : null,
+    canBlock || canBlockRange ? el('div', { class: 'row' }, canBlock ? el('button', { 'data-k': 'block', onclick: e => { if (confirm(`Block all traffic from ${attacker} for 24 hours?`)) act(e, of, `/incidents/${encodeURIComponent(id)}/block`); } }, `Block ${attacker}`) : null,
+      canBlockRange ? el('button', { 'data-k': 'block-range', onclick: e => { if (confirm(`Block all traffic from the whole range ${range} for 24 hours? Others who use an address of it cannot reach this server either, and neither can you if yours is one of them.`)) act(e, of, `/incidents/${encodeURIComponent(id)}/block-range`); } }, `Block the range ${range}`) : null) : null]);
   if (!changed) return;
   // What was opened to read is the answer; what is going on is at the end.
   const answer = body.querySelector('.latest');

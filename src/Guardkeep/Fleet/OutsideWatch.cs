@@ -52,7 +52,7 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
         if (_rules is null)
         {
             _rules = new RuleEngine(_sites);
-            _rules.Restore(store.All.Where(i => i.RuleKey is not null && i.State != IncidentState.Resolved).Select(i => i.RuleKey!));
+            _rules.Restore(store.All.Where(i => i.HoldsRule).Select(i => i.RuleKey!));
         }
 
         // The hub's own server cannot be seen from outside here.

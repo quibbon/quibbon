@@ -277,6 +277,11 @@ format of nginx and Apache. The logs of IIS and the JSON of Caddy and Traefik ar
 
 An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing.
 When the AI does not suggest it, the alert has a button "Block" with the address, also after the attack. A public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.
+An attacker who was quiet for 3 hours leaves the list of open problems, and is back on it with the next attempt.
+
+When several addresses of one provider take turns, block their range: "Block the range" on the alert, or the action `block_range`, for at most 256 addresses
+(a /24, or a /64 for IPv6). It always asks you, whatever its mode, because other people may use addresses of that range too. It is refused when a
+protected address is in it: private networks, the server itself and what is in `harness.firewall.neverBlock`. Put your own address there if it does not change.
 
 The setup turns this on, except where fail2ban, CrowdSec or Homunculus.Sec already runs. Under "Watched", the dashboard says whether it is on and can
 switch it on and off. It finds the web logs itself: those with visitors from the internet, also of containers. Behind a proxy, only the log of the proxy
@@ -289,6 +294,7 @@ shows who the visitors are. What you choose there counts instead of the settings
 | `restart_service` | the services in `monitor.services`, and containers as `docker:name` |
 | `clean_disk` | `harness.cleanup`: folder, file name pattern and minimum age |
 | `block_address` | `harness.firewall`: addresses never to block, longest block |
+| `block_range` | the same. It always asks you. |
 | `change_app_setting` | `harness.appSettings`: file, place in it, permitted values, check command, service to restart |
 | `start_service`, `stop_service` | the same services. Stopped on purpose, for some hours if you like, one causes no alarm. |
 | `reload_service` | nginx, Apache and Caddy among those services; the configuration is tested first |
@@ -599,8 +605,8 @@ write to, because the default (`/var/lib/guardkeep`, `C:\ProgramData\guardkeep\d
 same way. The tests:
 
 ```
-dotnet test tests/Guardkeep.Tests
-dotnet test tests/Guardkeep.ServerTests
+dotnet test tests/Guardkeep.Tests        # about two minutes: with every change
+dotnet test tests/Guardkeep.ServerTests  # on real servers in containers, slow: not with every change
 ```
 
 The second one needs Docker. With [Testcontainers](https://dotnet.testcontainers.org), it starts a Linux server with systemd, nginx, Docker

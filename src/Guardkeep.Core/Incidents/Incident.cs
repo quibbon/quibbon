@@ -114,6 +114,19 @@ public sealed record Incident(string Id, string? RuleKey, string Title, DateTime
     public bool WaitsForLlm { get; init; }
 
     public DateTimeOffset? ResolvedAt { get; init; }
+
+    /// <summary>It was closed although the rule still finds the problem. It is told again only after the problem was gone.</summary>
+    public bool IsIgnored { get; init; }
+
+    /// <summary>With <see cref="IsIgnored"/>: no person did that. The attacker was quiet for a while, and the incident is back when the attacker is.</summary>
+    public bool IsQuietNow { get; init; }
+
+    /// <summary>Taken off the list of what is done.</summary>
+    public bool IsHidden { get; init; }
+
+    /// <summary>The rule does not open another incident for it.</summary>
+    public bool HoldsRule => RuleKey is not null && (State != IncidentState.Resolved || IsIgnored);
+
     public DateTimeOffset? ActedAt { get; init; }
     public Diagnosis? Diagnosis { get; init; }
 

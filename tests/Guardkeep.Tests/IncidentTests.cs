@@ -49,6 +49,27 @@ public class IncidentTests
     }
 
     [Test]
+    public async Task What_a_person_ignores_is_told_again_only_after_it_was_gone()
+    {
+        var desk = Desk(new ScriptedModel("""{"step":"diagnosis","check":"none","summary":"x","cause":"y","severity":"low","actions":[{"action":"restart_service","reason":"r","arguments":[{"name":"service","value":"nginx"}]}]}"""));
+        var id = Open(desk).Id;
+        Assert.That((desk.Ignore(id, "ale"), desk.Hide(id)), Is.EqualTo((false, false)), "It is being investigated.");
+        await desk.InvestigateAsync(id, default);
+        Assert.That(_store.Find(id)!.State, Is.EqualTo(IncidentState.WaitingForApproval));
+        Assert.That(desk.Hide(id), Is.False, "It is open.");
+
+        Assert.That((desk.Ignore(id, "ale"), desk.Ignore(id, "ale")), Is.EqualTo((true, false)));
+        var ignored = _store.Find(id)!;
+        Assert.That((ignored.State, ignored.IsIgnored, ignored.HoldsRule, ignored.Proposals.Single().State), Is.EqualTo((IncidentState.Resolved, true, true, ProposalState.Expired)));
+        Assert.That(await desk.ApproveAsync(id, ignored.Proposals.Single().Id, "ale", default), Is.Null);
+        Assert.That((desk.Hide(id), _store.Find(id)!.IsHidden), Is.EqualTo((true, true)));
+
+        desk.Apply(new RuleChanges([], ["service:nginx"]), _rules);
+        Assert.That(_store.Find(id)!.HoldsRule, Is.False);
+        Assert.That(Open(desk).Id, Is.Not.EqualTo(id));
+    }
+
+    [Test]
     public async Task From_the_alert_to_the_fix()
     {
         var model = new ScriptedModel(Check, Restart);

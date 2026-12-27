@@ -6,17 +6,17 @@ using Guardkeep.Platform;
 
 namespace Guardkeep.Actions;
 
-/// <summary>Drops traffic from single addresses. Both operations can be repeated without harm.</summary>
+/// <summary>Drops traffic from addresses, and from ranges of them. Both operations can be repeated without harm.</summary>
 public interface IFirewall
 {
     /// <summary>Why it cannot block anything on this server, for a person, or null.</summary>
     string? Problem { get; }
 
     /// <exception cref="ActionFailedException">The firewall refused.</exception>
-    Task BlockAsync(IPAddress address, CancellationToken cancellation);
+    Task BlockAsync(IPNetwork source, CancellationToken cancellation);
 
     /// <exception cref="ActionFailedException">The firewall refused.</exception>
-    Task UnblockAsync(IPAddress address, CancellationToken cancellation);
+    Task UnblockAsync(IPNetwork source, CancellationToken cancellation);
 }
 
 /// <summary>A DROP rule in INPUT, for the host, and in Docker's DOCKER-USER chain, for published container ports. Changes no policy.</summary>
@@ -32,31 +32,31 @@ public sealed class IptablesFirewall(IProcessRunner runner, Func<bool>? hasIptab
 
     public string? Problem => hasIptables?.Invoke() ?? IsInstalled ? null : Missing;
 
-    public async Task BlockAsync(IPAddress address, CancellationToken cancellation)
+    public async Task BlockAsync(IPNetwork source, CancellationToken cancellation)
     {
-        foreach (var chain in await ChainsAsync(address, cancellation))
+        foreach (var chain in await ChainsAsync(source, cancellation))
         {
-            if ((await RunAsync(address, ["-C", chain, "-s", address.ToString(), "-j", "DROP"], cancellation)).ExitCode == 0) continue;
-            var result = await RunAsync(address, ["-I", chain, "-s", address.ToString(), "-j", "DROP"], cancellation);
-            if (result.ExitCode != 0) throw new ActionFailedException($"The firewall refused to block {address}: {result.Combined}");
+            if ((await RunAsync(source, ["-C", chain, "-s", source.Short(), "-j", "DROP"], cancellation)).ExitCode == 0) continue;
+            var result = await RunAsync(source, ["-I", chain, "-s", source.Short(), "-j", "DROP"], cancellation);
+            if (result.ExitCode != 0) throw new ActionFailedException($"The firewall refused to block {source.Short()}: {result.Combined}");
         }
     }
 
-    public async Task UnblockAsync(IPAddress address, CancellationToken cancellation)
+    public async Task UnblockAsync(IPNetwork source, CancellationToken cancellation)
     {
-        foreach (var chain in await ChainsAsync(address, cancellation))
+        foreach (var chain in await ChainsAsync(source, cancellation))
         {
-            if ((await RunAsync(address, ["-C", chain, "-s", address.ToString(), "-j", "DROP"], cancellation)).ExitCode != 0) continue;
-            var result = await RunAsync(address, ["-D", chain, "-s", address.ToString(), "-j", "DROP"], cancellation);
-            if (result.ExitCode != 0) throw new ActionFailedException($"The firewall refused to unblock {address}: {result.Combined}");
+            if ((await RunAsync(source, ["-C", chain, "-s", source.Short(), "-j", "DROP"], cancellation)).ExitCode != 0) continue;
+            var result = await RunAsync(source, ["-D", chain, "-s", source.Short(), "-j", "DROP"], cancellation);
+            if (result.ExitCode != 0) throw new ActionFailedException($"The firewall refused to unblock {source.Short()}: {result.Combined}");
         }
     }
 
-    private async Task<IReadOnlyList<string>> ChainsAsync(IPAddress address, CancellationToken cancellation) =>
-        (await RunAsync(address, ["-n", "-L", "DOCKER-USER"], cancellation)).ExitCode == 0 ? ["INPUT", "DOCKER-USER"] : ["INPUT"];
+    private async Task<IReadOnlyList<string>> ChainsAsync(IPNetwork source, CancellationToken cancellation) =>
+        (await RunAsync(source, ["-n", "-L", "DOCKER-USER"], cancellation)).ExitCode == 0 ? ["INPUT", "DOCKER-USER"] : ["INPUT"];
 
-    private Task<ProcessResult> RunAsync(IPAddress address, IReadOnlyList<string> arguments, CancellationToken cancellation) =>
-        runner.RunAsync(address.AddressFamily == AddressFamily.InterNetwork ? "iptables" : "ip6tables", ["-w", "5", .. arguments], TimeSpan.FromSeconds(20), cancellation);
+    private Task<ProcessResult> RunAsync(IPNetwork source, IReadOnlyList<string> arguments, CancellationToken cancellation) =>
+        runner.RunAsync(source.BaseAddress.AddressFamily == AddressFamily.InterNetwork ? "iptables" : "ip6tables", ["-w", "5", .. arguments], TimeSpan.FromSeconds(20), cancellation);
 }
 
 /// <summary>An inbound block rule per address in Windows Firewall, named <c>guardkeep-block-…</c>.</summary>
@@ -64,21 +64,21 @@ public sealed class WindowsFirewall(IProcessRunner runner) : IFirewall
 {
     public string? Problem => null;
 
-    public async Task BlockAsync(IPAddress address, CancellationToken cancellation)
+    public async Task BlockAsync(IPNetwork source, CancellationToken cancellation)
     {
-        await UnblockAsync(address, cancellation);
-        var result = await RunAsync(["add", "rule", RuleName(address), "dir=in", "action=block", $"remoteip={address}", "profile=any"], cancellation);
-        if (result.ExitCode != 0) throw new ActionFailedException($"Windows Firewall refused to block {address}: {result.Combined}");
+        await UnblockAsync(source, cancellation);
+        var result = await RunAsync(["add", "rule", RuleName(source), "dir=in", "action=block", $"remoteip={source.Short()}", "profile=any"], cancellation);
+        if (result.ExitCode != 0) throw new ActionFailedException($"Windows Firewall refused to block {source.Short()}: {result.Combined}");
     }
 
-    public async Task UnblockAsync(IPAddress address, CancellationToken cancellation)
+    public async Task UnblockAsync(IPNetwork source, CancellationToken cancellation)
     {
-        if ((await RunAsync(["show", "rule", RuleName(address)], cancellation)).ExitCode != 0) return; // There is no such rule.
-        var result = await RunAsync(["delete", "rule", RuleName(address)], cancellation);
-        if (result.ExitCode != 0) throw new ActionFailedException($"Windows Firewall refused to unblock {address}: {result.Combined}");
+        if ((await RunAsync(["show", "rule", RuleName(source)], cancellation)).ExitCode != 0) return; // There is no such rule.
+        var result = await RunAsync(["delete", "rule", RuleName(source)], cancellation);
+        if (result.ExitCode != 0) throw new ActionFailedException($"Windows Firewall refused to unblock {source.Short()}: {result.Combined}");
     }
 
-    private static string RuleName(IPAddress address) => $"name=guardkeep-block-{address}";
+    private static string RuleName(IPNetwork source) => $"name=guardkeep-block-{source.Short()}";
 
     private Task<ProcessResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellation) =>
         runner.RunAsync("netsh", ["advfirewall", "firewall", .. arguments], TimeSpan.FromSeconds(30), cancellation);
@@ -99,6 +99,9 @@ public sealed class NeverBlock
 
     public bool Contains(IPAddress address) => For()(address);
 
+    /// <summary>Whether a protected address is in this range.</summary>
+    public bool Touches(IPNetwork range) => _networks.Any(n => n.Contains(range.BaseAddress) || range.Contains(n.BaseAddress)) || OwnAddresses().Any(range.Contains);
+
     /// <summary>The same for many addresses: it asks for this server's own only once, which takes a while.</summary>
     public Func<IPAddress, bool> For()
     {
@@ -110,7 +113,7 @@ public sealed class NeverBlock
     {
         if (IPNetwork.TryParse(text, out var network)) return network;
         var address = IPAddress.Parse(text);
-        return new IPNetwork(address, address.AddressFamily == AddressFamily.InterNetwork ? 32 : 128);
+        return address.ToNetwork();
     }
 
     private static IEnumerable<IPAddress> OwnAddresses() =>
@@ -158,13 +161,18 @@ public sealed class BlockList : IBlocks, IDisposable
 
     public Task<IReadOnlyList<Block>> ListAsync(CancellationToken cancellation) => Task.FromResult(Active);
 
-    public async Task<Block> BlockAsync(IPAddress address, TimeSpan duration, CancellationToken cancellation)
+    /// <param name="address">What <see cref="IPNetworkExtensions.Short"/> gave.</param>
+    internal static IPNetwork NetworkOf(string address) => IPNetwork.TryParse(address, out var network) ? network : IPAddress.Parse(address).ToNetwork();
+
+    public Task<Block> BlockAsync(IPAddress address, TimeSpan duration, CancellationToken cancellation) => BlockAsync(address.ToNetwork(), duration, cancellation);
+
+    public async Task<Block> BlockAsync(IPNetwork source, TimeSpan duration, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation);
         try
         {
             // Recorded first: a rule nobody remembers would never end, while a record without a rule does no harm.
-            var block = new Block(address.ToString(), _clock.GetUtcNow() + duration);
+            var block = new Block(source.Short(), _clock.GetUtcNow() + duration);
             Block? before;
             lock (_blocks)
             {
@@ -175,7 +183,7 @@ public sealed class BlockList : IBlocks, IDisposable
             Save();
             try
             {
-                await _firewall.BlockAsync(address, cancellation);
+                await _firewall.BlockAsync(source, cancellation);
             }
             catch (ProcessFailedException e) when (e.NotStarted)
             {
@@ -192,7 +200,7 @@ public sealed class BlockList : IBlocks, IDisposable
             catch
             {
                 // Take back whatever part of it was applied. If even that fails, the record stays and the block still ends on time.
-                await _firewall.UnblockAsync(address, CancellationToken.None);
+                await _firewall.UnblockAsync(source, CancellationToken.None);
                 lock (_blocks) _blocks.Remove(block.Address);
                 Save();
                 throw;
@@ -213,7 +221,7 @@ public sealed class BlockList : IBlocks, IDisposable
         {
             lock (_blocks)
                 if (!_blocks.ContainsKey(address)) return false;
-            await _firewall.UnblockAsync(IPAddress.Parse(address), cancellation);
+            await _firewall.UnblockAsync(NetworkOf(address), cancellation);
             lock (_blocks) _blocks.Remove(address);
             Save();
             _audit.Write("unblocked", new { address });
@@ -232,7 +240,7 @@ public sealed class BlockList : IBlocks, IDisposable
         {
             try
             {
-                await _firewall.BlockAsync(IPAddress.Parse(block.Address), cancellation);
+                await _firewall.BlockAsync(NetworkOf(block.Address), cancellation);
             }
             catch (Exception e) when (e is ActionFailedException or ProcessFailedException)
             {
@@ -306,6 +314,52 @@ public sealed class BlockAddressAction(FirewallSettings settings, BlockList bloc
         bool ContinuesAt(int end) => end < evidence.Length && (char.IsAsciiHexDigit(evidence[end]) || (evidence[end] is '.' or ':' && end + 1 < evidence.Length && char.IsAsciiHexDigit(evidence[end + 1])));
         static bool IsPart(char c) => char.IsAsciiHexDigit(c) || c is '.' or ':';
     }
+}
+
+/// <summary>Several addresses of one provider often take turns. A range also has innocent people in it, so a person always decides.</summary>
+public sealed partial class BlockRangeAction(FirewallSettings settings, BlockList blocks, NeverBlock neverBlock) : IServerAction
+{
+    public const string ActionName = "block_range";
+    private const int Smallest4 = 24, Smallest6 = 64, Needed = 2;
+
+    public string Name => ActionName;
+    public string Description => "Blocks a range of up to 256 addresses for a limited time. Only when several addresses of it attack, and then in place of blocking each of them.";
+    public bool AlwaysAsks => true;
+
+    public IReadOnlyList<Parameter> Parameters =>
+    [
+        new("range", "Such as 203.0.113.0/24, at most a /24, or a /64 for IPv6"),
+        new("hours", $"How long, 1 to {settings.MaxBlockHours} hours (default 24)", Required: false),
+    ];
+
+    public Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
+    {
+        var text = arguments["range"];
+        if (!IPNetwork.TryParse(text, out var range) || range.ToString() != text || range.BaseAddress.IsIPv4MappedToIPv6) throw new RejectedException($"'{Text.OneLine(text, 60)}' is not a range such as 203.0.113.0/24.");
+        if (range.PrefixLength < (range.BaseAddress.AddressFamily == AddressFamily.InterNetwork ? Smallest4 : Smallest6)) throw new RejectedException($"{range} is too large. At most a /{Smallest4} can be blocked, and a /{Smallest6} for IPv6.");
+        if (neverBlock.Touches(range)) throw new RejectedException($"{range} contains a protected address and is never blocked.");
+        if (!context.Evidence.Any(e => BlockAddressAction.Mentions(e, text)) && context.Evidence.SelectMany(e => Word().Matches(e)).Select(m => IPAddress.TryParse(m.Value.TrimEnd('.', ':'), out var a) ? a : null).OfType<IPAddress>().Where(range.Contains).Distinct().Count() < Needed)
+            throw new RejectedException($"The checks of this incident do not show {Needed} addresses of {range}.");
+
+        var hours = arguments.Number("hours", 24, 1, settings.MaxBlockHours);
+        if (blocks.Problem is { } problem) throw new RejectedException(problem);
+        return Task.FromResult(new ActionPlan($"Block all traffic from the range {range} in the firewall for {hours} hours, also from others who use an address of it.", async token =>
+        {
+            var block = await blocks.BlockAsync(range, TimeSpan.FromHours(hours), token);
+            return $"{range} is blocked until {block.Until:u}.";
+        }));
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("[0-9a-fA-F.:]{3,45}")]
+    private static partial System.Text.RegularExpressions.Regex Word();
+}
+
+internal static class IPNetworkExtensions
+{
+    public static IPNetwork ToNetwork(this IPAddress address) => new(address, address.AddressFamily == AddressFamily.InterNetwork ? 32 : 128);
+
+    /// <summary>A single address without its length.</summary>
+    public static string Short(this IPNetwork network) => network.PrefixLength == (network.BaseAddress.AddressFamily == AddressFamily.InterNetwork ? 32 : 128) ? network.BaseAddress.ToString() : network.ToString();
 }
 
 internal static class IPAddressExtensions

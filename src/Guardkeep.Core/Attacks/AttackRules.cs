@@ -26,6 +26,12 @@ public sealed record Attack(string Source, string What, string Details, bool Got
         return IPAddress.TryParse(source, out _) ? source : null;
     }
 
+    /// <summary>The range around the attacker with this key, or null when it is none: 256 addresses, and for IPv6 what one customer usually has.</summary>
+    public static string? RangeOf(string? key) => key?.StartsWith(KeyPrefix, StringComparison.Ordinal) != true ? null : AddressOf(key) is { } address ? AttackRules.NetworkOf(address) : key[KeyPrefix.Length..];
+
+    /// <summary>The last login or request from there.</summary>
+    public DateTimeOffset? LastAt { get; init; }
+
     /// <summary>A single address that got nowhere may be blocked without a person, if the operator allows that.</summary>
     public bool MayActAlone => !GotIn && !Source.Contains('/', StringComparison.Ordinal);
 }
@@ -74,7 +80,7 @@ public static partial class AttackRules
             var entered = guessed ? own.Where(l => l.Succeeded && l.At > failed[0].At).ToList() : [];
             if (entered.Count > 0)
                 details += $"\nSomebody logged in from this address: {string.Join(", ", entered.TakeLast(3).Select(l => $"{l.User} with {l.Method} at {l.At.UtcDateTime:u}"))}. If that was nobody you know, the server is taken over.";
-            found.Add((new Attack(address, string.Join(", ", signs.Select(s => s.What)), details, entered.Count > 0), failed.Count + sent.Count));
+            found.Add((new Attack(address, string.Join(", ", signs.Select(s => s.What)), details, entered.Count > 0) { LastAt = own.Select(l => l.At).Concat(sent.Select(r => r.At)).Max() }, failed.Count + sent.Count));
         }
 
         // Several addresses of one network, each too quiet to be noticed alone.
@@ -84,8 +90,13 @@ public static partial class AttackRules
             var total = network.Sum(b => b.Value.Count);
             if (network.Count() < NetworkAddresses || total < settings.LoginsPerDay) continue;
             var busiest = network.OrderByDescending(b => b.Value.Count).Take(5).Select(b => $"{b.Key} ({b.Value.Count})");
-            found.Add((new Attack(network.Key, "password guessing from several addresses", $"{network.Count()} addresses of this network made {total} failed logins in 24 hours. The busiest: {string.Join(", ", busiest)}."), total));
+            found.Add((new Attack(network.Key, "password guessing from several addresses", $"{network.Count()} addresses of this network made {total} failed logins in 24 hours. The busiest: {string.Join(", ", busiest)}.") { LastAt = network.SelectMany(b => b.Value).Max(l => l.At) }, total));
         }
+
+        // Then it makes more sense to block the range than one after the other.
+        foreach (var range in found.Where(f => !f.Attack.Source.Contains('/', StringComparison.Ordinal)).GroupBy(f => NetworkOf(f.Attack.Source)).Where(g => g.Count() > 1).ToList())
+            foreach (var one in range)
+                found[found.IndexOf(one)] = (one.Attack with { Details = $"{one.Attack.Details}\nOther addresses of the range {range.Key} attack too: {string.Join(", ", range.Where(o => o != one).Take(10).Select(o => o.Attack.Source))}." }, one.Size);
 
         return found.OrderByDescending(f => f.Attack.GotIn).ThenByDescending(f => f.Size).Select(f => f.Attack).ToList();
     }
@@ -150,7 +161,7 @@ public static partial class AttackRules
         return most;
     }
 
-    private static string NetworkOf(string address)
+    internal static string NetworkOf(string address)
     {
         var ip = IPAddress.Parse(address);
         var length = ip.AddressFamily == AddressFamily.InterNetwork ? 24 : 64;
