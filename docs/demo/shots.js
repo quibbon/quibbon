@@ -15,7 +15,7 @@ const out = path.join(__dirname, '../images'), port = 5098, base = `http://127.0
       page.on('pageerror', e => wrong.push(`${address}: ${e.message}`));
       await page.clock.install({ time: new Date(night) });
       await page.goto(base + address);
-      await page.waitForSelector('#content > *');
+      await page.waitForSelector('.page > *');
       await page.waitForTimeout(500);
       return page;
     };

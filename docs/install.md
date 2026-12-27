@@ -23,7 +23,7 @@ run it with `sudo sh get.sh`. The same command updates Guardkeep.
 To compare one with its checksum, download the `.sha256` file too and run `sha256sum -c guardkeep-<version>-linux-x64.tar.gz.sha256`. On Windows,
 `Get-FileHash` shows the checksum.
 
-**From the source code,** with the .NET 10 SDK. The package appears in `publish/`:
+**From the source code,** with the .NET 10 SDK and [Node.js](https://nodejs.org) 22.18 or newer. The package appears in `publish/`:
 
 ```
 dotnet publish src/Guardkeep -r linux-x64
@@ -254,6 +254,8 @@ misses some. It sends nothing about the server. To turn that off, set `"updates"
 had an older Guardkeep than the hub for an hour.
 
 ## Update
+
+**From a version before 0.42.0:** nothing to do. The dashboard has a new design. Everything is still there; the problems of all servers now have a page of their own.
 
 **From a version before 0.41.0:** nothing to do. "Watched" can remove from its lists what is not watched.
 

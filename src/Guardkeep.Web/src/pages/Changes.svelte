@@ -22,7 +22,7 @@
     {#each days as [day, rows] (day)}<div><h3>{day}</h3><ul>
       {#each rows as r, i (i)}<li><time class="quiet" datetime={r.at}>{clock(r.at)}</time>
         {#if r.problem}<Icon name="alert" kind="bad" /><div><a href={linkTo(card.name, r.problem.id)}>{r.problem.title}</a> <span class="bad">Problem</span></div>
-        {:else if r.change}{@const c = r.change}{@const rest = c.total - c.items.length}<Icon name={iconOf(c.kind)} /><div><span class="unseen">{kinds[c.kind] ?? c.kind}: </span>{c.title}{#if c.kind === 'action' && c.items.length === 1}<span class="quiet">, {c.items[0]}</span>{/if}{#if c.times > 1} <span class="quiet">{c.times} times since {time(c.at)}</span>{/if}
+        {:else if r.change}{@const c = r.change}{@const rest = c.total - c.items.length}<Icon name={iconOf(c.kind)} /><div><span class="unseen">{kinds[c.kind] ?? c.kind}: </span>{c.title}{#if c.kind === 'action' && c.items.length === 1}<span class="quiet">, {c.items[0]}</span>{/if}{#if c.times > 1}{' '}<span class="quiet">{c.times} times since {time(c.at)}</span>{/if}
           {#if c.items.length > 1}<details><summary class="quiet">Show them</summary><ul>{#each c.items as item, j (j)}<li>{item}</li>{/each}{#if rest > 0}<li class="quiet">and {rest} more</li>{/if}</ul></details>{/if}</div>{/if}</li>{/each}</ul></div>{/each}
     {#if all.length > shown}<div class="row"><button type="button" onclick={() => { shown += 200; }}>Show older ones</button></div>{/if}
   {/if}</div></section>

@@ -67,7 +67,8 @@ export async function call(path: string, body?: unknown): Promise<Response> {
   return response;
 }
 export const on = (server: string, path: string) => `/servers/${encodeURIComponent(server)}${path}`;
-export const message = async (response: Response): Promise<string> => (await response.json().catch(() => ({}))).message ?? 'That did not work. The service log has the details.';
+/** @param otherwise What to say when the server gives no reason. */
+export const message = async (response: Response, otherwise = 'That did not work. The service log has the details.'): Promise<string> => (await response.json().catch(() => ({}))).message ?? otherwise;
 export const noAnswer = 'The server could not be asked. Try again.';
 
 let timer = 0, turn = 0, loaded = '', timelineOf = '', timelineRead = 0;

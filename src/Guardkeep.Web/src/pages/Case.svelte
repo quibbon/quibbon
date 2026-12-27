@@ -80,7 +80,7 @@
         {#if d.cause}<section class="part"><h2>Why</h2><Prose text={d.cause} /></section>{/if}
         {#if steps.length > 0}<section class="part"><h2>What to do</h2><ol class="steps">{#each steps as s, i (i)}<li><Prose text={s.text} />{#if s.command}<Command text={s.command} />{/if}</li>{/each}</ol>
           {#if steps.some(s => s.command)}<p class="quiet">The AI wrote these commands and {product} does not run them. Read each one before you do.</p>{/if}</section>{/if}
-      {:else}<section class="part"><p class="quiet" role="status">{busy ? stateOf(now) : 'There is no answer from the AI yet.'}</p></section>{/if}
+      {:else}<section class="part"><p class="quiet" role="status">{busy ? stateOf(now) : incident.state === 'resolved' ? 'It ended without an answer from the AI.' : 'There is no answer from the AI yet.'}</p></section>{/if}
       {#if busy && incident.diagnosis}<section class="part"><p class="quiet" role="status">{stateOf(now)}</p></section>{/if}
     </article>
     <aside class="side-by" aria-label="What you can do">

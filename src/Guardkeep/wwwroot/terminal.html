@@ -9,10 +9,11 @@
 <link rel="stylesheet" href="/xterm.css">
 <style>
   body { height: 100vh; display: flex; flex-direction: column; }
-  #bar { display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
+  #bar { display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+  [hidden] { display: none !important; }
   #bar b { flex: 1; }
-  #screen { flex: 1; min-height: 0; background: #101413; padding: .5rem; }
-  #open { width: min(28rem, calc(100% - 2rem)); margin: 12vh auto 0; display: grid; gap: .7rem; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1.6rem; }
+  #screen { flex: 1; min-height: 0; background: #0e1311; padding: .5rem; }
+  #open { width: min(28rem, calc(100% - 2rem)); margin: 12vh auto 0; display: grid; gap: .7rem; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--float); padding: 1.8rem; }
 </style>
 </head>
 <body data-account="{account}" data-password="{password}">
@@ -23,7 +24,7 @@
   <input id="token" type="password" autocomplete="off" required autofocus>
   <p id="hint" class="quiet"></p>
   <p id="problem" class="bad" role="alert"></p>
-  <div class="row" style="align-items: center"><button class="primary">Open the terminal</button><a href="/" class="quiet">Back to the dashboard</a></div>
+  <div class="row"><button class="primary">Open the terminal</button><a href="/" class="quiet">Back to the dashboard</a></div>
 </form>
 <div id="bar" hidden><b>{server}</b><span id="state" class="quiet" role="status"></span><button id="close" class="small">Close</button></div>
 <div id="screen" hidden></div>

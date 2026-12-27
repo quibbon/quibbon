@@ -377,7 +377,7 @@ public class FleetTests
         await http.PostAsJsonAsync("/api/login", new { token = DashboardToken });
         var cookies = (await http.PostAsJsonAsync("/api/login", new { token = DashboardToken })).Headers.GetValues("Set-Cookie");
         Assert.That(cookies.Single(), Does.StartWith($"guardkeep-{Key("hub").Id[..8]}="), "two dashboards on 127.0.0.1 must not sign each other out");
-        Assert.That(await http.GetStringAsync("/"), Does.Contain("<a href=\"https://"), "the source code, as the license asks");
+        Assert.That(await http.GetStringAsync("/"), Does.Contain("<meta name=\"source\" content=\"https://"), "the source code, as the license asks. The dashboard links to it");
         Assert.That(await http.GetStringAsync("/api/servers"), Does.Contain("\"web1\""));
         Assert.That(await http.GetStringAsync("/api/servers/web1/state"), Does.Contain("restart_service"));
         Assert.That(await http.GetStringAsync("/api/servers/fleet/state"), Does.Contain("All servers"));

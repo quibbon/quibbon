@@ -606,7 +606,7 @@ Alerts name your server and describe its problems, and whoever runs the receiver
 
 ## Develop
 
-You need the .NET 10 SDK. This runs Guardkeep on your own computer, without installing it:
+You need the .NET 10 SDK, and [Node.js](https://nodejs.org) 22.18 or newer to build the dashboard. A server needs neither. This runs Guardkeep on your own computer, without installing it:
 
 ```
 dotnet run --project src/Guardkeep -- guardkeep.json --setup   # writes settings that fit this machine; look through them
@@ -624,7 +624,21 @@ dotnet test tests/Guardkeep.Tests        # about two minutes: with every change
 dotnet test tests/Guardkeep.ServerTests  # on real servers in containers, slow: not with every change
 ```
 
-The second one needs Docker. With [Testcontainers](https://dotnet.testcontainers.org), it starts a Linux server with systemd, nginx, Docker
+The dashboard is in `src/Guardkeep.Web`, written in TypeScript with [Svelte](https://svelte.dev). `dotnet build` builds it too, and puts the
+result into the program. The versions of its packages are fixed in `package-lock.json`, and none of them may run a script during the
+installation. To work on it without a server, with invented data:
+
+```
+node docs/demo/serve.js                  # the dashboard at http://127.0.0.1:5099, as on a phone at /phone
+npm --prefix src/Guardkeep.Web run check # looks for mistakes in the types
+npm --prefix src/Guardkeep.Web test      # a second
+node docs/demo/check.js                  # opens every page and dialog in a browser, half a minute
+node docs/demo/shots.js                  # takes the pictures of this page again
+```
+
+The last two need Playwright (`npm install -g playwright`).
+
+The tests of real servers need Docker. With [Testcontainers](https://dotnet.testcontainers.org), it starts a Linux server with systemd, nginx, Docker
 and PostgreSQL, installs the real package on it, and tries the checks and actions there. The container is privileged, because systemd and
 Docker run inside it. It does not get access to your own Docker. The first run downloads about 1 GB. If the tests stop at
 the start of a container, the Docker engine does not work with Testcontainers; use Docker Desktop or a standard Docker on Linux.
@@ -633,7 +647,7 @@ the start of a container, the Docker engine does not work with Testcontainers; u
 
 [AGPL-3.0](LICENSE). You may use, change and share Guardkeep. If you distribute it, or let others use a changed version over a
 network, you must offer them the source code under the same license. The dashboard links to it: set `RepositoryUrl` in `Directory.Build.props` to
-the address of your version. The packages also contain .NET, a library for QR codes and xterm.js, with their licenses in the folder `licenses`.
+the address of your version. The packages also contain .NET, a library for QR codes, xterm.js, Svelte, Bits UI and the font Inter, with their licenses in the folder `licenses`.
 
 ## Security
 

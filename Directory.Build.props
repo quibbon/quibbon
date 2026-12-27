@@ -1,7 +1,7 @@
 <Project>
 
   <PropertyGroup>
-    <Version>0.41.0</Version>
+    <Version>0.42.0</Version>
     <RepositoryUrl>https://github.com/algiro/guardkeep</RepositoryUrl>
     <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
     <Nullable>enable</Nullable>

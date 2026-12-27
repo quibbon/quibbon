@@ -27,7 +27,7 @@
 <Dialog title={start ? 'Change the status page' : 'Add a status page'} {close} {save} {problem} extra={start ? extra : undefined}>
   <label for="page-title">Title</label><input id="page-title" maxlength="80" required autocomplete="off" placeholder="Status of the Miller shop" bind:value={title}>
   <label for="page-note">Note for the visitors (optional)</label><textarea id="page-note" rows="3" maxlength="1000" bind:value={note} placeholder="On Sunday from 20:00 to 21:00 we work on the server. The shop may be away for some minutes."></textarea>
-  <fieldset><legend>Websites, and the names that visitors read</legend>{#each sites as s (`${s.server}/${s.site}`)}<div class="two"><label class="choice"><input type="checkbox" bind:checked={s.isOn}><span>{s.site}{#if app.fleet.isHub} <span class="quiet">{nameOf(s.server)}{cardOf(s.server)?.group ? `, ${cardOf(s.server)?.group}` : ''}</span>{/if}</span></label>
+  <fieldset><legend>Websites, and the names that visitors read</legend>{#each sites as s (`${s.server}/${s.site}`)}<div class="two"><label class="choice"><input type="checkbox" bind:checked={s.isOn}><span>{s.site}{#if app.fleet.isHub}{' '}<span class="quiet">{nameOf(s.server)}{cardOf(s.server)?.group ? `, ${cardOf(s.server)?.group}` : ''}</span>{/if}</span></label>
     <input maxlength="80" autocomplete="off" aria-label="Name of {s.site} for visitors" bind:value={s.label}></div>{/each}</fieldset>
   <p class="quiet">Visitors do not see the names of the servers, the addresses of the websites, or why something failed.</p>
 </Dialog>

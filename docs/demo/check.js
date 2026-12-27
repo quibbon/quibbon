@@ -25,6 +25,7 @@ const dialogs = [
   const server = spawn(process.execPath, [path.join(__dirname, 'serve.js')], { env: { ...process.env, PORT: port, DEMO_NOW: night, DEMO_MANUAL: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise(r => server.stdout.once('data', r));
   const browser = await chromium.launch(), wrong = [];
+  let approve = async () => { throw new Error('was not tried'); };
   if (out) fs.mkdirSync(out, { recursive: true });
   const kinds = [['wide', { viewport: { width: 1440, height: 900 } }, '/', pages], ['narrow', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, '/', pages], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, '/phone', onPhone]];
   try {
@@ -56,6 +57,11 @@ const dialogs = [
       for (const address of list) {
         try { await open(address); await look(address); } catch (e) { say(e.message.split('\n')[0]); }
       }
+      // The license asks for it.
+      if (kind !== 'narrow') try {
+        await open(kind === 'phone' ? 'fleet/settings' : 'fleet');
+        await page.locator('a[href^="https://"]', { hasText: 'Source code' }).waitFor();
+      } catch (e) { say(`the link to the source code: ${e.message.split('\n')[0]}`); }
       if (kind !== 'phone') for (const [i, [address, how, title]] of dialogs.entries()) {
         if (kind === 'narrow' && address === 'fleet' && title === 'Add a server') continue;
         try {
@@ -69,8 +75,19 @@ const dialogs = [
           await page.locator('dialog[open]').waitFor({ state: 'detached' });
         } catch (e) { say(e.message.split('\n')[0]); }
       }
-      await context.close();
+      // The way that matters most: read the fix, approve it, and see it work. Only once, because the demo has one shop.
+      if (kind === 'phone' && colorScheme === 'dark') approve = async () => {
+        await open('shop/problems/shop/demo-shop');
+        await button(page, 'Approve and run').click();
+        await page.getByText('Running…').first().waitFor();
+        await fetch(`${base}/demo/verifying`);
+        await fetch(`${base}/demo/resolved`);
+        await page.getByText('The problem was gone after it.').waitFor();
+        if (out) await page.screenshot({ path: path.join(out, 'phone-dark-fixed.png') });
+      };
+      else await context.close();
     })));
+    try { await approve(); } catch (e) { wrong.push(`approving: ${e.message.split('\n')[0]}`); }
   } finally {
     await browser.close();
     server.kill();

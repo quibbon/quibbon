@@ -288,6 +288,7 @@ src/Guardkeep.Core/   Settings, SettingsCheck      what the operator configures,
                   Platform/                    processes and services on Linux and Windows
 src/Guardkeep/        the service: dashboard, Telegram, Fleet/ for several servers, Phones/, composition in Program.cs
                   Setup/ for the guided setup and the check command
+src/Guardkeep.Web/    the dashboard in the browser: lib/ data and logic, parts/, pages/ and dialogs/. The build puts it into the service
 deploy/           example settings, systemd units, installers. "dotnet publish src/Guardkeep -r …" makes packages of them
 ```
 

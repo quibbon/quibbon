@@ -1,13 +1,13 @@
 /* The page for customers. It has no script. */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f3f5f4, #101413);
-  --panel: light-dark(#ffffff, #1a201e);
-  --line: light-dark(#d9e0dd, #2a3330);
-  --text: light-dark(#14201c, #e6ece9);
-  --quiet: light-dark(#53635d, #97a7a1);
+  --bg: light-dark(#f5f7f6, #0e1311);
+  --panel: light-dark(#ffffff, #161c1a);
+  --line: light-dark(#dde5e1, #29332f);
+  --text: light-dark(#12201b, #e6ece9);
+  --quiet: light-dark(#53635d, #9aaaa4);
   --good: light-dark(#1d7a3e, #62c983);
-  --some: light-dark(#b87400, #e8b454);
+  --some: light-dark(#c98a16, #e8b454);
   --bad: light-dark(#b3261e, #ff8a80);
   --none: light-dark(#cfd8d4, #38433f);
 }
@@ -15,7 +15,7 @@
 body { background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
 main { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.2rem; display: grid; gap: 1.2rem; }
 h1 { font-size: 1.7rem; line-height: 1.25; overflow-wrap: anywhere; }
-.all, .note, ul { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; }
+.all, .note, ul { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem; }
 .all { font-size: 1.15rem; font-weight: 600; }
 .all.good { color: var(--good); } .all.bad { color: var(--bad); } .all.none { color: var(--quiet); }
 .note { white-space: pre-line; overflow-wrap: anywhere; }

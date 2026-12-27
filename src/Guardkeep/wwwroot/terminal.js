@@ -5,7 +5,7 @@ const post = (path, body, signal) => fetch('/api/terminal' + path, { method: 'PO
 
 if (document.body.dataset.password === 'yes') $('hint').textContent = `After that, the server asks for the password of ${document.body.dataset.account}, as with a login.`;
 
-const screen = new Terminal({ cursorBlink: true, scrollback: 5000, fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', fontSize: 14, theme: { background: '#101413', foreground: '#e6ece9' } });
+const screen = new Terminal({ cursorBlink: true, scrollback: 5000, fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', fontSize: 14, theme: { background: '#0e1311', foreground: '#e6ece9' } });
 const fit = new FitAddon.FitAddon();
 screen.loadAddon(fit);
 screen.open($('screen'));

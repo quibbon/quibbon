@@ -16,7 +16,7 @@
       const key = keyOf(i);
       if (asked.has(key)) continue;
       asked.add(key);
-      call(on(i.of, `/incidents/${encodeURIComponent(i.id)}`)).then(async r => { if (r.ok) known = { ...known, [key]: await r.json() }; else asked.delete(key); }).catch(() => asked.delete(key));
+      call(on(i.of, `/incidents/${encodeURIComponent(i.id)}`)).then(async r => { if (!r.ok) return void asked.delete(key); const got = await r.json(); known = { ...known, [key]: got }; }).catch(() => asked.delete(key));
     }
   });
   function fixOf(i: PlacedProblem) {

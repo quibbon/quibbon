@@ -10,7 +10,7 @@ export async function act(server: string, path: string, text?: string): Promise<
   try {
     if (isPhone && path.includes('/proposals/')) return await decide(server, path);
     const response = await call(on(server, path), text === undefined ? {} : { text });
-    if (!response.ok) tell(response.status === 409 ? path.endsWith('/run') ? 'The last run is not finished yet.' : 'That is not waiting any more.' : await message(response), true);
+    if (!response.ok) tell(response.status === 409 ? await message(response, path.endsWith('/run') ? 'The last run is not finished yet.' : 'That is not waiting any more.') : await message(response), true);
     else if (path.endsWith('/run')) go(linkTo(server, (await response.json()).id));
     return response.ok;
   } catch {

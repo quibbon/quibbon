@@ -14,7 +14,7 @@ class Kept<T> {
       if (Date.now() - (this.read[name] ?? 0) < this.minutes * 60000) continue;
       this.read[name] = Date.now();
       // An older server does not know this, and is not asked again soon.
-      call(on(name, this.path)).then(async r => { if (r.ok) this.of = { ...this.of, [name]: await r.json() }; }).catch(() => { this.read[name] = Date.now() - (this.minutes - 1) * 60000; });
+      call(on(name, this.path)).then(async r => { if (!r.ok) return; const got: T = await r.json(); this.of = { ...this.of, [name]: got }; }).catch(() => { this.read[name] = Date.now() - (this.minutes - 1) * 60000; });
     }
   }
 }
