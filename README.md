@@ -275,8 +275,8 @@ far. Another one is a class with two methods, one to read and one to write ([doc
 named web server logs for scanners and floods. The names are those in `diagnostics.logs`, and the logs must be in the common or combined
 format of nginx and Apache. The logs of IIS and the JSON of Caddy and Traefik are not understood yet.
 
-An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing. A
-public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.
+An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing.
+When the AI does not suggest it, the alert has a button "Block" with the address, also after the attack. A public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.
 
 The setup turns this on, except where fail2ban, CrowdSec or Homunculus.Sec already runs. A server that is updated keeps its settings, so
 there it stays off until you add the line.

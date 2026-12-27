@@ -255,6 +255,8 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From 0.34.0 or older:** reload the dashboard once in the browser after the update. From 0.34.1 on, an open page does that by itself.
+
 **From a version before 0.33.0:** nothing to do. The page "All servers" can now show the servers in groups, and make status pages for customers.
 
 **From a version before 0.32.0:** when a container could have a newer image for 7 days, Guardkeep now proposes the update. It never updates one without your approval. If

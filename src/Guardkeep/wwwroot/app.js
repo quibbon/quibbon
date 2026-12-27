@@ -148,6 +148,8 @@ function showLogin() {
   $('token').focus();
 }
 
+let loaded = '';
+
 async function refresh() {
   clearTimeout(timer);
   // A slow answer for the page before must not replace this one.
@@ -157,6 +159,10 @@ async function refresh() {
     if (!list.ok) throw new Error(list.status);
     const news = await list.json();
     if (mine !== turn) return;
+    // After an update, this page is the old one. A person who is writing something finishes that first.
+    const isNow = news.servers[0].version;
+    if (loaded && isNow && loaded !== isNow && !document.querySelector('dialog[open]') && ![...document.querySelectorAll('#app input, #app textarea')].some(i => i.value && i.type !== 'checkbox')) return location.reload();
+    loaded ||= isNow;
     fleet = news;
     readAddress();
     const response = await call(on(at.server, '/state'));
@@ -993,7 +999,14 @@ async function showPanel(mine) {
 
   const body = $('panel-body'), wasAtEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
   const notBlocking = known?.isAttack && incident.state !== 'resolved' && at.server === of ? state?.blockingProblem : null;
-  const changed = show('panel-body', [of, id, incident, may, notBlocking], () => [notBlocking ? el('p', { class: 'notice' }, notBlocking) : null, ...conversation(incident, of, may)]);
+  // The AI may see it differently, or not have looked at all. Whom to block is for a person to say.
+  const attacker = may && !isPhone && at.server === of && !busy && !state?.blockingProblem ? known?.attacker : null;
+  const block = attacker && state.blocks.find(b => b.address === attacker);
+  const canBlock = attacker && !block && !incident.proposals.some(p => p.action === 'block_address' && ['pending', 'running'].includes(p.state));
+  const changed = show('panel-body', [of, id, incident, may, notBlocking, attacker, block, canBlock], () => [
+    notBlocking ? el('p', { class: 'notice' }, notBlocking) : block ? el('p', { class: 'told good' }, `${attacker} is blocked until ${time(block.until)}. "Safety" ends that.`) : null,
+    ...conversation(incident, of, may),
+    canBlock ? el('div', { class: 'row' }, el('button', { 'data-k': 'block', onclick: e => { if (confirm(`Block all traffic from ${attacker} for 24 hours?`)) act(e, of, `/incidents/${encodeURIComponent(id)}/block`); } }, `Block ${attacker}`)) : null]);
   if (!changed) return;
   // What was opened to read is the answer; what is going on is at the end.
   const answer = body.querySelector('.latest');

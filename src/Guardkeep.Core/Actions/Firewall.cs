@@ -262,7 +262,9 @@ public sealed class BlockList : IBlocks, IDisposable
 
 public sealed class BlockAddressAction(FirewallSettings settings, BlockList blocks, NeverBlock neverBlock) : IServerAction
 {
-    public string Name => "block_address";
+    public const string ActionName = "block_address";
+
+    public string Name => ActionName;
     public string Description => "Blocks one public IP address that attacks or floods this server, for a limited time.";
 
     public IReadOnlyList<Parameter> Parameters =>

@@ -167,6 +167,20 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         }
     }
 
+    /// <summary>A person blocks the attacker, whatever the LLM thinks of it, and also when the attack is over. It goes through the harness like any other action.</summary>
+    /// <returns>Null when this is no attack from a single address.</returns>
+    /// <exception cref="RejectedException">It is not possible, or not now.</exception>
+    public async Task<ActionResult?> BlockAttackerAsync(string id, string by, CancellationToken cancellation)
+    {
+        if (store.Find(id) is not { } incident || Attack.AddressOf(incident.RuleKey) is not { } address) return null;
+        var arguments = new Dictionary<string, string> { ["address"] = address };
+        var plan = await harness.PlanAsync(BlockAddressAction.ActionName, arguments, ContextOf(incident), cancellation);
+        var proposal = new Proposal(RandomNumberGenerator.GetHexString(8, lowercase: true), BlockAddressAction.ActionName, arguments, $"Chosen by {by}.", plan.Preview, plan.Estimate);
+        // The investigation would take back what is added meanwhile.
+        if (store.TryUpdate(id, i => i.State is IncidentState.Queued or IncidentState.Investigating ? null : i with { Proposals = i.Proposals.Add(proposal) }) is null) throw new RejectedException("The AI is still looking at this. Try again when it is done.");
+        return await ApproveAsync(id, proposal.Id, by, cancellation);
+    }
+
     public Incident? Resolve(string id, string note) => store.TryUpdate(id, i => i.State == IncidentState.Resolved ? null
         : (WasFixed(i) ? i.Judge(helped: true) : i).ExpirePending() with { State = IncidentState.Resolved, ResolvedAt = clock.GetUtcNow(), Entries = i.Entries.Add(Note(note)) });
 

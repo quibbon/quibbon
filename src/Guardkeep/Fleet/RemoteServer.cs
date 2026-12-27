@@ -75,7 +75,7 @@ public sealed class RemoteServer : IServer
         {
             await link.SendAsync(new LinkMessage(id, Request: request), cancellation);
             // An action takes as long as it takes, and a broken connection ends the waiting anyway.
-            return request.Operation is ServerOperation.Approve or ServerOperation.Execute ? await answer.Task.WaitAsync(cancellation) : await answer.Task.WaitAsync(Timeout, cancellation);
+            return request.Operation is ServerOperation.Approve or ServerOperation.Execute or ServerOperation.BlockAttacker ? await answer.Task.WaitAsync(cancellation) : await answer.Task.WaitAsync(Timeout, cancellation);
         }
         catch (Exception e) when (e is IOException or TimeoutException)
         {

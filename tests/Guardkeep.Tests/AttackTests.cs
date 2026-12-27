@@ -137,6 +137,36 @@ public class AttackTests
     }
 
     [Test]
+    public async Task A_person_blocks_an_attacker_whom_the_AI_would_leave_alone()
+    {
+        using var folder = new TempFolder();
+        var clock = new FakeClock { Now = Now };
+        var audit = new AuditLog(Path.Combine(folder.Path, "audit.jsonl"), clock);
+        using var blocks = new BlockList(new IptablesFirewall(new FakeRunner(), () => true), Path.Combine(folder.Path, "blocks.json"), audit, clock);
+        var settings = new Settings();
+        settings.Harness.DryRun = false;
+        var harness = new Harness([new BlockAddressAction(settings.Harness.Firewall, blocks, new NeverBlock(["198.51.100.0/24"]))], settings.Harness, audit, clock);
+        var store = new IncidentStore(Path.Combine(folder.Path, "incidents.json"));
+        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, new ScriptedModel("""{"step":"diagnosis","check":"none","summary":"harmless","cause":"x","severity":"low","actions":[]}"""), settings.Llm, [], clock);
+        var engine = new RuleEngine(settings.Monitor, 10);
+        desk.Apply(engine.Evaluate(Snap([new Attack(Attacker, "scanning", "y"), new Attack("198.51.100.7", "x", "y"), new Attack("203.0.113.0/24", "x", "y")])), engine);
+        string IdOf(string key) => store.All.Single(i => i.RuleKey == key).Id;
+
+        var id = IdOf($"attack:{Attacker}");
+        Assert.ThrowsAsync<RejectedException>(() => desk.BlockAttackerAsync(id, "ale", default), "The AI still looks.");
+        await desk.InvestigateAsync(id, default);
+        desk.Resolve(id, "The problem is gone.");
+        Assert.That((await desk.BlockAttackerAsync(id, "ale", default))!.Succeeded, Is.True);
+        Assert.That(blocks.Active.Single().Address, Is.EqualTo(Attacker));
+        Assert.That((store.Find(id)!.State, store.Find(id)!.Proposals.Single().State), Is.EqualTo((IncidentState.Resolved, ProposalState.Succeeded)));
+
+        Assert.That(await desk.BlockAttackerAsync(IdOf("attack:203.0.113.0/24"), "ale", default), Is.Null, "A whole network is not blocked.");
+        Assert.ThrowsAsync<RejectedException>(() => desk.BlockAttackerAsync(IdOf("attack:198.51.100.7"), "ale", default), "It is protected.");
+        Assert.That(blocks.Active, Has.Count.EqualTo(1));
+        Assert.That(new[] { "attack:login:2001:db8::1", "attack:1.2.3.4", "attack:1.2.3.0/24", "service:nginx", null }.Select(Attack.AddressOf), Is.EqualTo(new[] { "2001:db8::1", "1.2.3.4", null, null, null }));
+    }
+
+    [Test]
     public void Many_attacks_do_not_flood_you_and_an_unreadable_log_changes_nothing()
     {
         var engine = new RuleEngine(new MonitorSettings(), 2);

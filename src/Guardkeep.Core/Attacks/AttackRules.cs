@@ -11,11 +11,20 @@ namespace Guardkeep.Attacks;
 public sealed record Attack(string Source, string What, string Details, bool GotIn = false)
 {
     public const string KeyPrefix = "attack:";
+    private const string LoginKey = "login:";
 
     /// <summary>A login after guessing is news, even when people know of the guessing.</summary>
-    public string Key => GotIn ? $"{KeyPrefix}login:{Source}" : KeyPrefix + Source;
+    public string Key => GotIn ? $"{KeyPrefix}{LoginKey}{Source}" : KeyPrefix + Source;
 
     public string Title => GotIn ? $"Login from {Source} after many failed ones" : $"Possible attack from {Source}: {What}";
+
+    /// <summary>The address behind the problem with this key, or null when it is none, or a whole network.</summary>
+    public static string? AddressOf(string? key)
+    {
+        if (key?.StartsWith(KeyPrefix, StringComparison.Ordinal) != true) return null;
+        var source = key[(key.StartsWith(KeyPrefix + LoginKey, StringComparison.Ordinal) ? KeyPrefix.Length + LoginKey.Length : KeyPrefix.Length)..];
+        return IPAddress.TryParse(source, out _) ? source : null;
+    }
 
     /// <summary>A single address that got nowhere may be blocked without a person, if the operator allows that.</summary>
     public bool MayActAlone => !GotIn && !Source.Contains('/', StringComparison.Ordinal);

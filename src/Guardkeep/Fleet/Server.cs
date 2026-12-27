@@ -84,6 +84,9 @@ public enum ServerOperation
 
     /// <summary>What happened in the last 7 days, as <see cref="WeekLine"/>s.</summary>
     Week,
+
+    /// <summary>Block the address behind the attack with this id.</summary>
+    BlockAttacker,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -199,6 +202,7 @@ internal static class DeskOperations
             ServerOperation.Ask => usable ? ServerResponse.Of(desk.Ask(request.Text, overview)) : ServerResponse.BadRequest,
             ServerOperation.Say => !usable ? ServerResponse.BadRequest : desk.Say(request.Name, request.Text) ? ServerResponse.Done : ServerResponse.Conflict,
             ServerOperation.Approve => await desk.ApproveAsync(request.Name, request.Proposal, request.By, cancellation) is { } result ? ServerResponse.Of(result) : ServerResponse.Conflict,
+            ServerOperation.BlockAttacker => await desk.BlockAttackerAsync(request.Name, request.By, cancellation) is { } blocked ? ServerResponse.Of(blocked) : ServerResponse.NotFound,
             ServerOperation.Decline => desk.Decline(request.Name, request.Proposal, request.By) ? ServerResponse.Done : ServerResponse.Conflict,
             _ => ServerResponse.BadRequest,
         };
@@ -207,7 +211,7 @@ internal static class DeskOperations
     /// <summary>For the list on the dashboard.</summary>
     public static object List(IncidentStore store, AlertSwitches? switches = null) =>
         // Automation runs that found nothing are reached through their automation.
-        store.All.Where(i => !i.IsQuiet).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, IsSilent = switches?.IsSilent(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) });
+        store.All.Where(i => !i.IsQuiet).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), IsSilent = switches?.IsSilent(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) });
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>

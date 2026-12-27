@@ -123,6 +123,7 @@ public static class Dashboard
         MapReading(server);
         MapCall(server.MapPost, "/incidents/{id}/proposals/{proposal}/approve", (route, _) => new(ServerOperation.Approve, route("id")) { Proposal = route("proposal") });
         MapCall(server.MapPost, "/incidents/{id}/proposals/{proposal}/decline", (route, _) => new(ServerOperation.Decline, route("id")) { Proposal = route("proposal") });
+        MapCall(server.MapPost, "/incidents/{id}/block", (route, _) => new(ServerOperation.BlockAttacker, route("id")));
         MapCall(server.MapPost, "/automations/{name}/run", (route, _) => new(ServerOperation.RunAutomation, route("name")));
         MapCall(server.MapPost, "/automations", (_, text) => new(ServerOperation.SaveAutomation) { Text = text });
         MapCall(server.MapPost, "/automations/{name}", (route, text) => new(ServerOperation.SaveAutomation, route("name")) { Text = text });
