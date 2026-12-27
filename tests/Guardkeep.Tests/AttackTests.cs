@@ -206,6 +206,74 @@ public class AttackTests
     }
 
     [Test]
+    public void Only_who_is_surely_hostile_counts_as_clear()
+    {
+        static IEnumerable<Request> Ask(string address, int status, params string[] paths) => paths.Select(p => new Request(Now, address, "GET", p, status, "x"));
+        string[] probes = ["/.env", "/a/.env", "/.git/config", "/wp-login.php", "/phpmyadmin/x", "/cgi-bin/y"];
+        bool IsClear(IEnumerable<Login> logins, IEnumerable<Request>? requests = null) => Find(logins, requests).Single().IsClear;
+
+        Assert.That(IsClear(Failed(Attacker, 20, Second)), Is.True);
+        Assert.That(IsClear(Failed(Attacker, 19, Second)), Is.False, "too few");
+        Assert.That(IsClear([new Login(Now - 2 * Minute * 60, Attacker, true, "root", "password"), .. Failed(Attacker, 30, Second)]), Is.False, "somebody known");
+        Assert.That(IsClear([], Ask(Attacker, 404, probes)), Is.True);
+        Assert.That(IsClear([], [.. Ask(Attacker, 404, probes), .. Ask(Attacker, 200, "/wp-admin/index.php")]), Is.False, "the owner of the website");
+        Assert.That(IsClear([], Ask(Attacker, 404, [.. Enumerable.Range(0, 40).Select(i => $"/old/{i}")])), Is.False, "broken links");
+        var proxy = Find([], Ask("172.71.148.176", 404, probes)).Single();
+        Assert.That((proxy.IsClear, proxy.Details.Contains("Cloudflare")), Is.EqualTo((false, true)));
+        Assert.That(Find([.. Failed("198.51.100.1", 18, 20 * Minute), .. Failed("198.51.100.2", 18, 20 * Minute), .. Failed("198.51.100.3", 18, 20 * Minute)]).Single().IsClear, Is.False, "a range");
+    }
+
+    [Test]
+    public async Task Clear_attackers_are_blocked_by_themselves_only_when_that_is_on_and_who_is_unblocked_stays_so()
+    {
+        using var folder = new TempFolder();
+        var clock = new FakeClock { Now = Now };
+        var audit = new AuditLog(Path.Combine(folder.Path, "audit.jsonl"), clock);
+        using var blocks = new BlockList(new IptablesFirewall(new FakeRunner(), () => true), Path.Combine(folder.Path, "blocks.json"), audit, clock);
+        var settings = new Settings();
+        settings.Harness.DryRun = false;
+        var harness = new Harness([new BlockAddressAction(settings.Harness.Firewall, blocks, new NeverBlock(["198.51.100.7"]))], settings.Harness, audit, clock);
+        var file = Path.Combine(folder.Path, "auto.json");
+        var auto = new AutoBlock(file, clock);
+        var store = new IncidentStore(Path.Combine(folder.Path, "incidents.json"));
+        var model = new ScriptedModel("""{"step":"diagnosis","check":"none","summary":"x","cause":"x","severity":"low","actions":[]}""");
+        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, model, settings.Llm, [], clock, autoBlock: auto);
+        var engine = new RuleEngine(settings.Monitor, 2, auto);
+        async Task Round(params string[] addresses)
+        {
+            var attacks = addresses.Where(a => blocks.Active.All(b => b.Address != a)).Select(a => new Attack(a, "password guessing", "y") { IsClear = !a.StartsWith("9.", StringComparison.Ordinal), LastAt = clock.Now }).ToList();
+            desk.Apply(engine.Evaluate(Snap(attacks) with { At = clock.Now }), engine);
+            await desk.BlockClearAsync(attacks, default);
+        }
+
+        await Round(Attacker);
+        Assert.That(blocks.Active, Is.Empty, "off by default");
+        await desk.InvestigateAsync(store.All.Single().Id, default);
+
+        auto.Switch(true);
+        Assert.That(new AutoBlock(file, clock).IsOn, Is.True, "after a restart");
+        // More than the two of the hourly limit, one that is not clear, and one that is protected.
+        string[] all = [Attacker, "203.0.113.10", "203.0.113.11", "203.0.113.12", "9.9.9.1", "198.51.100.7"];
+        await Round(all);
+        Assert.That(blocks.Active.Select(b => b.Address), Is.EquivalentTo(all[..4]));
+        Assert.That(blocks.Active.All(b => b.Until == clock.Now.AddDays(1)));
+        Assert.That(File.ReadAllText(Path.Combine(folder.Path, "audit.jsonl")), Does.Contain(AutoBlock.By));
+        Assert.That(model.Requests, Has.Count.EqualTo(1), "The AI is not needed for them.");
+        await Round(all);
+        Assert.That(store.All.Single(i => i.RuleKey == "attack:198.51.100.7").Entries.Count(e => e.Text.StartsWith("It was not blocked", StringComparison.Ordinal)), Is.EqualTo(1));
+
+        await blocks.UnblockAsync(Attacker, default);
+        await Round(all);
+        await Round(all);
+        Assert.That(blocks.Active.Any(b => b.Address == Attacker), Is.False);
+        Assert.That(store.All.First(i => i.RuleKey == $"attack:{Attacker}").State, Is.Not.EqualTo(IncidentState.Resolved), "It waits for a person.");
+
+        settings.Harness.DryRun = true;
+        await Round("203.0.113.20");
+        Assert.That(blocks.Active.Any(b => b.Address == "203.0.113.20"), Is.False);
+    }
+
+    [Test]
     public void Neighbours_that_attack_are_named()
     {
         var found = Find([.. Failed(Attacker, 6, Second), .. Failed("203.0.113.10", 6, Second), .. Failed("198.51.100.1", 6, Second)]);

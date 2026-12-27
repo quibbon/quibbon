@@ -255,6 +255,8 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.38.0:** nothing changes by itself. "Safety" has a new switch to block clear attackers without asking you.
+
 **From a version before 0.37.0:** attacks no longer send a message each. One summary at 8:00 tells of them. To get each of them as before, switch on "Each attack right away"
 under "Messages" of the server.
 

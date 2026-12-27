@@ -287,6 +287,12 @@ The setup turns this on, except where fail2ban, CrowdSec or Homunculus.Sec alrea
 switch it on and off. It finds the web logs itself: those with visitors from the internet, also of containers. Behind a proxy, only the log of the proxy
 shows who the visitors are. What you choose there counts instead of the settings file.
 
+**Blocking without asking** is off. Under "Safety", the dashboard can switch it on for one server: "Block clear attackers for 24 hours without asking". Clear are
+an address with 20 failed logins in a day, and one that tried 5 or more known weak spots of websites, such as `/.env`, and got none of them. The AI is not asked,
+which also saves its tokens, and `maxPerHour` does not count for them. It never blocks an address that signed in during the last day, one of Cloudflare, one in
+`harness.firewall.neverBlock`, or a range, and at most 60 in an hour. You find each block under "Safety", where you can take it back, and in the audit log.
+Who you unblock is not blocked by itself again for a day. With `"dryRun": true` or without `harness.firewall.enabled`, nothing is blocked.
+
 ## Choose the actions
 
 | Action | What you configure |

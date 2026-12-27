@@ -1000,12 +1000,22 @@ function showMessages(card) {
       may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/alerts/${encodeURIComponent(p.id)}`, 'on') }, 'Switch on') : null))))]);
 }
 
+// Off until somebody switches it on, because it is the one thing that happens without a person.
+function autoBlock(card, may) {
+  const on = state.blocksByItself, possible = !state.blockingProblem && !state.dryRun;
+  const question = `Block clear attackers on ${labelOf(card)} for 24 hours without asking you? That is who fails 20 logins in a day, or tries at least 5 known weak spots of websites and gets none. You can unblock each here.`;
+  return el('div', { class: 'after' }, el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: on, disabled: !may || (!on && !possible), 'data-k': 'auto-block',
+    onclick: e => { if (on || confirm(question)) act(e, card.name, '/auto-block', on ? 'off' : 'on'); else e.preventDefault(); } }), 'Block clear attackers for 24 hours without asking'),
+    el('p', { class: 'quiet' }, 'Never an address that signed in lately, one of Cloudflare, or one in harness.firewall.neverBlock. Put your own address there if it does not change. Ranges and everything less clear still wait for you.'));
+}
+
 function showSafety(card) {
   const may = mayChange(card), changes = state.changes ?? [];
-  show('content', [at, state.blocks, state.blockingProblem, changes, state.actions, may, state.watched?.attacks], () => [
+  show('content', [at, state.blocks, state.blockingProblem, state.blocksByItself, state.dryRun, changes, state.actions, may, state.watched?.attacks], () => [
     state.watched?.attacks?.isOn === false ? el('p', { class: 'notice' }, `${product} does not look for attacks on this server. `, el('a', { href: link(card.name, 'watched') }, 'Switch it on under "Watched"')) : null,
     el('section', { class: 'card' }, el('h2', {}, 'Blocked addresses'), state.blockingProblem && !state.isBlockingBroken ? el('p', { class: 'warn' }, state.blockingProblem) : null, state.blocks.length === 0 ? el('p', { class: 'quiet' }, `${product} blocks no address at the moment.`) : el('ul', { class: 'items' }, state.blocks.map(b => el('li', {},
-      el('span', {}, b.address, el('span', { class: 'quiet' }, ` until ${time(b.until)}`)), may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/blocks/${encodeURIComponent(b.address)}/remove`) }, 'Unblock') : null)))),
+      el('span', {}, b.address, el('span', { class: 'quiet' }, ` until ${time(b.until)}`)), may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/blocks/${encodeURIComponent(b.address)}/remove`) }, 'Unblock') : null))),
+      state.blocksByItself === null || state.blocksByItself === undefined ? null : autoBlock(card, may)),
     changes.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'What you can take back'), el('ul', { class: 'items' }, changes.map(c => el('li', {},
       el('span', {}, c.title, el('span', { class: 'quiet' }, ` since ${time(c.at)}`)), may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/changes/${encodeURIComponent(c.id)}/undo`) }, 'Undo') : null)))),
     el('section', { class: 'card' }, el('h2', {}, `What ${product} may do here`), el('p', { class: 'quiet' }, 'The AI can only propose these actions. The settings file decides which of them run without asking.'),

@@ -99,6 +99,9 @@ public enum ServerOperation
 
     /// <summary>The attacks of the last day, for the daily summary.</summary>
     AttackDay,
+
+    /// <summary>Block clear attackers without asking, or not. The text is on or off.</summary>
+    SwitchAutoBlock,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -247,7 +250,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -366,6 +369,11 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 case ServerOperation.Week:
                     var events = timeline is not null && settings.Monitor.Changes.Enabled ? await timeline.ReadAsync(fresh: false, cancellation) : [];
                     return ServerResponse.Of(Week.Of(store.All, _switches.IsSilent, harness.DryRun, events, trends, latest.UpdateNotice, DateTimeOffset.UtcNow));
+                case ServerOperation.SwitchAutoBlock:
+                    if (autoBlock is null || request.Text is not (On or Off)) return ServerResponse.BadRequest;
+                    autoBlock.Switch(request.Text == On);
+                    foreach (var announcer in announcers ?? []) announcer.Announce($"🟢 Clear attackers are {(autoBlock.IsOn ? "now blocked for 24 hours without asking" : "no longer blocked without asking")}, changed by {request.By}.", quiet: true);
+                    return ServerResponse.Done;
                 case ServerOperation.AttackDay:
                     return ServerResponse.Of(AttackDay.Of(store.All, _switches, DateTimeOffset.UtcNow));
                 case ServerOperation.LeaveNew:
@@ -707,6 +715,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Actions = harness.Available.Select(a => new { a.Name, a.Description, Mode = harness.Mode(a.Name) }),
             Blocks = active,
             BlockingProblem = WhyNotBlocking(settings, firewall),
+            BlocksByItself = autoBlock?.IsOn,
             // It is meant to work but does not.
             IsBlockingBroken = settings.Harness.Firewall.Enabled && firewall?.Problem is not null,
             Changes = undoable.Select(c => new { c.Id, c.Title, c.At }),

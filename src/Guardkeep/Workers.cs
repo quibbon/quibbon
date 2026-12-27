@@ -74,6 +74,7 @@ public sealed class MonitorService(Settings settings, Collector collector, RuleE
                 problem = attacks.Problem;
                 desk.Apply(rules.Evaluate(snapshot), rules, OverviewProbe.Describe(snapshot));
                 desk.FollowAttacks(snapshot.Attacks ?? []);
+                await desk.BlockClearAsync(snapshot.Attacks ?? [], stoppingToken);
                 trends?.Add(snapshot);
             }
             catch (Exception e) when (e is not OperationCanceledException)

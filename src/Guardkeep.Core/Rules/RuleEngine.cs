@@ -12,6 +12,9 @@ public sealed record Problem(string Key, string Title, string Details)
 {
     /// <summary>Whether an action whose mode is auto may run for it without a person.</summary>
     public bool MayActAlone { get; init; } = true;
+
+    /// <inheritdoc cref="Attack.IsClear"/>
+    public bool IsClearAttack { get; init; }
 }
 
 public sealed record RuleChanges(IReadOnlyList<Problem> Opened, IReadOnlyList<string> ClosedKeys);
@@ -20,7 +23,7 @@ public sealed record RuleChanges(IReadOnlyList<Problem> Opened, IReadOnlyList<st
 /// Turns measurements into problems. A condition must hold for its configured time before it becomes a problem; a problem is
 /// reported once and stays open until the condition is gone. Plain code: the LLM is only woken by what comes out of here.
 /// </summary>
-public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour = int.MaxValue)
+public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour = int.MaxValue, AutoBlock? autoBlock = null)
 {
     /// <summary>A deployment removes a container and creates it again, which is not a problem.</summary>
     private static readonly TimeSpan ContainerHold = TimeSpan.FromSeconds(30);
@@ -63,10 +66,10 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
         {
             keys.Add(attack.Key);
             // A public server is attacked all day long. Somebody who got in is always worth a message.
-            if (_open.Contains(attack.Key) || (_attacks.Count >= maxAttacksPerHour && !attack.GotIn)) continue;
+            if (_open.Contains(attack.Key) || (_attacks.Count >= maxAttacksPerHour && !attack.GotIn && !(attack.IsClear && autoBlock?.IsOn == true))) continue;
             _open.Add(attack.Key);
             _attacks.Enqueue(snapshot.At);
-            opened.Add(new Problem(attack.Key, attack.Title, attack.Details) { MayActAlone = attack.MayActAlone });
+            opened.Add(new Problem(attack.Key, attack.Title, attack.Details) { MayActAlone = attack.MayActAlone, IsClearAttack = attack.IsClear });
         }
 
         // A state that could not be read says nothing: it neither opens a problem nor closes one.

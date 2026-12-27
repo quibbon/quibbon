@@ -27,7 +27,7 @@ public interface INotifier
 /// </summary>
 /// <param name="subject">Tells the LLM what is looked after, when it is not just this server.</param>
 /// <param name="memory">Without one, every problem is new.</param>
-public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null)
+public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null)
 {
     private static readonly TimeSpan VerifyFor = TimeSpan.FromMinutes(3);
 
@@ -57,10 +57,13 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
 
         foreach (var problem in changes.Opened)
         {
-            var allowed = NeedsNoLlm(problem.Key) || TakeInvestigation();
+            var isBlocked = problem.IsClearAttack && BlocksByItself;
+            var allowed = !isBlocked && (NeedsNoLlm(problem.Key) || TakeInvestigation());
             var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone };
             if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when the problem was found", overview));
-            if (!allowed)
+            if (isBlocked)
+                incident = (incident with { State = IncidentState.NeedsYou }).With(Note("This is clearly an attack. It is blocked without asking you or the AI, because automatic blocking is on."));
+            else if (!allowed)
                 incident = (incident with { State = IncidentState.NeedsYou }).With(Note($"Not investigated: the limit of {settings.MaxInvestigationsPerHour} automatic investigations per hour is reached."));
             store.Add(incident);
             Notify(incident, "New problem");
@@ -210,6 +213,34 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                 store.TryUpdate(quiet.Id, i => !i.IsQuietNow ? null : Settle((i with { IsIgnored = false, IsQuietNow = false, IsHidden = false, ResolvedAt = null }).With(Note("The attacker is back."))));
         }
     }
+
+    private bool BlocksByItself => autoBlock?.IsOn == true && !harness.DryRun && harness.Available.Any(a => a.Name == BlockAddressAction.ActionName);
+
+    /// <summary>Blocks the clear attackers among these for a day, if somebody switched that on. Each only once: who was unblocked by a person since stays so.</summary>
+    public async Task BlockClearAsync(IEnumerable<Attack> attacks, CancellationToken cancellation)
+    {
+        if (!BlocksByItself) return;
+        foreach (var attack in attacks.Where(a => a.IsClear))
+        {
+            if (store.FindOpen(attack.Key) is not { State: IncidentState.NeedsYou or IncidentState.WaitingForApproval } incident) continue;
+            var yesterday = clock.GetUtcNow().AddDays(-1);
+            if (store.All.Any(i => i.RuleKey == attack.Key && (i.Id == incident.Id || i.ActedAt > yesterday) && i.Proposals.Any(p => p.Action == BlockAddressAction.ActionName && p.State is ProposalState.Succeeded or ProposalState.Failed))) continue;
+            if (_refused.Contains(incident.Id)) continue;
+            if (!autoBlock!.TryTake()) return;
+            try
+            {
+                await BlockAttackerAsync(incident.Id, AutoBlock.By, range: false, cancellation);
+            }
+            catch (RejectedException e)
+            {
+                _refused.Add(incident.Id);
+                Append(incident.Id, Note($"It was not blocked: {e.Message}"));
+            }
+        }
+    }
+
+    /// <summary>Incidents whose attacker could not be blocked automatically.</summary>
+    private readonly HashSet<string> _refused = [];
 
     private bool Close(string id, string note, bool quiet) => store.TryUpdate(id, i =>
         i.State is not (IncidentState.NeedsYou or IncidentState.WaitingForApproval or IncidentState.Verifying) || i.Proposals.Any(p => p.State == ProposalState.Running) ? null

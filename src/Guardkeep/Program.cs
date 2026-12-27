@@ -160,7 +160,8 @@ services.AddSingleton<IMetricsReader, MetricsReader>();
 services.AddSingleton(new WebsiteChecker(WebsiteChecker.CreateClient()));
 services.AddSingleton<AttackWatch>().AddSingleton<Collector>();
 services.AddSingleton<IWatchSource>(p => new WatchSources(ServerParts.OpenWatches(p, settings), useHelper ? new RemoteWatches(p.GetRequiredService<HelperClient>()) : p.GetRequiredService<WatchBoard>()));
-services.AddSingleton(new RuleEngine(settings.Monitor, settings.Attacks.MaxPerHour));
+var autoBlock = new AutoBlock(Path.Combine(data, "auto-block.json"), TimeProvider.System);
+services.AddSingleton(autoBlock).AddSingleton(new RuleEngine(settings.Monitor, settings.Attacks.MaxPerHour, autoBlock));
 services.AddSingleton(new IncidentStore(Path.Combine(data, "incidents.json")));
 
 // What visitors would see counts: the hub visits the websites of its servers from outside. Where it cannot, the server itself says it.

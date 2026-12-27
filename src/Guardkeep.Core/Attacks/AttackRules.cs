@@ -32,6 +32,9 @@ public sealed record Attack(string Source, string What, string Details, bool Got
     /// <summary>The last login or request from there.</summary>
     public DateTimeOffset? LastAt { get; init; }
 
+    /// <summary>So clearly hostile that <see cref="AutoBlock"/> may block it without a person.</summary>
+    public bool IsClear { get; init; }
+
     /// <summary>A single address that got nowhere may be blocked without a person, if the operator allows that.</summary>
     public bool MayActAlone => !GotIn && !Source.Contains('/', StringComparison.Ordinal);
 }
@@ -52,6 +55,9 @@ public static partial class AttackRules
 
     /// <summary>So many different pages that do not exist are a scan, even without anything else suspicious.</summary>
     private const int ManyMissing = 30;
+
+    /// <summary>For a block without a person: nobody mistypes a password so often in a day, or asks for so many different things that only an attacker looks for and gets none.</summary>
+    private const int ClearLogins = 20, ClearProbes = 5;
 
     private const int NetworkAddresses = 3;
     private const int NetworkLoginsPerAddress = 3;
@@ -77,10 +83,13 @@ public static partial class AttackRules
             if (signs.Count == 0) continue;
 
             var details = string.Join('\n', signs.Select(s => s.Details));
+            var isShared = SharedAddresses.Contains(IPAddress.Parse(address));
+            if (isShared) details += "\nThis address belongs to Cloudflare, which passes on the visitors of many websites. Blocking it would lock out all who come through it.";
+            var isClear = !isShared && !own.Exists(l => l.Succeeded) && (failed.Count >= ClearLogins || IsHostile(sent));
             var entered = guessed ? own.Where(l => l.Succeeded && l.At > failed[0].At).ToList() : [];
             if (entered.Count > 0)
                 details += $"\nSomebody logged in from this address: {string.Join(", ", entered.TakeLast(3).Select(l => $"{l.User} with {l.Method} at {l.At.UtcDateTime:u}"))}. If that was nobody you know, the server is taken over.";
-            found.Add((new Attack(address, string.Join(", ", signs.Select(s => s.What)), details, entered.Count > 0) { LastAt = own.Select(l => l.At).Concat(sent.Select(r => r.At)).Max() }, failed.Count + sent.Count));
+            found.Add((new Attack(address, string.Join(", ", signs.Select(s => s.What)), details, entered.Count > 0) { IsClear = isClear, LastAt = own.Select(l => l.At).Concat(sent.Select(r => r.At)).Max() }, failed.Count + sent.Count));
         }
 
         // Several addresses of one network, each too quiet to be noticed alone.
@@ -120,6 +129,13 @@ public static partial class AttackRules
         if (denied >= DeniedPerMinute) signs.Add(("trying to get into the website", Say($"{denied} web requests within a minute were denied with status 401 or 403.")));
 
         if (Scan(requests) is { } scan) signs.Add(("scanning the website for weak spots", scan));
+    }
+
+    /// <summary>Somebody who gets one of these pages may be the owner of the website at work.</summary>
+    private static bool IsHostile(List<Request> requests)
+    {
+        var asked = requests.Where(r => Probe().IsMatch(r.Path) || Injection().IsMatch(r.Path)).ToList();
+        return asked.TrueForAll(r => r.Refused || r.Status is >= 300) && asked.Select(r => r.Path.Split('?')[0].ToLowerInvariant()).Distinct().Count() >= ClearProbes;
     }
 
     /// <summary>Every different suspicious thing counts once, so a visitor with one broken link stays harmless however often it is followed.</summary>

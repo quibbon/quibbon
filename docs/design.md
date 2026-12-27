@@ -59,7 +59,8 @@ Known limits:
   the kits next to it. Only root or administrators may write to them.
 - **The helper reads the listed logs with full rights.** Do not list a log in a folder where an application you do not trust can put a link.
 - **An attacker can write to your logs.** In `auto` mode, a crafted access log could get an innocent address blocked for a while. Keep
-  `block_address` on `ask`, or fill `neverBlock` well.
+  `block_address` on `ask`, or fill `neverBlock` well. The switch for clear attackers (`AutoBlock`) has the same risk, kept small: it is off by default,
+  needs repeated hostile requests or logins, leaves out who signed in lately, and ends after a day.
 - **Masking secrets is best effort.** Do not list logs that contain secrets when you use a remote LLM.
 
 ## Attacks
