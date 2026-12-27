@@ -20,6 +20,9 @@ public static partial class ViewerApp
 
     private sealed record NewServer(string Name, string Line);
 
+    /// <param name="Hub">The hub through which it opens, because it cannot be reached itself.</param>
+    private sealed record Check(string Problem, string Hub);
+
     /// <param name="folder">Where the key of this PC and the list of servers are. Null: in the person's own folder.</param>
     public static async Task<int> RunAsync(string? folder, string? portText, bool openBrowser)
     {
@@ -83,7 +86,7 @@ public static partial class ViewerApp
             else if (host.Host == "localhost") await next();
             else if (host.Host == "127.0.0.1" && HttpMethods.IsGet(context.Request.Method)) context.Response.Redirect($"http://localhost:{port}/");
             else if (host.Host.EndsWith(Ending, StringComparison.Ordinal) && host.Host[..^Ending.Length] is var name && servers.Find(name) is { } peer)
-                await context.RequestServices.GetRequiredService<DashboardProxy>().PassOnAsync(context, name, peer);
+                await context.RequestServices.GetRequiredService<DashboardProxy>().PassOnAsync(context, name, peer, servers.All);
             else Refuse();
 
             void Refuse() => context.Response.StatusCode = StatusCodes.Status421MisdirectedRequest;
@@ -112,17 +115,29 @@ public static partial class ViewerApp
             Pc = NotInName().Replace(Environment.MachineName.ToLowerInvariant(), "-").Trim('-'),
             Servers = servers.All.Select(s => new { Name = s.Key, s.Value.Address, Url = $"http://{s.Key}.localhost:{port}/" }),
         }));
-        app.MapGet("/api/servers/{name}/check", async Task<Results<NotFound, Ok<string>>> (string name, CancellationToken cancellation) =>
+        app.MapGet("/api/servers/{name}/check", async Task<Results<NotFound, Ok<Check>>> (string name, DashboardProxy proxy, CancellationToken cancellation) =>
         {
             if (servers.Find(name) is not { } peer) return TypedResults.NotFound();
+            var direct = CallAsync();
+            if (await proxy.InsteadOfAsync(direct, peer, servers.All, cancellation) is { } instead)
+            {
+                _ = direct.ContinueWith(d => _ = d.Exception, TaskScheduler.Default);
+                return TypedResults.Ok(new Check("", instead.Hub));
+            }
+
             try
             {
-                using var link = await LinkCaller.CallAsync(peer, me, test: true, cancellation);
-                return TypedResults.Ok("");
+                await direct;
+                return TypedResults.Ok(new Check("", ""));
             }
             catch (IOException e)
             {
-                return TypedResults.Ok(e.Message);
+                return TypedResults.Ok(new Check(e.Message, ""));
+            }
+
+            async Task CallAsync()
+            {
+                using var link = await LinkCaller.CallAsync(peer, me, test: true, cancellation);
             }
         });
         app.MapPost("/api/servers", IResult (NewServer added) => servers.Add(added.Name, added.Line) is { } message ? TypedResults.Conflict(new { message }) : TypedResults.NoContent());

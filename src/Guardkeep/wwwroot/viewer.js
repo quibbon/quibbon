@@ -25,9 +25,9 @@ function show(server) {
     await post(`/api/servers/${server.name}/remove`, {});
     refresh();
   });
-  fetch(`/api/servers/${server.name}/check`).then(r => r.json()).then(problem => {
+  fetch(`/api/servers/${server.name}/check`).then(r => r.json()).then(({ problem, hub }) => {
     state.className = problem ? 'bad' : 'good';
-    state.textContent = problem || 'ready';
+    state.textContent = problem || (hub ? `ready, opens through ${hub}` : 'ready');
   });
   return el('div', { class: 'known' }, el('div', {}, el('a', { href: server.url }, server.name), el('span', { class: 'quiet' }, ` ${server.address}`), el('br', {}), state), remove);
 }

@@ -6,6 +6,13 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace Guardkeep.Viewer;
 
+/// <param name="Hub">Its name on this PC.</param>
+/// <param name="Name">What the hub calls the server.</param>
+public sealed record OnHub(string Hub, string Name)
+{
+    public string Url(int? port) => $"http://{Hub}.localhost{(port is null ? "" : $":{port}")}/#{Uri.EscapeDataString(Name)}/overview";
+}
+
 /// <summary>Passes requests of the browser on to the dashboard of a server, over a connection on which both sides proved their keys.</summary>
 public sealed class DashboardProxy(Identity me) : IDisposable
 {
@@ -47,7 +54,41 @@ public sealed class DashboardProxy(Identity me) : IDisposable
         });
     }
 
-    public async Task PassOnAsync(HttpContext context, string name, Peer peer)
+    /// <summary>A port that is closed on purpose gives no answer, and nobody wants to wait for that.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(2);
+
+    private static readonly TimeSpan HubPatience = TimeSpan.FromSeconds(5);
+
+    /// <summary>The dashboard of a server on one of the hubs among the others, or null.</summary>
+    /// <param name="direct">Reaches the server itself. The hub only counts when this fails or takes long.</param>
+    public async Task<OnHub?> InsteadOfAsync(Task direct, Peer peer, IReadOnlyList<KeyValuePair<string, Peer>> others, CancellationToken cancellation)
+    {
+        var asked = others.Where(o => o.Value.Id != peer.Id).Select(o => AskAsync(o.Key, o.Value, peer.Id, cancellation)).ToList();
+        await Task.WhenAny(direct, Task.Delay(Patience, cancellation));
+        if (direct.IsCompletedSuccessfully) return null;
+        await foreach (var answer in Task.WhenEach(asked))
+            if (await answer is { } found) return found;
+        return null;
+    }
+
+    private async Task<OnHub?> AskAsync(string hub, Peer peer, string id, CancellationToken cancellation)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(HubPatience);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"http://{hub}/api/where/{id}");
+            using var response = await _ways.GetOrAdd(peer, NewWay).SendAsync(request, limit.Token);
+            return response.StatusCode == HttpStatusCode.OK && await response.Content.ReadFromJsonAsync<string>(limit.Token) is { Length: > 0 } name ? new OnHub(hub, name) : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <param name="others">All servers of this PC.</param>
+    public async Task PassOnAsync(HttpContext context, string name, Peer peer, IReadOnlyList<KeyValuePair<string, Peer>> others)
     {
         var target = context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget;
         if (!target.StartsWith('/'))
@@ -64,7 +105,18 @@ public sealed class DashboardProxy(Identity me) : IDisposable
         HttpResponseMessage response;
         try
         {
-            response = await _ways.GetOrAdd(peer, NewWay).SendAsync(request, context.RequestAborted);
+            using var given = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            var sending = _ways.GetOrAdd(peer, NewWay).SendAsync(request, given.Token);
+            if (target == "/" && HttpMethods.IsGet(context.Request.Method) && await InsteadOfAsync(sending, peer, others, context.RequestAborted) is { } instead)
+            {
+                await given.CancelAsync();
+                _ = sending.ContinueWith(s => { if (s.IsCompletedSuccessfully) s.Result.Dispose(); else _ = s.Exception; }, TaskScheduler.Default);
+                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Redirect(instead.Url(context.Request.Host.Port));
+                return;
+            }
+
+            response = await sending;
         }
         catch (HttpRequestException e)
         {
@@ -90,7 +142,7 @@ public sealed class DashboardProxy(Identity me) : IDisposable
         context.Response.Headers.ContentSecurityPolicy = "default-src 'none'";
         await context.Response.WriteAsync($"""
             <!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="10">
-            <title>{name} · Guardkeep</title><h1>{name} cannot be reached</h1><p>{HtmlEncoder.Default.Encode(problem)}</p><p>This page tries again every 10 seconds.</p></html>
+            <title>{name} · Guardkeep</title><h1>{name} cannot be reached</h1><p>{HtmlEncoder.Default.Encode(problem)}</p><p>If one of your hubs looks after this server, open it there.</p><p>This page tries again every 10 seconds.</p></html>
             """);
     }
 }

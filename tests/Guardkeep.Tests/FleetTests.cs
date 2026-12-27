@@ -370,6 +370,10 @@ public class FleetTests
             Assert.That((await http.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), path);
         Assert.That((await http.PostAsJsonAsync("/api/hub/servers", new { name = "evil", line = new string('a', 64) })).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
 
+        // The viewer asks before anybody signed in, and gets the name for an id that it knows, nothing else.
+        Assert.That(await http.GetStringAsync($"/api/where/{Key("web1").Id}"), Is.EqualTo("\"web1\""));
+        foreach (var unknown in new[] { new string('a', 64), "web1", Key("hub").Id }) Assert.That((await http.GetAsync($"/api/where/{unknown}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), unknown);
+
         await http.PostAsJsonAsync("/api/login", new { token = DashboardToken });
         var cookies = (await http.PostAsJsonAsync("/api/login", new { token = DashboardToken })).Headers.GetValues("Set-Cookie");
         Assert.That(cookies.Single(), Does.StartWith($"guardkeep-{Key("hub").Id[..8]}="), "two dashboards on 127.0.0.1 must not sign each other out");

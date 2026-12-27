@@ -47,6 +47,18 @@ public class ViewerTests
                 return;
             }
 
+            if (context.Request.Path == $"/api/where/{_other.Id}")
+            {
+                await context.Response.WriteAsJsonAsync("shop 1");
+                return;
+            }
+
+            if (context.Request.Path.StartsWithSegments("/api/where"))
+            {
+                context.Response.StatusCode = 404;
+                return;
+            }
+
             using var reader = new StreamReader(context.Request.Body);
             var body = await reader.ReadToEndAsync();
             context.Response.StatusCode = context.Request.Path == "/missing" ? 404 : 200;
@@ -154,6 +166,22 @@ public class ViewerTests
     }
 
     [Test]
+    public async Task A_server_with_a_closed_port_opens_on_its_hub()
+    {
+        await AskAsync("localhost", "/api/servers", HttpMethod.Post, JsonContent.Create(new { name = "shop", line = $"127.0.0.1:{LinkTests.FreePort()}/{_other.Id}" }), $"http://localhost:{_viewerPort}");
+        var (status, _, response) = await AskAsync("shop.localhost", "/");
+        Assert.That((status, response.Headers.Location!.OriginalString), Is.EqualTo((HttpStatusCode.Redirect, $"http://home.localhost:{_viewerPort}/#shop%201/overview")));
+        Assert.That((await AskAsync("localhost", "/api/servers/shop/check")).Text, Is.EqualTo("""{"problem":"","hub":"home"}"""));
+        Assert.That((await AskAsync("localhost", "/api/servers/home/check")).Text, Is.EqualTo("""{"problem":"","hub":""}"""));
+        Assert.That((await AskAsync("home.localhost", "/")).Status, Is.EqualTo(HttpStatusCode.OK));
+
+        await StopPortAsync();
+        var (gone, text, _) = await AskAsync("shop.localhost", "/");
+        Assert.That((gone, text), Is.EqualTo((HttpStatusCode.BadGateway, text)));
+        Assert.That(text, Does.Contain("shop cannot be reached"));
+    }
+
+    [Test]
     public async Task Only_an_added_PC_reaches_the_dashboard()
     {
         await StopPortAsync();
@@ -218,7 +246,7 @@ public class ViewerTests
         Assert.That((await AskAsync("localhost", "/api/servers", HttpMethod.Post, JsonContent.Create(new { name = "vps", line = $"192.0.2.1:99/{_other.Id}" }), own)).Status, Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That((await AskAsync("localhost", "/api/servers", HttpMethod.Post, JsonContent.Create(new { name = "vps2", line = _other.Id }), own)).Text, Does.Contain("not the line"));
         Assert.That((await AskAsync("localhost", "/api/servers")).Text, Does.Contain(_pc.Id).And.Contain($"http://vps.localhost:{_viewerPort}/"));
-        Assert.That((await AskAsync("localhost", "/api/servers/home/check")).Text, Is.EqualTo("\"\""));
+        Assert.That((await AskAsync("localhost", "/api/servers/home/check")).Text, Is.EqualTo("""{"problem":"","hub":""}"""));
         Assert.That(new ViewerServers(Path.Combine(_folder.Path, "viewer.json")).All.Select(s => s.Key), Is.EqualTo(new[] { "home", "vps" }), "after a restart");
         Assert.That((await AskAsync("localhost", "/api/servers/vps/remove", HttpMethod.Post, JsonContent.Create(new { }), own)).Status, Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That((await AskAsync("vps.localhost", "/")).Status, Is.EqualTo(HttpStatusCode.MisdirectedRequest));

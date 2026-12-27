@@ -109,6 +109,10 @@ public static class Dashboard
             return TypedResults.NoContent();
         });
 
+        // For the viewer on a person's PC, before anybody signed in: how a server is called on this hub. Only who has the id of a server can ask for it.
+        app.MapGet("/api/where/{id}", Results<NotFound, Ok<string>> (string id, IServiceProvider services) =>
+            services.GetService<Hub>()?.FindById(id) is { Server: not RemoteServer { IsConnected: false } } member ? TypedResults.Ok(member.Name) : TypedResults.NotFound());
+
         // For jobs on this server. The key in the address is all they need, and it is good for nothing else.
         foreach (var route in (string[])["/job/{key}", "/job/{key}/{code}"])
             app.MapMethods(route, ["GET", "POST"], IResult (string key, string? code, [FromServices] JobBook jobs) =>
