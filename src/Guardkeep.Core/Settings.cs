@@ -522,6 +522,11 @@ public sealed class DiagnosticsSettings
     /// <summary>The only log files the LLM may read, by name. The path <c>docker:name</c> is the output of a container.</summary>
     public List<NamedPath> Logs { get; set; } = [];
 
+    /// <summary>Those that were chosen on the dashboard to be searched for attacks. The settings file does not name them.</summary>
+    internal IReadOnlySet<string> AddedLogs { get; set; } = new HashSet<string>();
+
+    public bool IsAddedLog(string name) => AddedLogs.Contains(name);
+
     /// <summary>The only directories whose sizes the LLM may look at, by name.</summary>
     public List<NamedPath> Directories { get; set; } = [];
 }

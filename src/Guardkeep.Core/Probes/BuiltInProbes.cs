@@ -122,6 +122,7 @@ public sealed class SystemLogProbe(IProcessRunner runner) : IProbe
 public sealed class LogProbe(Settings settings, LogReader logs) : IProbe
 {
     public string Name => "read_log";
+    public bool IsOffered => settings.Diagnostics.Logs.Count > 0;
     public string Description => "The last lines of a log file, optionally only lines that contain a text.";
 
     public IReadOnlyList<Parameter> Parameters =>
@@ -144,6 +145,7 @@ public sealed class LogProbe(Settings settings, LogReader logs) : IProbe
 public sealed class TopClientsProbe(Settings settings, LogReader logs) : IProbe
 {
     public string Name => "top_clients";
+    public bool IsOffered => settings.Diagnostics.Logs.Count > 0;
     public string Description => "Counts the client addresses in a web server access log: who sends the most requests, with statuses and example paths.";
     public IReadOnlyList<Parameter> Parameters => [new("log", "An access log", settings.Diagnostics.Logs.Select(l => l.Name).ToList())];
 

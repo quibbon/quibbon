@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Guardkeep.Actions;
+using Guardkeep.Attacks;
 using Guardkeep.Fleet;
 using Guardkeep.Incidents;
 using Guardkeep.Metrics;
@@ -44,7 +45,7 @@ public class WatchedTests
     {
         _settings = settings;
         _list = new WatchedList(settings, Path.Combine(_folder.Path, "watched.json"));
-        _keeper = new WatchedKeeper(settings, _list, _services, _ => Task.FromResult(new FoundHere(["nginx", "redis"], ["main.example.com", "shop.example.com", "old.example.com"], "nginx", []) { Kits = [Shop, new KitUse { Kit = "redis", Name = "broken", In = "docker:broken" }] }), (_, _) => { },
+        _keeper = new WatchedKeeper(settings, _list, _services, _ => Task.FromResult(new FoundHere(["nginx", "redis"], ["main.example.com", "shop.example.com", "old.example.com"], "nginx", []) { WebLogs = [new FoundWebLog("docker:proxy", 40)], Kits = [Shop, new KitUse { Kit = "redis", Name = "broken", In = "docker:broken" }] }), (_, _) => { },
             (use, _) => Task.FromResult(use.Name == "broken" ? "no answer" : null));
     }
 
@@ -364,6 +365,30 @@ public class WatchedTests
         Assert.That(results.Select(r => r.Id), Is.EqualTo(new[] { "disk", "certificate:b" }));
         Assert.That(results.All(r => r.IsKnown), Is.True);
         Assert.That(disk.Reads, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Attacks_are_watched_at_once_and_only_in_logs_that_were_found()
+    {
+        Start(new Settings { Diagnostics = { Logs = [new NamedPath { Name = "nginx-access", Path = "/var/log/nginx/access.log" }] } });
+        await _keeper.ChangeAsync(new WatchedChange { Attacks = new WatchedAttacks(true, ["docker:proxy"]) }, "ale", default);
+        Assert.That((_settings.Attacks.Enabled, _settings.Attacks.Logs.Single()), Is.EqualTo((true, "docker:proxy")));
+        Assert.That(_settings.Diagnostics.Logs.Select(l => l.Path), Is.EqualTo(new[] { "/var/log/nginx/access.log", "docker:proxy" }), "The AI can read it.");
+
+        Assert.ThrowsAsync<RejectedException>(() => _keeper.ChangeAsync(new WatchedChange { Attacks = new WatchedAttacks(true, ["/etc/shadow"]) }, "ale", default));
+        Assert.ThrowsAsync<RejectedException>(() => _keeper.ChangeAsync(new WatchedChange { Attacks = new WatchedAttacks(true, ["docker:db"]) }, "ale", default));
+        Assert.That((await _keeper.ChangeAsync(new WatchedChange { Attacks = new WatchedAttacks(true, ["nginx-access"]) }, "ale", default)).Doubts, Has.Count.EqualTo(1));
+
+        // Another change keeps it, and so does a restart.
+        await _keeper.ChangeAsync(new WatchedChange { Services = ["redis"] }, "ale", default);
+        Start(new Settings());
+        Assert.That((_settings.Attacks.Enabled, _settings.Attacks.Logs.Single()), Is.EqualTo((true, "docker:proxy")));
+
+        var (server, announced) = Page();
+        var off = await server.CallAsync(Request(new { attacks = new { on = false, logs = Array.Empty<string>() } }), default);
+        Assert.That((off.Status, _settings.Attacks.Enabled, _settings.Diagnostics.Logs.Count), Is.EqualTo((200, false, 0)));
+        Assert.That(announced.Texts.Single(), Does.Contain("No longer watched, changed by ale: attacks"));
+        Assert.That((await server.CallAsync(Request(new { attacks = new { on = true } }), default)).Status, Is.EqualTo(400));
     }
 
     // ---- What the page asks for ----

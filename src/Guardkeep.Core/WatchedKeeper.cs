@@ -47,8 +47,18 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
         try
         {
             if (!change.IsComplete) throw new RejectedException("The change is not complete.");
-            var next = Next(change, change.Kits.Count > 0 ? (await look(cancellation)).Kits : []);
+            var newLogs = change.Attacks is { On: true } attacks ? attacks.Logs.Except(settings.Attacks.Logs).ToList() : [];
+            var found = change.Kits.Count > 0 || newLogs.Count > 0 ? await look(cancellation) : null;
+            var next = Next(change, found?.Kits ?? []);
             List<string> doubts = [], lines = [];
+            foreach (var name in newLogs)
+            {
+                // Only what the scan finds itself, or the settings file names. Otherwise the dashboard could say what is read.
+                if (found!.WebLogs.FirstOrDefault(l => l.Name == name) is { } log) lines.Add($"The log of {ServiceNames.Plain(name)} has {log.Requests} requests from the internet.");
+                else if (list.InFile.Logs.Exists(l => l.Name == name)) doubts.Add($"The log {name} has no requests from the internet that Guardkeep can read.");
+                else throw new RejectedException($"'{Text.OneLine(name, 80)}' is not a web log of this server.");
+            }
+
             foreach (var name in next.Services.Except(settings.Monitor.Services))
             {
                 var what = ServiceNames.Describe(name);
@@ -83,7 +93,7 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
             if (change.IsTrial || (doubts.Count > 0 && !change.Anyway)) return new WatchedAnswer(list.Choices, doubts, lines);
             if (!next.Equals(list.Choices))
             {
-                audit("watched_changed", new { by, change.Services, Websites = change.Websites.Select(w => new { w.Name, w.Url }), change.Disks, change.Kits, change.Certificates, change.Backups, change.Remove, change.Restore });
+                audit("watched_changed", new { by, change.Services, Websites = change.Websites.Select(w => new { w.Name, w.Url }), change.Disks, change.Kits, change.Certificates, change.Backups, change.Attacks, change.Remove, change.Restore });
                 list.Set(next);
             }
 
@@ -204,7 +214,7 @@ public sealed partial class WatchedKeeper(Settings settings, WatchedList list, I
         }
 
         if (ofServices.Count + ofWebsites.Count + ofDisks.Count + ofKits.Count + ofCertificates.Count + ofBackups.Count > Most) throw new RejectedException($"At most {Most} entries can be added here.");
-        return new WatchedChoices { Services = ofServices, Websites = ofWebsites, Disks = ofDisks, Kits = ofKits, Certificates = ofCertificates, Backups = ofBackups, Off = off, IsChosen = true };
+        return new WatchedChoices { Services = ofServices, Websites = ofWebsites, Disks = ofDisks, Kits = ofKits, Certificates = ofCertificates, Backups = ofBackups, Off = off, Attacks = change.Attacks is { } a ? a with { Logs = a.Logs.Distinct().ToList() } : now.Attacks, IsChosen = true };
     }
 
     private static bool CanTest(KitUse use, Kit? kit) => kit?.Restore is not null && use.In.Length > 0;

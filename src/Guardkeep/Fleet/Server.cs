@@ -215,7 +215,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -464,7 +464,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         var others = found.WithoutKnown(settings);
         return new
         {
-            found.Services, found.Notes, Kits = others.Kits.Select(k => new { k.Name, Title = KitTitle(k.Kit) }), Backups = others.Backups.Select(b => new { b.Backup, b.Text, b.IsRecent }),
+            found.Services, found.Notes, found.WebLogs, found.AttackGuard, Kits = others.Kits.Select(k => new { k.Name, Title = KitTitle(k.Kit) }), Backups = others.Backups.Select(b => new { b.Backup, b.Text, b.IsRecent }),
             Websites = visited.Select(v => new { Name = v.Host, Url = $"https://{v.Host}/", v.Visit.Works, v.Visit.Text, Service = found.WebServer ?? "" }),
         };
     }
@@ -493,9 +493,17 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         List<string> doubts = [.. trial.Doubts, .. certificates.Where(c => !c.Works).Select(c => c.Text), .. visits.Where(v => !v.Visit.Works).Select(v => $"The website {v.Name} {v.Visit.Text}.")];
         if (change.IsTrial || (doubts.Count > 0 && !change.Anyway)) return doubts.Count == 0 ? ServerResponse.Of(new { trial.Lines }) : ServerResponse.Conflict with { Message = string.Join(' ', doubts) };
 
+        var before = settings.Attacks.Enabled ? settings.Attacks.Logs : null;
         await watched.ChangeAsync(change with { Anyway = true }, by, cancellation);
         // Somebody who wants to stay unnoticed could take things off the list first.
         Tell("no longer watched", [.. change.Remove.Where(k => !k.StartsWith(WatchedChange.OfDisk, StringComparison.Ordinal)).Select(Named), .. change.Disks.Where(d => !d.Enabled).Select(d => $"disk {d.Path}")], quiet: false);
+        if (change.Attacks is { On: false } && before is not null) Tell("no longer watched", ["attacks"], quiet: false);
+        if (change.Attacks is { On: true } wanted)
+        {
+            Tell("no longer watched for attacks", (before ?? []).Except(wanted.Logs), quiet: false);
+            Tell("now watched for attacks", [.. before is null ? ["logins"] : (List<string>)[], .. wanted.Logs.Except(before ?? [])], quiet: true);
+        }
+
         Tell("other limits", [.. change.Disks.Where(d => d.Enabled).Select(d => $"disk {d.Path}, {DiskLimit(d.Percent, d.FreeGb)}"), .. change.Remove.Where(k => k.StartsWith(WatchedChange.OfDisk, StringComparison.Ordinal)).Select(k => $"disk {WatchedChange.NameOf(k)}, as in the settings file")], quiet: false);
         Tell("now watched", [.. change.Services, .. change.Websites.Select(w => w.Name), .. change.Kits, .. change.Certificates.Select(c => $"certificate of {c}"), .. change.Backups.Select(b => $"backup {b.Name}"), .. change.Restore.Select(Named)], quiet: true);
         foreach (var key in (List<string>)[.. change.Services.Select(n => WatchedChange.OfService + n), .. change.Websites.Select(n => WatchedChange.OfWebsite + n.Name), .. change.Kits.Select(n => WatchedChange.OfKit + n), .. change.Backups.Select(n => WatchedChange.OfBackup + n.Name)]) news?.Close(key);
@@ -567,6 +575,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Kits = settings.AllKitPlaces().Select(p => new { p.Name, p.Kit.Title, CanRestore = p.Kit.Restore is not null && p.Use.In.Length > 0, IsAdded = settings.AddedKitPlaces().Contains(p) }),
             Certificates = monitor.Certificates.Enabled ? monitor.CertificateSites().Select(c => new { c.Name, IsAdded = choices.Certificates.Contains(c.Name) }) : null,
             Backups = monitor.Backups.Select(b => new { b.Name, b.Path, b.Files, b.MaxAgeHours, HasTest = b.Test is not null, IsAdded = choices.Backups.Any(c => c.Name == b.Name) }),
+            Attacks = new { IsOn = settings.Attacks.Enabled, settings.Attacks.Logs, Problem = settings.Attacks.Enabled ? Text.OneLine(attacks?.Problem ?? "", 300) : "" },
             // Without the keys: this also goes to hubs that may only look, and to phones.
             Jobs = jobs?.All.Select(j => new { j.Id, j.Name, j.EveryMinutes, j.LateMinutes, j.LastAt, j.LastCode, j.HasFailed, IsLate = DateTimeOffset.UtcNow > j.DueAt }),
             New = (news?.Open ?? []).Where(n => monitor.ChangeOnDashboard),

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Guardkeep.Attacks;
 using Guardkeep.Kits;
 using Guardkeep.Platform;
 using Guardkeep.Watches;
@@ -22,15 +23,22 @@ public sealed record WatchedChoices
     /// <summary>What the settings file names and is not wanted, as in <see cref="WatchedChange.Remove"/>.</summary>
     public IReadOnlyList<string> Off { get; init; } = [];
 
+    /// <summary>Null: as the settings file says.</summary>
+    public WatchedAttacks? Attacks { get; init; }
+
     /// <summary>Whether a person looked through it once.</summary>
     public bool IsChosen { get; init; }
 
-    internal bool IsComplete => Services is not null && Websites is not null && Disks is not null && Kits is not null && Certificates is not null && Backups is not null && Off is not null;
+    internal bool IsComplete => Services is not null && Websites is not null && Disks is not null && Kits is not null && Certificates is not null && Backups is not null && Off is not null && Attacks is null or { Logs: not null };
 
     public bool Equals(WatchedChoices? other) => other is not null && JsonSerializer.Serialize(this) == JsonSerializer.Serialize(other);
 
     public override int GetHashCode() => HashCode.Combine(Services.Count, Websites.Count, Off.Count, IsChosen);
 }
+
+/// <summary>Whether to look for attacks in the logins, and in which web logs. See <see cref="AttackSettings"/>.</summary>
+/// <param name="Logs">Names from <c>diagnostics.logs</c>, or containers as <c>docker:name</c>.</param>
+public sealed record WatchedAttacks(bool On, IReadOnlyList<string> Logs);
 
 /// <param name="Contains">Optional: a text that the page must contain.</param>
 /// <param name="Service">Optional: the watched service that serves it.</param>
@@ -74,6 +82,9 @@ public sealed record WatchedChange
     public IReadOnlyList<string> Certificates { get; init; } = [];
     public IReadOnlyList<WatchedBackup> Backups { get; init; } = [];
 
+    /// <summary>Null: no change. It replaces what was chosen before.</summary>
+    public WatchedAttacks? Attacks { get; init; }
+
     /// <summary>One of the kinds below, and the name.</summary>
     public IReadOnlyList<string> Remove { get; init; } = [];
 
@@ -86,7 +97,7 @@ public sealed record WatchedChange
     /// <summary>Only look whether it is allowed and works.</summary>
     public bool IsTrial { get; init; }
 
-    public bool IsComplete => Full(Services) && Full(Websites) && Full(Disks) && Full(Kits) && Full(Certificates) && Full(Backups) && Full(Remove) && Full(Restore)
+    public bool IsComplete => Full(Services) && Full(Websites) && Full(Disks) && Full(Kits) && Full(Certificates) && Full(Backups) && Full(Remove) && Full(Restore) && (Attacks is null || Full(Attacks.Logs))
         && Websites.All(w => w is { Name: not null, Url: not null, Contains: not null, Service: not null }) && Disks.All(d => d.Path is not null) && Backups.All(b => b is { Name: not null, Path: not null, TestWith: not null } && Full(b.Files));
 
     private static bool Full<T>(IReadOnlyList<T>? list) where T : class => list?.Contains(null!) == false;
@@ -109,6 +120,12 @@ public sealed record FoundHere(IReadOnlyList<string> Services, IReadOnlyList<str
     /// <summary>Applications that a kit knows.</summary>
     public IReadOnlyList<KitUse> Kits { get; init; } = [];
     public IReadOnlyList<FoundBackup> Backups { get; init; } = [];
+
+    /// <summary>Those that could be searched for attacks.</summary>
+    public IReadOnlyList<FoundWebLog> WebLogs { get; init; } = [];
+
+    /// <summary>Another program that watches for attacks here, or empty.</summary>
+    public string AttackGuard { get; init; } = "";
 
     /// <summary>Without what the settings file or the dashboard names already, wanted or not.</summary>
     public FoundHere WithoutKnown(Settings settings)
@@ -174,7 +191,7 @@ public sealed class WatchedList
     public WatchedList(Settings settings, string? path)
     {
         (_settings, _monitor, _path) = (settings, settings.Monitor, path);
-        _monitor.InFile ??= new WatchedInFile(_monitor.Services, _monitor.Websites, _monitor.Disks, _monitor.Backups);
+        _monitor.InFile ??= new WatchedInFile(_monitor.Services, _monitor.Websites, _monitor.Disks, _monitor.Backups, settings.Diagnostics.Logs, new WatchedAttacks(settings.Attacks.Enabled, settings.Attacks.Logs));
         Choices = (path is null || !_monitor.ChangeOnDashboard ? null : OwnFile.Read<WatchedChoices>(path)) is { IsComplete: true } kept ? kept : new WatchedChoices();
         Apply();
     }
@@ -228,13 +245,26 @@ public sealed class WatchedList
 
         _monitor.CertificatesOff = Choices.Off.Where(k => k.StartsWith(WatchedChange.OfCertificate, StringComparison.Ordinal)).Select(WatchedChange.NameOf).ToHashSet(StringComparer.Ordinal);
         _monitor.AddedCertificates = Choices.Certificates.Select(c => new WebsiteSettings { Name = c, Url = $"https://{c}/" }).ToList();
+        ApplyAttacks();
         // A kit that a later version no longer has is left out.
         _settings.AddedKits = Choices.Kits.Where(u => !_settings.Kits.Exists(k => k.Name == u.Name)).Select(u => (Use: u, Kit: KitFiles.BuiltIn.FirstOrDefault(k => k.Name == u.Kit))).Where(p => p.Kit is not null).Select(p => new KitPlace(p.Use, p.Kit!)).ToList();
         _monitor.AddedWatches = [.. backups.Select(b => $"backup:{b.Name}"), .. backups.Select(b => $"{RestoreWatch.Name}:{b.Name}"), .. Choices.Certificates.Select(c => $"certificate:{c}"), .. newSites.Select(w => $"certificate:{w.Name}"), .. _settings.AddedKits.Select(k => $"kit:{k.Name}")];
+    }
+
+    /// <summary>A log that is gone from the settings file since then is left out.</summary>
+    private void ApplyAttacks()
+    {
+        var chosen = Choices.Attacks ?? InFile.Attacks;
+        var added = chosen.Logs.Where(l => ServiceNames.IsContainer(l) && !InFile.Logs.Exists(f => f.Name == l)).Distinct().ToList();
+        // The AI needs the log too, to look into an attack.
+        _settings.Diagnostics.AddedLogs = added.ToHashSet(StringComparer.Ordinal);
+        _settings.Diagnostics.Logs = [.. InFile.Logs, .. added.Select(l => new NamedPath { Name = l, Path = l })];
+        _settings.Attacks.Logs = chosen.Logs.Where(l => _settings.Diagnostics.Logs.Exists(n => n.Name == l)).ToList();
+        _settings.Attacks.Enabled = chosen.On;
     }
 
     internal static bool SameName(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>What the settings file alone names.</summary>
-public sealed record WatchedInFile(List<string> Services, List<WebsiteSettings> Websites, List<DiskSettings> Disks, List<BackupSettings> Backups);
+public sealed record WatchedInFile(List<string> Services, List<WebsiteSettings> Websites, List<DiskSettings> Disks, List<BackupSettings> Backups, List<NamedPath> Logs, WatchedAttacks Attacks);

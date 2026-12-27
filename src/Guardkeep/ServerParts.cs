@@ -28,12 +28,8 @@ internal static class ServerParts
     private static IEnumerable<IProbe> Probes(IServiceProvider services, Settings settings)
     {
         yield return Create<ServiceProbe>(services);
-        if (settings.Diagnostics.Logs.Count > 0)
-        {
-            yield return Create<LogProbe>(services);
-            yield return Create<TopClientsProbe>(services);
-        }
-
+        yield return Create<LogProbe>(services);
+        yield return Create<TopClientsProbe>(services);
         if (settings.Diagnostics.Directories.Count > 0) yield return Create<DirectorySizeProbe>(services);
         if (settings.Harness.AppSettings.Count > 0) yield return Create<AppSettingProbe>(services);
         yield return Create<ContainerUsageProbe>(services);
@@ -61,7 +57,7 @@ internal static class ServerParts
 
         if (WatchesSecurity(settings)) yield return services.GetRequiredService<SecurityWatch>();
         if (settings.Monitor.WebErrors.Enabled)
-            foreach (var log in settings.Diagnostics.Logs) yield return ActivatorUtilities.CreateInstance<WebErrorsWatch>(services, log, settings.Monitor.WebErrors);
+            foreach (var log in settings.Diagnostics.Logs.Where(l => !settings.Diagnostics.IsAddedLog(l.Name))) yield return ActivatorUtilities.CreateInstance<WebErrorsWatch>(services, log, settings.Monitor.WebErrors);
         foreach (var watch in KitParts.Watches(settings, services.GetRequiredService<KitRunner>())) yield return watch;
     }
 
@@ -115,6 +111,16 @@ internal static class ServerParts
 
     private static bool WatchesSecurity(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.Security.Enabled;
 
+    private static async Task<FoundHere> LookAsync(IServiceProvider services, CancellationToken cancellation)
+    {
+        var found = await new ServerScan(services.GetRequiredService<IProcessRunner>(), services.GetRequiredService<DockerClient>()).LookAsync(cancellation);
+        return found with
+        {
+            WebLogs = await services.GetRequiredService<WebLogFinder>().FindAsync(found.Services, cancellation),
+            AttackGuard = found.Services.Intersect(SetupCommand.AttackGuards).FirstOrDefault() ?? "",
+        };
+    }
+
     private static bool WatchesUnits(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.System is { Enabled: true, FailedUnits: true } && FailedUnitsWatch.HasSystemd;
 
     public static void Add(IServiceCollection services, Settings settings, string data)
@@ -123,7 +129,7 @@ internal static class ServerParts
         // At once, before anything reads what is watched.
         services.AddSingleton(new WatchedList(settings, Path.Combine(data, "watched.json")));
         services.AddSingleton(p => new WatchedKeeper(settings, p.GetRequiredService<WatchedList>(), p.GetRequiredService<IServiceManager>(),
-            new ServerScan(p.GetRequiredService<IProcessRunner>(), p.GetRequiredService<DockerClient>()).LookAsync, p.GetRequiredService<AuditLog>().Write, (use, c) => KitParts.TryAsync(use, p.GetRequiredService<KitRunner>(), c), p.GetRequiredService<RestoreTests>()));
+            c => LookAsync(p, c), p.GetRequiredService<AuditLog>().Write, (use, c) => KitParts.TryAsync(use, p.GetRequiredService<KitRunner>(), c), p.GetRequiredService<RestoreTests>()));
         services.AddSingleton(p => new RestoreTests(settings, p.GetRequiredService<DockerClient>(), TimeProvider.System, Path.Combine(data, "restores.json"), p.GetRequiredService<AuditLog>().Write));
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton(new DockerClient(DockerClient.CreateClient())).AddSingleton<LogReader>();
@@ -146,7 +152,7 @@ internal static class ServerParts
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<BlockList>(p, Path.Combine(data, "blocks.json")));
         if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, BlockAddressAction>();
         AddMoreActions(services, settings);
-        services.AddSingleton<Harness>().AddSingleton<AttackReader>();
+        services.AddSingleton<Harness>().AddSingleton<AttackReader>().AddSingleton<WebLogFinder>();
         services.AddSingleton(p => new Timeline(EventSources(p, settings), Directory.CreateDirectory(Path.Combine(data, "timeline")).FullName, TimeProvider.System,
             m => p.GetRequiredService<ILogger<Timeline>>().LogWarning("Some changes on this server are not known. {Problem}", m)));
         services.AddSingleton(p => Board(p, Watches(p, settings, data), () => MovingWatches(p, settings, data), () => p.GetRequiredService<StoppedServices>().Names));

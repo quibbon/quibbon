@@ -255,6 +255,9 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.35.0:** look at "Watched" on each server. It now says whether Guardkeep looks for attacks there, and can switch it on. A server that was set up
+beside fail2ban, CrowdSec or Homunculus.Sec, or before version 0.6.0, does not look for them. An alert about an attack also has a button to block the address.
+
 **From 0.34.0 or older:** reload the dashboard once in the browser after the update. From 0.34.1 on, an open page does that by itself.
 
 **From a version before 0.33.0:** nothing to do. The page "All servers" can now show the servers in groups, and make status pages for customers.

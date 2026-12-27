@@ -763,7 +763,7 @@ function showWatched(card) {
     const lines = list.filter(e => e.key.startsWith(kind));
     return el('section', { class: 'card' }, el('h2', {}, title), lines.length === 0 ? el('p', { class: 'quiet' }, none) : el('ul', { class: 'items watch' }, lines.map(line)));
   };
-  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.mayChange, w.new, w.jobs, Math.floor(Date.now() / 60000)], () => [
+  show('content', [at, list, picks.of, may, looking, told[card.name], look?.notes, w.attacks, look?.webLogs, attackPick, w.mayChange, w.new, w.jobs, Math.floor(Date.now() / 60000)], () => [
     el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'What is watched here'), may ? el('div', { class: 'row' },
       el('button', { class: 'small', 'data-k': 'look', disabled: looking !== '', onclick: () => lookAround(card.name) }, looking === card.name ? 'Looking…' : 'Look for more'),
       el('button', { class: 'small', 'data-k': 'add-watch', onclick: addWatch }, 'Add by name')) : null),
@@ -778,12 +778,45 @@ function showWatched(card) {
     newThings(card),
     el('div', { class: 'pair' }, part('Services and containers', 'service:', 'None yet.'), part('Websites', 'website:', 'None yet.')),
     w.disks ? el('div', { class: 'pair' }, part('Disks', 'disk:', 'None seen yet.'), part('Databases and other applications', 'kit:', 'None yet. "Look for more" finds what a kit knows, such as PostgreSQL, MySQL and Redis.')) : null,
+    attackCard(card, may),
     jobList(card, may),
     w.disks ? el('div', { class: 'pair' }, part('Backup folders', 'backup:', 'None yet. Add the folder in which your backups end up, and you hear when no new file comes.'), w.certificates ? part('Certificates', 'certificate:', 'None yet. Those of websites with https appear by themselves.') : null) : null,
     el('p', { class: 'quiet' }, w.disks ? 'Log files, and what may be done without asking, are in the settings file on the server.' : 'Update this server to choose here also disks, databases, certificates and backups.')]);
 }
 
 const times = minutes => minutes % 1440 === 0 ? count(minutes / 1440, 'day') : minutes % 60 === 0 ? count(minutes / 60, 'hour') : count(minutes, 'minute');
+
+let attackPick = null;
+const logName = name => name.replace(/^docker:/, '');
+
+// Whether anybody looks for attacks here. Off by itself where another program does that already.
+function attackCard(card, may) {
+  const a = state.watched.attacks, look = looks[card.name], pick = attackPick?.server === card.name ? attackPick : null, isLooking = looking === card.name;
+  if (!a) return null;
+  const open = () => { attackPick = { server: card.name, logs: null }; lookAround(card.name); };
+  const close = () => { attackPick = null; showWatched(card); };
+  const save = async (e, attacks) => {
+    e.currentTarget.disabled = true;
+    const wrong = await changeWatched(card.name, { attacks });
+    if (wrong) told[card.name] = { isWrong: true, text: `Nothing was changed. ${wrong}` };
+    attackPick = null;
+    delete looks[card.name];
+    await refresh();
+  };
+  const found = look?.webLogs ?? [], offered = [...found, ...a.logs.filter(l => !found.some(f => f.name === l)).map(name => ({ name, requests: 0 }))];
+  const chosen = pick?.logs ?? (a.isOn && a.logs.length > 0 ? a.logs : found.map(f => f.name));
+  const choose = (name, on) => { attackPick = { server: card.name, logs: on ? [...chosen, name] : chosen.filter(l => l !== name) }; showWatched(card); };
+  return el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Attacks'), may && !pick ? el('div', { class: 'row' }, el('button', { class: a.isOn ? 'small' : 'small primary', 'data-k': 'attacks', disabled: looking !== '', onclick: open }, a.isOn ? 'Choose web logs' : 'Switch on'),
+    a.isOn ? el('button', { class: 'small', 'data-k': 'attacks-off', onclick: e => { if (confirm(`Stop looking for attacks on ${labelOf(card)}? You no longer hear of password guessing, scanners and floods.`)) save(e, { on: false, logs: a.logs }); } }, 'Switch off') : null) : null),
+    a.isOn ? el('p', {}, `${product} looks for password guessing in the logins`, a.logs.length > 0 ? `, and for scanners and floods in the web logs of ${a.logs.map(logName).join(', ')}.` : '. No web log is chosen, so scanners and floods are not noticed.')
+      : el('p', { class: 'warn' }, `${product} does not look for attacks on this server, so you do not hear of password guessing, scanners and floods from it.`),
+    a.problem ? el('p', { class: 'bad' }, `The last search did not work: ${a.problem}`) : null,
+    !pick ? null : isLooking || !look ? el('p', { class: 'quiet', role: 'status' }, isLooking ? 'Looking for web logs…' : 'The logs could not be read.') : [
+      look.attackGuard ? el('p', {}, `${look.attackGuard} watches for attacks here too. With both, you hear of most attacks twice.`) : null,
+      offered.length === 0 ? el('p', { class: 'quiet' }, 'No web log with visitors from the internet was found, so only the logins are watched.') : [el('p', { class: 'quiet' }, 'The logins are always watched. Search these web logs too:'),
+        offered.map(l => el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: chosen.includes(l.name), 'data-k': `log ${l.name}`, onclick: e => choose(l.name, e.target.checked) }), el('span', {}, logName(l.name), el('span', { class: 'quiet' }, ` · ${l.requests > 0 ? `${count(l.requests, 'recent request')} from the internet` : 'no recent request from the internet'}`))))]],
+    pick && !isLooking ? el('div', { class: 'row after' }, look ? el('button', { class: 'primary', 'data-k': 'attacks-save', onclick: e => save(e, { on: true, logs: chosen }) }, a.isOn ? 'Save' : 'Watch for attacks') : null, el('button', { 'data-k': 'attacks-close', onclick: close }, 'Cancel')) : null);
+}
 
 function jobList(card, may) {
   const jobs = state.watched.jobs;
@@ -957,7 +990,8 @@ function showMessages(card) {
 
 function showSafety(card) {
   const may = mayChange(card), changes = state.changes ?? [];
-  show('content', [at, state.blocks, state.blockingProblem, changes, state.actions, may], () => [
+  show('content', [at, state.blocks, state.blockingProblem, changes, state.actions, may, state.watched?.attacks], () => [
+    state.watched?.attacks?.isOn === false ? el('p', { class: 'notice' }, `${product} does not look for attacks on this server. `, el('a', { href: link(card.name, 'watched') }, 'Switch it on under "Watched"')) : null,
     el('section', { class: 'card' }, el('h2', {}, 'Blocked addresses'), state.blockingProblem && !state.isBlockingBroken ? el('p', { class: 'warn' }, state.blockingProblem) : null, state.blocks.length === 0 ? el('p', { class: 'quiet' }, `${product} blocks no address at the moment.`) : el('ul', { class: 'items' }, state.blocks.map(b => el('li', {},
       el('span', {}, b.address, el('span', { class: 'quiet' }, ` until ${time(b.until)}`)), may ? el('button', { class: 'small', onclick: e => act(e, card.name, `/blocks/${encodeURIComponent(b.address)}/remove`) }, 'Unblock') : null)))),
     changes.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'What you can take back'), el('ul', { class: 'items' }, changes.map(c => el('li', {},

@@ -17,7 +17,7 @@ public static class SetupCommand
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Programs that watch for attacks themselves.</summary>
-    private static readonly string[] AttackGuards = ["homunculus-sec", "fail2ban", "crowdsec"];
+    internal static readonly string[] AttackGuards = ["homunculus-sec", "fail2ban", "crowdsec"];
 
     /// <param name="ask">Whether a person is there to answer.</param>
     public static async Task<int> RunAsync(string path, bool ask, CancellationToken cancellation)
