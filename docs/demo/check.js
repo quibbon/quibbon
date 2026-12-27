@@ -1,0 +1,79 @@
+'use strict';
+// Opens every page and every dialog of the dashboard in the demo, wide and narrow, light and dark. It fails when a script fails, when the rules for
+// the browser stop something, or when something is wider than the screen. It needs Playwright (npm install -g playwright).
+//   node docs/demo/check.js [folder for pictures]
+const path = require('path'), fs = require('fs'), { spawn, execSync } = require('child_process');
+const { chromium } = require(path.join(execSync('npm root -g').toString().trim(), 'playwright'));
+const port = 5097, base = `http://127.0.0.1:${port}`, night = '2026-03-12T01:13:20Z', out = process.argv[2];
+
+const pages = ['fleet', 'fleet/problems', 'fleet/pages', 'fleet/week', 'fleet/overview/fleet/demo-question', 'local', 'media', 'media/problems/media/demo-reboot', 'shop/problems/shop/demo-old',
+  ...['overview', 'problems', 'changes', 'tasks', 'watched', 'messages', 'safety', 'problems/shop/demo-shop'].map(t => `shop/${t}`)];
+const onPhone = ['fleet', 'fleet/problems', 'fleet/settings', 'shop', 'shop/problems', 'shop/changes', 'shop/tasks', 'shop/watched', 'shop/messages', 'shop/safety', 'shop/problems/shop/demo-shop', 'media/problems/media/demo-reboot'];
+const button = (page, name) => page.getByRole('button', { name, exact: true }).first();
+const choose = async (page, menu, item) => { await button(page, menu).click(); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+/** What opens each dialog, and its title. */
+const dialogs = [
+  ['fleet', 'Change groups', 'Groups of servers'], ['fleet', 'Look for updates', 'Install security updates'], ['fleet/pages', 'Add a page', 'Add a status page'], ['fleet/pages', 'Change', 'Change the status page'],
+  ['shop/problems', 'Add a note', 'Add a note for the AI'], ['shop/problems', 'Manage', 'What Guardkeep remembers'], ['shop/problems', 'Forget', 'Delete this note?'], ['shop/tasks', 'New task', 'New scheduled task'],
+  ['shop/tasks', p => choose(p, 'More for Morning look at the orders', 'Change'), 'Change the task'], ['shop/watched', 'Add by name', 'Watch something else'], ['shop/watched', 'Expect a job', 'Expect a job'],
+  ['shop/watched', p => choose(p, 'More for Nightly import of prices', 'Change'), 'Change the job'], ['shop/watched', p => choose(p, 'More for /', 'Limit'), 'Limit of the disk /'], ['shop/watched', 'Switch off', 'Stop looking for attacks?'],
+  ['shop/safety', 'Remove from the hub', 'Remove shop from the hub?'], ['shop/problems/shop/demo-shop', p => choose(p, 'More', 'Add a note for the AI'), 'Add a note for the AI'],
+  ['shop', async p => { await p.keyboard.press('Control+k'); await p.keyboard.type('why is it slow'); }, 'Ask the AI, or jump to a server'], ['fleet', p => p.locator('.side').getByRole('button', { name: 'Add a server' }).click(), 'Add a server'],
+];
+
+(async () => {
+  const server = spawn(process.execPath, [path.join(__dirname, 'serve.js')], { env: { ...process.env, PORT: port, DEMO_NOW: night, DEMO_MANUAL: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise(r => server.stdout.once('data', r));
+  const browser = await chromium.launch(), wrong = [];
+  if (out) fs.mkdirSync(out, { recursive: true });
+  const kinds = [['wide', { viewport: { width: 1440, height: 900 } }, '/', pages], ['narrow', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, '/', pages], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, '/phone', onPhone]];
+  try {
+    await Promise.all(kinds.flatMap(([kind, options, start, list]) => ['light', 'dark'].map(async colorScheme => {
+      const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Berlin', colorScheme, ...options }), page = await context.newPage();
+      let where = '';
+      const say = text => wrong.push(`${kind} ${colorScheme} ${where}: ${text}`);
+      page.on('pageerror', e => say(e.message));
+      // The browser itself reports an answer that is not 200, such as the demo's "this is only a demo".
+      page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) say(m.text()); });
+      page.setDefaultTimeout(8000);
+      await page.clock.install({ time: new Date(night) });
+      const open = async address => {
+        where = address;
+        await page.goto('about:blank');
+        await page.goto(`${base}${start}#${address}`);
+        await page.locator('.page > *').first().waitFor();
+        await page.waitForTimeout(250);
+      };
+      const look = async name => {
+        const over = await page.evaluate(() => {
+          const width = document.documentElement.clientWidth, isInside = e => { for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX)) return true; return false; };
+          return [document.documentElement.scrollWidth > width ? `the page is ${document.documentElement.scrollWidth} wide` : null,
+            ...[...document.querySelectorAll('body *')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 1 && getComputedStyle(e).visibility !== 'hidden' && b.right > width + 1 && !isInside(e); }).map(e => `${e.tagName} "${e.textContent.trim().slice(0, 40)}" goes out of the screen`)].filter(Boolean).slice(0, 3);
+        });
+        over.forEach(say);
+        if (out) await page.screenshot({ path: path.join(out, `${kind}-${colorScheme}-${name.replaceAll('/', '_')}.png`), fullPage: !name.startsWith('dialog') });
+      };
+      for (const address of list) {
+        try { await open(address); await look(address); } catch (e) { say(e.message.split('\n')[0]); }
+      }
+      if (kind !== 'phone') for (const [i, [address, how, title]] of dialogs.entries()) {
+        if (kind === 'narrow' && address === 'fleet' && title === 'Add a server') continue;
+        try {
+          await open(address);
+          if (typeof how === 'string') await button(page, how).click(); else await how(page);
+          where = `${address}, ${title}`;
+          await page.locator('dialog[open]').and(page.getByRole(/\?$/.test(title) ? 'alertdialog' : 'dialog', { name: title })).waitFor();
+          await page.waitForTimeout(150);
+          await look(`dialog-${i}`);
+          await page.keyboard.press('Escape');
+          await page.locator('dialog[open]').waitFor({ state: 'detached' });
+        } catch (e) { say(e.message.split('\n')[0]); }
+      }
+      await context.close();
+    })));
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+  if (wrong.length > 0) { console.error([...new Set(wrong)].join('\n')); process.exitCode = 1; } else console.log('Every page and dialog works.');
+})().catch(e => { console.error(e); process.exitCode = 1; });

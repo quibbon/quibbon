@@ -1,13 +1,18 @@
 'use strict';
 // The real dashboard with invented servers behind it, for screenshots and for a look without installing anything:
 //   node docs/demo/serve.js        then open http://127.0.0.1:5099
-// Every name, address and number in here is made up. Nothing is measured and nothing is run. It needs only Node.js.
+// Every name, address and number in here is made up. Nothing is measured and nothing is run. It needs only Node.js,
+// and builds the dashboard first.
 //
 // The story: at night, the reports of a small shop leave transactions open until its database has no connection left, and the shop is down.
 // Approve the fix, and it recovers. "Reset" is http://127.0.0.1:5099/demo/reset, and /demo/quiet has no problem at all.
 
-const http = require('http'), fs = require('fs'), path = require('path');
-const root = path.join(__dirname, '../../src/Guardkeep/wwwroot');
+const http = require('http'), fs = require('fs'), path = require('path'), { execSync } = require('child_process');
+const root = path.join(__dirname, '../../src/Guardkeep/wwwroot'), web = path.join(__dirname, '../../src/Guardkeep.Web'), built = path.join(web, 'dist');
+if (!fs.existsSync(path.join(web, 'node_modules'))) execSync('npm ci', { cwd: web, stdio: 'ignore' });
+execSync('npm run build', { cwd: web, stdio: ['ignore', 'ignore', 'inherit'] });
+// The same rules for the browser as from the real server, so that nothing works here that would not work there.
+const rules = /ContentSecurityPolicy = "([^"]+)"/.exec(fs.readFileSync(path.join(root, '../Dashboard.cs'), 'utf8'))[1];
 const port = Number(process.env.PORT || 5099);
 const version = /<Version>([^<]+)/.exec(fs.readFileSync(path.join(__dirname, '../../Directory.Build.props'), 'utf8'))[1];
 // DEMO_NOW sets the clock, so that pictures always show the same time.
@@ -77,6 +82,16 @@ function investigation() {
   };
 }
 
+// What else can be opened.
+const others = {
+  'demo-reboot': () => ({ ...updates, openedAt: ago(60 * 30), proposals: [], tokens: null, diagnosis: { summary: 'The server runs an older kernel than the one that is installed. Restart it when nobody needs it.', cause: 'A new kernel came with the updates of yesterday. It is only used after a restart.', severity: 'low', steps: [{ text: 'Restart the server in the evening. The photos are away for about a minute.', command: 'sudo systemctl reboot' }] },
+    entries: [{ at: ago(60 * 30), kind: 'problem', title: 'The server needs a reboot', text: 'Packages that ask for it: linux-image-7.0.0-18-generic' }] }),
+  'demo-old': () => ({ id: 'demo-old', ruleKey: 'watch:updates', title: 'Security updates are not installed', state: 'resolved', isProblem: true, openedAt: ago(60 * 52), resolvedAt: ago(60 * 21), tokens: null, diagnosis: null,
+    entries: [{ at: ago(60 * 52), kind: 'problem', title: 'Security updates are not installed', text: '4 security updates wait for more than a day.' }, { at: ago(60 * 21), kind: 'action', title: 'install_security_updates, approved by dashboard: done', text: 'nginx, nginx-common, libssl3t64 and openssl were updated.' }, { at: ago(60 * 21), kind: 'note', title: '', text: 'The problem is gone.' }],
+    proposals: [{ id: 'p0', action: 'install_security_updates', preview: 'Install 4 security updates: nginx, nginx-common, libssl3t64, openssl.', estimate: '', reason: 'They close known holes.', state: 'succeeded', result: '4 packages were updated.', helped: true }] }),
+  'demo-question': () => ({ id: 'demo-question', title: 'Is anything unusual on any server this week?', state: 'answered', openedAt: ago(60 * 9), ruleKey: null, proposals: [], tokens: { answers: 3, input: 8120, output: 311, isEstimated: false }, entries: [{ at: ago(60 * 9), kind: 'person', title: '', text: 'Is anything unusual on any server this week?' }],
+    diagnosis: { summary: 'Two things stand out:\n\n- The disk of `media` grows by about 81 GB a day and is full in about 9 days.\n- `staging` was away for more than a day last week.\n\nThe other servers look as usual.', cause: '', severity: 'low', steps: [] } }),
+};
 const updates = { id: 'demo-reboot', ruleKey: 'watch:reboot', title: 'The server needs a reboot', openedAt: '', state: 'needsYou', isSilent: true, canBeSilent: true };
 const problemsOf = name => name === 'shop' && stage !== 'quiet' && stage !== 'resolved' ? [trouble()] : name === 'media' ? [{ ...updates, openedAt: ago(60 * 30) }] : [];
 
@@ -162,7 +177,7 @@ const trends = name => {
     const used = name === 'media' ? total - m.free - left / 24 * m.free / 9.2 * (left < 240 ? 1 : .4) - (left < 240 ? 0 : 10 * m.free / 9.2 * .6) : total - m.free - left * total * .00004 + (k % 168) * total * .0002;
     return isAway ? null : {
       at: new Date((first + k) * 36e5).toISOString(), cpu: Math.min(100, c * busy * 1.4), highestCpu: Math.min(100, c * busy * 1.4 + 30), memory: Math.min(100, memory[k]), networkIn: m.down * busy * load[k], networkOut: m.up * busy * load[k],
-      disks: { '/': { usedBytes: Math.max(0, used), totalBytes: total } }, websites: name === 'shop' ? { 'shop.example.com': { checks: 240, up: k === 260 ? 188 : 240, ms: 110 + 20 * load[k] } } : {},
+      disks: { '/': { usedBytes: Math.max(0, used), totalBytes: total } }, websites: { shop: { 'shop.example.com': { checks: 240, up: k === 260 ? 188 : 240, ms: 110 + 20 * load[k] } }, mail: { 'webmail.example.com': { checks: 240, up: 240, ms: 90 + 10 * load[k] } }, media: { 'photos.example.org': { checks: 240, up: k > 410 && k < 414 ? 90 : 240, ms: 200 + 20 * load[k] } } }[name] ?? {},
     };
   }).filter(Boolean);
 };
@@ -199,24 +214,26 @@ const setStage = to => {
 };
 const later = (seconds, to, from) => setTimeout(() => { if (stage === from) setStage(to); }, seconds * 1000).unref();
 
-const types = { '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
+const types = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const page = isPhone => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replaceAll('{product}', 'Guardkeep').replaceAll('{source}', 'https://github.com/algiro/guardkeep');
-  // There is no passkey here, so this stands in for phone.js.
-  return isPhone ? html.replace('<body>', '<body class="phone">').replace('<script src="/app.js"></script>', '<script src="/app.js"></script><script src="/demo/phone.js"></script>') : html;
+  return isPhone ? html.replace('<body>', '<body class="phone">').replace('<script type="module"', '<script src="/demo/phone.js"></script><script type="module"') : html;
 };
 
 http.createServer((request, response) => {
-  const send = (status, body, type = 'application/json') => { response.writeHead(status, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store' }); response.end(typeof body === 'string' ? body : JSON.stringify(body)); };
+  const send = (status, body, type = 'application/json; charset=utf-8') => { response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Security-Policy': rules }); response.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   const url = new URL(request.url, 'http://demo').pathname, parts = url.split('/').map(decodeURIComponent);
   request.resume();
-  if (url === '/' || url === '/phone') return send(200, page(url === '/phone'), 'text/html');
-  if (url === '/demo/phone.js') return send(200, "phone = { decide: (server, path) => call(on(server, path), {}), showLogin() {} };\nrefresh();\n", 'text/javascript');
+  if (url === '/' || url === '/phone') return send(200, page(url === '/phone'), 'text/html; charset=utf-8');
+  // There is no passkey here, so this signs for one.
+  if (url === '/demo/phone.js') return send(200, "navigator.credentials.get = async () => ({ toJSON: () => ({}) });\n", types['.js']);
   if (parts[1] === 'demo') {
     if (parts[2] === 'reset') { opened = now() - 3 * 60000; stage = 'waiting'; } else if (['quiet', 'found', 'investigating', 'waiting', 'running', 'verifying', 'resolved'].includes(parts[2])) setStage(parts[2]); else return send(404, {});
     return send(200, { stage });
   }
-  if (['/app.css', '/app.js', '/icon.svg'].includes(url)) return send(200, fs.readFileSync(path.join(root, url), 'utf8'), types[path.extname(url)]);
+  if (['/icon.svg', '/worker.js'].includes(url)) return send(200, fs.readFileSync(path.join(root, url)), types[path.extname(url)]);
+  if (['/app.css', '/app.js', '/inter-latin-wght-normal.woff2'].includes(url)) return send(200, fs.readFileSync(path.join(built, url)), types[path.extname(url)]);
+  if (url === '/api/push' && request.method === 'GET') return send(200, { publicKey: '', on: false });
   if (url === '/api/servers') return send(200, servers());
   if (url === '/api/week/plan' && request.method === 'GET') return send(200, { isOn: true, day: 'monday', at: '08:00' });
   if (url === '/api/status' && request.method === 'GET') return send(200, statusPages);
@@ -225,9 +242,10 @@ http.createServer((request, response) => {
     if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});
     if (parts[4] === 'trends') return send(200, trends(parts[3]));
     if (parts[4] === 'timeline') return send(200, timeline(parts[3]));
-    if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, investigation()) : send(404, {});
+    if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, investigation()) : others[parts[5]] ? send(200, others[parts[5]]()) : send(404, {});
   }
   if (parts[2] === 'servers' && parts[6] === 'proposals' && request.method === 'POST') {
+    if (parts[8] === 'confirm') return send(200, { ticket: 'demo', options: '{"challenge":"AAAA"}' });
     if (stage !== 'waiting') return send(409, {});
     if (parts[8] !== 'approve') return send(409, { message: 'Only approving is part of the demo.' });
     setStage('running');

@@ -21,6 +21,41 @@
     <ProjectReference Include="..\Guardkeep.Core\Guardkeep.Core.csproj" />
   </ItemGroup>
 
+  <!-- The dashboard is written with Svelte, in src/Guardkeep.Web. It is built together with Guardkeep, only when something in it changed. -->
+  <PropertyGroup>
+    <WebFolder>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../Guardkeep.Web/'))</WebFolder>
+    <WebPackages>$(WebFolder)node_modules/.package-lock.json</WebPackages>
+  </PropertyGroup>
+
+  <Target Name="InstallWebPackages" Inputs="$(WebFolder)package.json;$(WebFolder)package-lock.json;$(WebFolder).npmrc" Outputs="$(WebPackages)">
+    <Exec Command="npm --version" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="NpmExitCode" />
+    </Exec>
+    <Error Condition="'$(NpmExitCode)' != '0'" Text="The dashboard needs Node.js 22 or newer to be built, but npm was not found. It is only needed on the computer that builds Guardkeep." />
+    <Exec Command="npm ci --no-audit" WorkingDirectory="$(WebFolder)" StandardOutputImportance="low" />
+    <Touch Files="$(WebPackages)" />
+  </Target>
+
+  <Target Name="FindWebFiles">
+    <PropertyGroup>
+      <WebOutput>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/$(IntermediateOutputPath)web/'))</WebOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <WebSource Include="$(WebFolder)src/**;$(WebFolder)*.ts;$(WebFolder)*.js;$(WebFolder)*.json" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="BuildWeb" DependsOnTargets="InstallWebPackages;FindWebFiles" Inputs="@(WebSource);$(WebPackages)" Outputs="$(WebOutput)app.js">
+    <Exec Command="npm run build" WorkingDirectory="$(WebFolder)" EnvironmentVariables="WEB_OUT=$(WebOutput)" StandardOutputImportance="low" />
+  </Target>
+
+  <Target Name="AddWeb" DependsOnTargets="BuildWeb" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <WebFile Include="$(WebOutput)app.js;$(WebOutput)app.css;$(WebOutput)inter-latin-wght-normal.woff2" />
+      <EmbeddedResource Include="@(WebFile)" LogicalName="wwwroot/%(WebFile.Filename)%(WebFile.Extension)" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
   <!-- "dotnet publish src/Guardkeep -r linux-x64" makes the package for one kind of server: one program that needs no .NET there, with the
        installer and an example of the settings. -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
@@ -88,6 +123,9 @@
     <Copy Condition="!Exists('%(DotNetPack.Identity)/LICENSE.TXT')" SourceFiles="%(DotNetPack.Identity)/LICENSE.txt" DestinationFiles="$(PublishDir)licenses/%(DotNetPack.Name)-LICENSE.txt" />
     <Copy SourceFiles="%(DotNetPack.Identity)/THIRD-PARTY-NOTICES.TXT" DestinationFiles="$(PublishDir)licenses/%(DotNetPack.Name)-THIRD-PARTY-NOTICES.txt" />
     <Error Condition="!Exists('$(PublishDir)licenses/dotnet-LICENSE.txt') or !Exists('$(PublishDir)licenses/aspnetcore-LICENSE.txt')" Text="The licences of .NET are missing in the package." />
+    <!-- And those of the packages in the dashboard, as the build wrote them down. -->
+    <Copy SourceFiles="$(WebOutput)web-packages.txt" DestinationFolder="$(PublishDir)licenses" />
+    <Copy SourceFiles="$(WebFolder)node_modules/@fontsource-variable/inter/LICENSE" DestinationFiles="$(PublishDir)licenses/Inter.txt" />
     <!-- Only IIS needs it. -->
     <Delete Files="$(PublishDir)aspnetcorev2_inprocess.dll" />
     <ZipDirectory Condition="'$(PackageSystem)' == 'windows'" SourceDirectory="$(PublishDir)" DestinationFile="$(PackageFolder)$(PackageFile)" Overwrite="true" />

@@ -107,8 +107,7 @@ public static partial class ViewerApp
 
         Dashboard.MapFile(app, "/", "viewer.html", "text/html; charset=utf-8");
         Dashboard.MapFile(app, "/viewer.js", "viewer.js", "text/javascript; charset=utf-8");
-        Dashboard.MapFile(app, "/icon.svg", "icon.svg", "image/svg+xml");
-        Dashboard.MapFile(app, "/app.css", "app.css", "text/css; charset=utf-8");
+        Dashboard.MapLook(app);
         app.MapGet("/api/servers", () => TypedResults.Ok(new
         {
             me.Id,

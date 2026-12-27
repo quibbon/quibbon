@@ -161,13 +161,10 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
 
         Dashboard.MapFile(app, "/", "index.html", "text/html; charset=utf-8", page => page
             .Replace("</head>", "<link rel=\"manifest\" href=\"/manifest.json\"><meta name=\"theme-color\" content=\"#0b6b57\"></head>", StringComparison.Ordinal)
-            .Replace("<body>", "<body class=\"phone\">", StringComparison.Ordinal)
-            .Replace("<script src=\"/app.js\"></script>", "<script src=\"/app.js\"></script><script src=\"/phone.js\"></script>", StringComparison.Ordinal));
+            .Replace("<body>", "<body class=\"phone\">", StringComparison.Ordinal));
         Dashboard.MapFile(app, "/app.js", "app.js", "text/javascript; charset=utf-8");
-        Dashboard.MapFile(app, "/phone.js", "phone.js", "text/javascript; charset=utf-8");
         Dashboard.MapFile(app, "/worker.js", "worker.js", "text/javascript; charset=utf-8");
-        Dashboard.MapFile(app, "/icon.svg", "icon.svg", "image/svg+xml");
-        Dashboard.MapFile(app, "/app.css", "app.css", "text/css; charset=utf-8");
+        Dashboard.MapLook(app);
         app.MapGet("/manifest.json", () => TypedResults.Json(new
         {
             id = "/", name = Dashboard.Product, short_name = Dashboard.Product, start_url = "/", scope = "/", display = "standalone", background_color = "#0f1513", theme_color = "#0b6b57",

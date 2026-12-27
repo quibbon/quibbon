@@ -289,7 +289,7 @@ public sealed class PhoneTests
         using var foreign = new HttpRequestMessage(HttpMethod.Post, "/api/phone/ask") { Headers = { { "Origin", "https://evil.example" } } };
         Assert.That((await phone.SendAsync(foreign)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
         var page = await phone.GetAsync("/");
-        Assert.That(await page.Content.ReadAsStringAsync(), Does.Contain("class=\"phone\"").And.Contain("/phone.js").And.Contain("/manifest.json"));
+        Assert.That(await page.Content.ReadAsStringAsync(), Does.Contain("class=\"phone\"").And.Contain("/app.js").And.Contain("/manifest.json"));
         Assert.That(page.Headers.GetValues("Content-Security-Policy").Single(), Does.Contain("worker-src 'self'").And.Contain("default-src 'none'"));
     }
 

@@ -1,0 +1,54 @@
+<script lang="ts">
+  // One field for a question to the AI, and to go to a server or a page.
+  import { Command } from 'bits-ui';
+  import { onMount } from 'svelte';
+  import { askAi } from '../lib/act.ts';
+  import { app, go, isManaged, isPhone, link, nameOf, tabs } from '../lib/app.svelte.ts';
+  import { health, labelOf } from '../lib/text.ts';
+  import Icon, { type IconName } from '../parts/Icon.svelte';
+  let { close }: { close: () => void } = $props();
+  let box: HTMLDialogElement, text = $state(''), problem = $state(''), isBusy = $state(false);
+  onMount(() => box.showModal());
+
+  const has = (name: string) => name.toLowerCase().includes(text.trim().toLowerCase());
+  // First about the server of this page, then about all of them together.
+  const asked = $derived([...new Set([app.isFleet ? app.fleet.isHub ? 'fleet' : 'local' : app.at.server, ...(app.fleet.isHub ? ['fleet'] : [])])].filter(isManaged));
+  const servers = $derived(app.fleet.servers.filter(s => has(labelOf(s)) || has(s.group ?? '')).slice(0, 8));
+  const pages = $derived<[string, string, IconName][]>([
+    ...(app.isFleet ? [] : Object.entries(tabs).filter(([id]) => id !== 'changes' || app.state?.hasTimeline).map(([id, name]) => [`${app.title}: ${name}`, link(app.at.server, id), 'right'] as [string, string, IconName])),
+    ...(app.fleet.isHub ? [['Overview of all servers', link('fleet'), 'grid'], ['All problems', link('fleet', 'problems'), 'alert']] as [string, string, IconName][] : []),
+    ...(isPhone ? [] : [['Status pages', link('fleet', 'pages'), 'globe'], ['Weekly summary', link('fleet', 'week'), 'report']] as [string, string, IconName][]),
+  ].filter(([name]) => has(name as string)) as [string, string, IconName][]);
+
+  async function question(server: string) {
+    if (isBusy || text.trim() === '') return;
+    isBusy = true;
+    problem = await askAi(server, text.trim());
+    isBusy = false;
+    if (!problem) box.close();
+  }
+  const to = (address: string) => { box.close(); go(address); };
+</script>
+<dialog bind:this={box} class="palette" aria-label="Ask the AI, or jump to a server" onclose={close} onclick={e => { if (e.target === box) box.close(); }}>
+  <Command.Root shouldFilter={false} label="Ask or go">
+    <Command.Input bind:value={text} maxlength={4000} placeholder="Ask the AI, or jump to a server" autofocus />
+    {#if problem}<p class="part bad" role="alert">{problem}</p>{/if}
+    <Command.List aria-label="What you can do">
+      {#if text.trim() !== '' && asked.length > 0}
+        <Command.Group><Command.GroupHeading>Ask the AI</Command.GroupHeading><Command.GroupItems>
+          {#each asked as server (server)}<Command.Item value="ask {server}" disabled={isBusy} onSelect={() => question(server)}><Icon name="talk" /><span class="grow">{isBusy ? 'Asking…' : text}</span><span class="quiet">about {nameOf(server)}</span></Command.Item>{/each}
+        </Command.GroupItems></Command.Group>
+      {:else if asked.length > 0}<p class="part quiet">Type a question, for example: {app.isFleet ? 'is anything wrong anywhere?' : 'why is the website slow?'}</p>{/if}
+      {#if servers.length > 0}
+        <Command.Group><Command.GroupHeading>Servers</Command.GroupHeading><Command.GroupItems>
+          {#each servers as s (s.name)}<Command.Item value="server {s.name}" onSelect={() => to(link(s.name))}><i class="lamp {health(s).kind}" aria-hidden="true"></i><span class="grow">{labelOf(s)}</span><span class="quiet">{health(s, app.now).text}</span></Command.Item>{/each}
+        </Command.GroupItems></Command.Group>
+      {/if}
+      {#if pages.length > 0}
+        <Command.Group><Command.GroupHeading>Pages</Command.GroupHeading><Command.GroupItems>
+          {#each pages as [name, address, icon] (address)}<Command.Item value="page {address}" onSelect={() => to(address)}><Icon name={icon} /><span class="grow">{name}</span></Command.Item>{/each}
+        </Command.GroupItems></Command.Group>
+      {/if}
+    </Command.List>
+  </Command.Root>
+</dialog>

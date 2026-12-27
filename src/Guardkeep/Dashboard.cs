@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -73,7 +74,7 @@ public static class Dashboard
 
     internal static void AddSafetyHeaders(HttpResponse response)
     {
-        response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+        response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
         response.Headers.XContentTypeOptions = "nosniff";
         response.Headers["Referrer-Policy"] = "no-referrer";
         response.Headers.CacheControl = "no-store";
@@ -91,8 +92,7 @@ public static class Dashboard
 
         MapFile(app, "/", "index.html", "text/html; charset=utf-8");
         MapFile(app, "/app.js", "app.js", "text/javascript; charset=utf-8");
-        MapFile(app, "/icon.svg", "icon.svg", "image/svg+xml");
-        MapFile(app, "/app.css", "app.css", "text/css; charset=utf-8");
+        MapLook(app);
         var pages = app.Services.GetService<StatusPages>();
         if (pages is not null) StatusPages.Map(app, pages);
 
@@ -278,6 +278,14 @@ public static class Dashboard
 
     private static JsonHttpResult<T> Json<T>(T value) => TypedResults.Json(value, IncidentStore.Json);
 
+    /// <summary>What every page of Guardkeep looks like.</summary>
+    internal static void MapLook(WebApplication app)
+    {
+        MapFile(app, "/icon.svg", "icon.svg", "image/svg+xml");
+        MapFile(app, "/app.css", "app.css", "text/css; charset=utf-8");
+        MapFile(app, "/inter-latin-wght-normal.woff2", "inter-latin-wght-normal.woff2", "font/woff2", headers: response => response.Headers.CacheControl = "max-age=604800");
+    }
+
     /// <param name="change">Changes the text of the file before it is served.</param>
     internal static void MapFile(WebApplication app, string route, string name, string type, Func<string, string>? change = null, Action<HttpResponse>? headers = null)
     {
@@ -287,10 +295,23 @@ public static class Dashboard
         // The name that people see is only written down once.
         var content = type.StartsWith("text/html", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(copy.ToArray()).Replace("{product}", Product, StringComparison.Ordinal).Replace("{source}", Source, StringComparison.Ordinal)) : copy.ToArray();
         if (change is not null) content = Encoding.UTF8.GetBytes(change(Encoding.UTF8.GetString(content)));
+        // Many people reach a server through a slow line, and text becomes a third as large. The same for everybody, so its size tells nothing.
+        var small = type.StartsWith("text/", StringComparison.Ordinal) ? Compress(content) : null;
         app.MapGet(route, (HttpContext context) =>
         {
             headers?.Invoke(context.Response);
-            return TypedResults.Bytes(content, type);
+            if (small is null) return TypedResults.Bytes(content, type);
+            context.Response.Headers.Vary = "Accept-Encoding";
+            if (!context.Request.GetTypedHeaders().AcceptEncoding.Any(e => e.Value.Equals("gzip", StringComparison.OrdinalIgnoreCase) && e.Quality != 0)) return TypedResults.Bytes(content, type);
+            context.Response.Headers.ContentEncoding = "gzip";
+            return TypedResults.Bytes(small, type);
         });
+    }
+
+    private static byte[] Compress(byte[] content)
+    {
+        using var small = new MemoryStream();
+        using (var gzip = new GZipStream(small, CompressionLevel.SmallestSize)) gzip.Write(content);
+        return small.ToArray();
     }
 }
