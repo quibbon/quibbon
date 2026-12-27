@@ -447,6 +447,26 @@ public class FleetTests
     }
 
     [Test]
+    public async Task A_restart_of_the_hub_does_not_tell_open_problems_again()
+    {
+        var (local, _, _) = Machine("local", "hubd");
+        var (web, _, webSettings) = Machine("web1", "nginx", "view", new Proposal("p1", "restart_service", Args.Of(("service", "nginx")), "r", "x", ""));
+        var hub = NewHub(local);
+        await StartHubAsync(hub);
+        await ConnectAsync(hub, "web1", web, webSettings);
+        await UntilAsync(() => ((RemoteServer)hub.Find("web1")!.Server).IsConnected);
+        var announcements = new Announcements();
+        for (var start = 0; start < 3; start++)
+        {
+            using var watch = Watch(hub, announcements);
+            await watch.RefreshAsync(default);
+            await watch.RefreshAsync(default);
+        }
+
+        Assert.That(announcements.Texts.Single(), Does.Contain("web1: A question"));
+    }
+
+    [Test]
     public async Task A_server_that_is_gone_is_told_once_and_so_is_its_return()
     {
         var (local, _, _) = Machine("local", "hubd");

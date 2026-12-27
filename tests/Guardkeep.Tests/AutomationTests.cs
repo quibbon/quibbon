@@ -1,4 +1,5 @@
 using Guardkeep.Attacks;
+using Guardkeep.Fleet;
 using Guardkeep.Incidents;
 using Guardkeep.Probes;
 
@@ -95,6 +96,39 @@ public class AutomationTests
         File.WriteAllText(file, "{");
         Assert.That(Open().All.Select(a => a.Name), Is.EqualTo(new[] { "fixed" }));
         Assert.That(File.Exists(file + ".unreadable"));
+    }
+
+    [Test]
+    public void Attacks_are_collected_until_somebody_wants_each_of_them()
+    {
+        using var folder = new TempFolder();
+        var file = Path.Combine(folder.Path, "alerts.json");
+        File.WriteAllText(file, """{"Topics":[],"Problems":{}}"""); // As an older version wrote it.
+        var switches = new AlertSwitches(file);
+        Assert.That(new[] { "attack:1.2.3.4", "attack:login:1.2.3.4", "cpu", null }.Select(k => (switches.IsCollected(k), switches.IsSilent(k))), Is.EqualTo(new[] { (true, true), (false, false), (false, false), (false, false) }));
+        switches.SwitchTopic(AlertSwitches.AtOnce, true);
+        switches = new AlertSwitches(file);
+        Assert.That((switches.IsCollected("attack:1.2.3.4"), switches.IsSilent("attack:1.2.3.4")), Is.EqualTo((false, false)));
+        switches.SwitchTopic(AlertSwitches.AtOnce, false);
+        switches.SwitchTopic("attacks", false);
+        Assert.That((switches.IsCollected("attack:1.2.3.4"), switches.IsSilent("attack:1.2.3.4")), Is.EqualTo((false, true)));
+    }
+
+    [Test]
+    public void The_daily_summary_counts_the_attacks_of_a_day()
+    {
+        var now = new DateTimeOffset(2026, 12, 27, 8, 0, 0, TimeSpan.Zero);
+        Incident Attack(string address, string what, double hoursAgo, IncidentState state, params ProposalState[] proposals) => new(address, $"attack:{address}", $"Possible attack from {address}: {what}", now.AddHours(-hoursAgo), "x")
+            { State = state, Proposals = [.. proposals.Select(p => new Proposal("p", "block_address", new Dictionary<string, string>(), "", "", "") { State = p })] };
+        Incident[] incidents =
+        [
+            Attack("1.1.1.1", "password guessing", 1, IncidentState.Resolved, ProposalState.Succeeded), Attack("1.1.1.2", "scanning the website for weak spots", 2, IncidentState.NeedsYou),
+            Attack("1.1.1.3", "password guessing", 30, IncidentState.NeedsYou), new("c", "cpu", "CPU", now, "x"),
+        ];
+        var day = AttackDay.Of(incidents, new AlertSwitches(null), now);
+        Assert.That(day, Is.EqualTo(new AttackDay(true, 2, 1, 1, 1)));
+        Assert.That(AttackDigest.Write([("web1", day)]), Does.Contain("web1: 2 attackers. 1 guessed passwords, 1 searched or flooded the website. 1 was blocked, 1 still open"));
+        Assert.That(AttackDigest.Write([]), Is.Null);
     }
 
     [Test]

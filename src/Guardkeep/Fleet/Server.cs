@@ -96,6 +96,9 @@ public enum ServerOperation
 
     /// <summary>The same for what is over: take it off the list.</summary>
     Hide,
+
+    /// <summary>The attacks of the last day, for the daily summary.</summary>
+    AttackDay,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -148,6 +151,9 @@ public sealed record OpenIncident(string Id, string Title, IncidentState State, 
     public bool IsSilent { get; init; }
 
     public bool CanBeSilent { get; init; }
+
+    /// <summary>With <see cref="IsSilent"/>: it is part of the daily summary.</summary>
+    public bool IsCollected { get; init; }
 
     public DateTimeOffset? OpenedAt { get; init; }
 }
@@ -237,7 +243,7 @@ internal static class DeskOperations
     /// <summary>For the list on the dashboard.</summary>
     public static object List(IncidentStore store, AlertSwitches? switches = null) =>
         // Automation runs that found nothing are reached through their automation.
-        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) });
+        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, IsCollected = switches?.IsCollected(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !switches.IsCollected(key) });
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
@@ -360,6 +366,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 case ServerOperation.Week:
                     var events = timeline is not null && settings.Monitor.Changes.Enabled ? await timeline.ReadAsync(fresh: false, cancellation) : [];
                     return ServerResponse.Of(Week.Of(store.All, _switches.IsSilent, harness.DryRun, events, trends, latest.UpdateNotice, DateTimeOffset.UtcNow));
+                case ServerOperation.AttackDay:
+                    return ServerResponse.Of(AttackDay.Of(store.All, _switches, DateTimeOffset.UtcNow));
                 case ServerOperation.LeaveNew:
                     return news?.Close(request.Name) == true ? ServerResponse.Done : ServerResponse.NotFound;
                 case ServerOperation.SaveJob or ServerOperation.ShowJob or ServerOperation.RemoveJob when jobs is null:
@@ -612,6 +620,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
     private ServerResponse SwitchAlerts(string name, bool on, string by)
     {
         var (what, done) = AlertSwitches.Topics.FirstOrDefault(t => t.Id == name) is { } topic ? (topic.Title, _switches.SwitchTopic(name, on))
+            : name == AlertSwitches.AtOnce ? (AlertSwitches.AtOnceTitle, _switches.SwitchTopic(name, on))
             : on && _switches.Problems.TryGetValue(name, out var title) ? (title, _switches.SwitchProblem(name, title, on))
             : store.Find(name) is { RuleKey: { } key } incident ? (incident.Title, _switches.SwitchProblem(key, incident.Title, on)) : ("", false);
         if (!done) return ServerResponse.NotFound;
@@ -636,7 +645,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         var machine = latest.Current?.Machine;
         return new ServerSummary(Environment.MachineName, OperatingSystem.IsWindows() ? "Windows" : "Linux", harness.DryRun,
             machine?.CpuPercent ?? 0, machine?.MemoryPercent ?? 0, machine?.Disks.Select(d => d.UsedPercent).DefaultIfEmpty().Max() ?? 0, latest.Overview, settings.AlertsItself, settings.Fleet.Access == "manage",
-            store.All.Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Take(50).Select(i => new OpenIncident(i.Id, i.Title, i.State, i.Diagnosis is { } d ? $"{d.Summary} Cause: {d.Cause}" : "") { IsSilent = _switches.IsSilent(i.RuleKey), CanBeSilent = i.RuleKey is { } key && AlertSwitches.CanBeSilent(key), OpenedAt = i.OpenedAt }).ToList(),
+            store.All.Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Take(50).Select(i => new OpenIncident(i.Id, i.Title, i.State, i.Diagnosis is { } d ? $"{d.Summary} Cause: {d.Cause}" : "") { IsSilent = _switches.IsSilent(i.RuleKey), CanBeSilent = i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !_switches.IsCollected(key), IsCollected = _switches.IsCollected(i.RuleKey), OpenedAt = i.OpenedAt }).ToList(),
             probes.All.Select(p => new Offer(p.Name, p.Description, p.Parameters)).ToList(),
             harness.Available.Where(a => !IsClosedToHub(a.Name)).Select(a => new Offer(a.Name, a.Description, a.Parameters)).ToList())
         {
@@ -685,7 +694,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             TimeZone = TimeZoneInfo.Local.Id,
             Alerts = new
             {
-                Topics = AlertSwitches.Topics.Select(t => new { t.Id, t.Title, IsOn = _switches.IsOn(t) }),
+                Topics = AlertSwitches.Topics.Select(t => new { t.Id, t.Title, IsOn = _switches.IsOn(t) }).Append(new { Id = AlertSwitches.AtOnce, Title = AlertSwitches.AtOnceTitle, IsOn = _switches.AttacksAtOnce }),
                 Problems = _switches.Problems.Select(p => new { Id = p.Key, Title = p.Value }),
                 // Without a channel, there are no messages at all.
                 settings.AlertsItself,

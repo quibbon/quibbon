@@ -484,7 +484,7 @@ function problems(list, named, some = []) {
   return el('ul', { class: 'items' }, list.map(i => el('li', {}, el('a', { class: 'problem', href: linkTo(i.of, i.id), 'data-k': `${i.of} ${i.id}`, 'aria-current': String(i.id === at.incident) },
     dot(waits(i) ? 'warn' : i.state === 'resolved' ? 'good' : ''),
     el('span', {}, el('b', {}, i.title), el('span', { class: waits(i) ? 'warn' : 'quiet' }, i.state === 'resolved' && i.isQuietNow ? 'The attacker is quiet' : i.state === 'resolved' && i.isIgnored ? 'Ignored' : stateText[i.state]),
-      el('span', { class: 'quiet' }, [named ? (i.of === 'fleet' ? 'all servers' : labelOf(cardOf(i.of))) : null, i.openedAt ? since(i.openedAt) : null, i.isSilent ? 'no messages' : null].filter(Boolean).map(t => ` · ${t}`).join('')))),
+      el('span', { class: 'quiet' }, [named ? (i.of === 'fleet' ? 'all servers' : labelOf(cardOf(i.of))) : null, i.openedAt ? since(i.openedAt) : null, i.isCollected ? 'in the daily summary' : i.isSilent ? 'no messages' : null].filter(Boolean).map(t => ` · ${t}`).join('')))),
     some.includes(i) ? el('button', { class: 'small', 'data-k': `ignore ${i.id}`, onclick: e => ignore(e, i.of, [i]) }, 'Ignore') : null)));
 }
 
@@ -993,7 +993,7 @@ function showMessages(card) {
     el('section', { class: 'card' }, el('h2', {}, 'Send messages about'),
       el('p', { class: 'quiet' }, alerts.alertsItself ? 'What is switched off still appears here, but sends no message.' : 'This server has no Telegram, e-mail or webhook of its own. The switches count for messages of its hub.'),
       alerts.topics.map(t => el('label', { class: 'choice' }, el('input', { type: 'checkbox', checked: t.isOn, disabled: !may, 'data-k': t.id, onclick: e => act(e, card.name, `/alerts/${t.id}`, t.isOn ? 'off' : 'on') }), t.title)),
-      el('p', { class: 'quiet' }, 'You always hear of it when somebody signs in after an attack.')),
+      el('p', { class: 'quiet' }, 'Attacks come as one summary in the morning, and you always hear at once when somebody signs in after an attack.')),
     summary ? weekCard() : null,
     summary ? statusCard() : null,
     alerts.problems.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, 'Single problems without messages'), el('ul', { class: 'items' }, alerts.problems.map(p => el('li', {}, el('span', {}, p.title),

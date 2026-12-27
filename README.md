@@ -583,6 +583,10 @@ Alerts can also go to e-mail and to any number of URLs. They only inform: you ap
 `problem`) and `incident`. A webhook can have `headers`, such as `Authorization`. Put the password of the mailbox into `GUARDKEEP_EMAIL__PASSWORD`; the connection is always encrypted with
 STARTTLS, so port 465 does not work. `sudo guardkeep check` sends a test to each of them.
 
+**Attacks** do not send a message each, because a public server is attacked all day long. They are on the dashboard, and once a day at 8:00 (the time of the
+server that sends it) one summary says how many there were. Only when somebody signs in after guessing passwords, you hear at once. "Each attack right away" under
+"Messages" of a server brings back a message for each.
+
 **Too many messages?** Under "Messages" of a server, the dashboard switches them off for a kind of problem, such as updates or websites. "No messages about
 this" on a problem does it for this one alone. Guardkeep still finds and investigates it, and shows it on the dashboard. It tells you when messages are switched off, and always when
 somebody signs in after an attack.

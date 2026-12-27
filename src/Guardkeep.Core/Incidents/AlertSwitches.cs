@@ -18,7 +18,12 @@ public sealed class AlertSwitches
     private const string Watch = WatchResult.KeyPrefix;
     private const int MostProblems = 200;
 
-    private sealed record Kept(List<string> Topics, Dictionary<string, string> Problems);
+    /// <param name="AttacksAtOnce">A message about each attack, not one summary a day.</param>
+    private sealed record Kept(List<string> Topics, Dictionary<string, string> Problems, bool AttacksAtOnce = false);
+
+    /// <summary>Not a topic of its own: it says how the attacks are told.</summary>
+    public const string AtOnce = "attacks-at-once";
+    public const string AtOnceTitle = "Each attack right away, not only in the summary at 8:00";
 
     public static IReadOnlyList<AlertTopic> Topics { get; } =
     [
@@ -62,7 +67,23 @@ public sealed class AlertSwitches
     public bool IsSilent(string? key)
     {
         if (key is null || !CanBeSilent(key)) return false;
+        if (IsCollected(key)) return true;
         lock (_lock) return _kept.Problems.ContainsKey(key) || Topics.Any(t => _kept.Topics.Contains(t.Id) && t.Keys.Any(k => key.StartsWith(k, StringComparison.Ordinal)));
+    }
+
+    public bool AttacksAtOnce
+    {
+        get
+        {
+            lock (_lock) return _kept.AttacksAtOnce;
+        }
+    }
+
+    /// <summary>An attack that needs nobody at once. It sends no message of its own, but is part of the daily summary.</summary>
+    public bool IsCollected(string? key)
+    {
+        if (key?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) != true || !CanBeSilent(key)) return false;
+        lock (_lock) return !_kept.AttacksAtOnce && !_kept.Topics.Contains("attacks") && !_kept.Problems.ContainsKey(key);
     }
 
     public static bool CanBeSilent(string key) => !key.StartsWith($"{Attack.KeyPrefix}login:", StringComparison.Ordinal);
@@ -70,6 +91,12 @@ public sealed class AlertSwitches
     /// <returns>False when there is no such topic.</returns>
     public bool SwitchTopic(string id, bool on)
     {
+        if (id == AtOnce)
+        {
+            lock (_lock) Keep(_kept with { AttacksAtOnce = on });
+            return true;
+        }
+
         if (Topics.All(t => t.Id != id)) return false;
         lock (_lock) Keep(_kept with { Topics = [.. _kept.Topics.Where(t => t != id), .. on ? Array.Empty<string>() : [id]] });
         return true;

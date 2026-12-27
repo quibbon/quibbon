@@ -231,7 +231,8 @@ public sealed class HubService(Hub hub, HubSettings settings, IEnumerable<IAnnou
     private readonly DateTimeOffset _started = clock.GetUtcNow();
     private readonly Dictionary<string, DateTimeOffset> _outdated = [];
     private readonly HashSet<string> _missing = [];
-    private HashSet<(string Server, string Incident, IncidentState State)> _announced = [];
+    /// <summary>What was told of each server, as one text. It is kept, because otherwise every restart of the hub would tell it all again.</summary>
+    private static string OpenOf(string server) => $"open:{server}";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -254,7 +255,6 @@ public sealed class HubService(Hub hub, HubSettings settings, IEnumerable<IAnnou
     {
         await Task.WhenAll(hub.Members.Select(m => ReadAsync(m, cancellation)));
 
-        var current = new HashSet<(string, string, IncidentState)>();
         foreach (var member in hub.Members.Where(m => m.Name != Hub.Local))
         {
             if (member.IsOnline)
@@ -269,15 +269,18 @@ public sealed class HubService(Hub hub, HubSettings settings, IEnumerable<IAnnou
             if (member.Summary is not { AlertsItself: false } summary) continue;
             TellOfReports(member, summary);
             if (summary.UpdateNotice is { Length: > 0 } notice && told.Tell($"dotnet:{member.Name}", notice)) Announce($"🟠 {member.Name}: {Text.OneLine(notice, 400)}");
+            var before = (told.Last(OpenOf(member.Name)) ?? "").Split(' ').ToHashSet();
+            var current = new List<string>();
             foreach (var incident in summary.Open.Where(i => i is { IsSilent: false, State: IncidentState.WaitingForApproval or IncidentState.NeedsYou }))
             {
-                current.Add((member.Name, incident.Id, incident.State));
-                if (!_announced.Contains((member.Name, incident.Id, incident.State)))
+                var mark = $"{incident.Id}:{incident.State}";
+                current.Add(mark);
+                if (!before.Contains(mark))
                     Announce($"🟠 {member.Name}: {Text.OneLine(incident.Title, 200)}\n{(incident.State == IncidentState.WaitingForApproval ? "A fix waits for your approval" : "This needs you")} on {(incident.State == IncidentState.WaitingForApproval && !member.IsManaged ? "its own" : "the hub's")} dashboard.");
             }
-        }
 
-        _announced = current;
+            told.Tell(OpenOf(member.Name), string.Join(' ', current.Order(StringComparer.Ordinal)));
+        }
     }
 
     /// <summary>Each report once, also those that were written while the hub was away.</summary>

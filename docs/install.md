@@ -255,6 +255,9 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.37.0:** attacks no longer send a message each. One summary at 8:00 tells of them. To get each of them as before, switch on "Each attack right away"
+under "Messages" of the server.
+
 **From a version before 0.36.1:** start the new viewer on your PC, and update the hub. A server whose port is only open for the hub then opens on the hub's dashboard.
 
 **From a version before 0.36.0:** nothing to do. "Problems" can now ignore open problems and clear the list of finished ones, and an alert about an attack can also block
