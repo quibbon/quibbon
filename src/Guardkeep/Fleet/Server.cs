@@ -198,6 +198,9 @@ public sealed record ServerSummary(string Machine, string System, bool DryRun, d
     /// <summary>What the last automations found, for a server that has no Telegram of its own.</summary>
     public IReadOnlyList<AutomationReport> Reports { get; init; } = [];
 
+    /// <summary>What its AI used. Null: an older Guardkeep does not count.</summary>
+    public Llm.TokenTotals? Tokens { get; init; }
+
     /// <summary>Why its Guardkeep needs an update, or empty.</summary>
     public string UpdateNotice { get; init; } = "";
 }
@@ -250,7 +253,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Guardkeep looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null) : IServer
+public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null, Llm.TokenBook? tokens = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -660,7 +663,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, UpSince = _upSince,
             DiskFree = machine?.Disks.MaxBy(d => d.UsedPercent)?.FreeBytes ?? 0, NetworkIn = machine?.NetworkInBytesPerSecond, NetworkOut = machine?.NetworkOutBytesPerSecond,
             Trend = latest.CpuTrend(TrendSteps),
-            Version = Version, UsesHubLlm = hubModel is not null, UpdateNotice = latest.UpdateNotice,
+            Tokens = tokens?.Totals, Version = Version, UsesHubLlm = hubModel is not null, UpdateNotice = latest.UpdateNotice,
             // One with proposals is among the open incidents.
             Reports = [.. new[] { latest.Restart, latest.News }.OfType<AutomationReport>(), .. store.All.Where(i => i is { Automation: not null, State: IncidentState.Answered, Proposals.IsEmpty: true, Diagnosis: not null } && (i.Reports || !i.IsQuiet)).Take(5)
                 .Select(i => new AutomationReport(i.Title, i.Entries.First(e => e.Kind == EntryKind.Diagnosis).At, i.Diagnosis!.Summary, i.IsQuiet))],

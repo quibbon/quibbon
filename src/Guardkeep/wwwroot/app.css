@@ -202,6 +202,12 @@ dialog fieldset > #page-sites { margin: 0; display: grid; gap: .5rem; max-height
 .week .row { align-items: center; margin: .5rem 0; }
 .week .row > input { width: auto; flex: none; }
 .week .row .choice { padding: 0; align-items: center; }
+.table { overflow-x: auto; }
+.table table { width: 100%; border-collapse: collapse; font-size: .94rem; font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: .5rem 0 .5rem 1rem; border-top: 1px solid var(--line); text-align: right; font-weight: 400; white-space: nowrap; }
+.table thead th, .table thead td { border-top: 0; padding-top: 0; color: var(--quiet); font-size: .86rem; }
+.table th:first-child, .table td:first-child { padding-left: 0; text-align: left; }
+.table .sum th, .table .sum td { font-weight: 600; }
 .choice { display: flex; gap: .6rem; align-items: baseline; font-size: .94rem; font-weight: 400; padding: .3rem 0; }
 .choice input { width: auto; flex: none; accent-color: var(--accent); }
 dialog { width: min(34rem, calc(100vw - 2rem)); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 1.4rem; }

@@ -66,10 +66,12 @@ public sealed record TokenCount(int Answers = 0, long Input = 0, long Output = 0
     // English has about four. Only for showing, so it need not be on the safe side.
     private const int CharactersPerToken = 4;
 
-    public TokenCount Add(LlmRequest request, LlmAnswer answer)
+    public TokenCount Add(TokenCount other) => new(Answers + other.Answers, Input + other.Input, Output + other.Output, IsEstimated || other.IsEstimated);
+
+    public static TokenCount Of(LlmRequest request, LlmAnswer answer)
     {
         var use = answer.Use ?? new TokenUse((request.System.Length + request.Prompt.Length + request.Schema.ToJsonString().Length) / CharactersPerToken, answer.Text.Length / CharactersPerToken);
-        return new TokenCount(Answers + 1, Input + use.Input, Output + use.Output, IsEstimated || answer.Use is null);
+        return new TokenCount(1, use.Input, use.Output, answer.Use is null);
     }
 }
 

@@ -27,7 +27,7 @@ public interface INotifier
 /// </summary>
 /// <param name="subject">Tells the LLM what is looked after, when it is not just this server.</param>
 /// <param name="memory">Without one, every problem is new.</param>
-public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null)
+public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null)
 {
     private static readonly TimeSpan VerifyFor = TimeSpan.FromMinutes(3);
 
@@ -422,7 +422,9 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             var schema = NextStep.Schema(checks, actions, mustConclude);
             var request = new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(model.ContextTokens, system, schema)), schema);
             var answer = await model.AnswerAsync(request, cancellation);
-            store.TryUpdate(id, i => i with { Tokens = (i.Tokens ?? new TokenCount()).Add(request, answer) });
+            var use = TokenCount.Of(request, answer);
+            tokens?.Add(use);
+            store.TryUpdate(id, i => i with { Tokens = (i.Tokens ?? new TokenCount()).Add(use) });
 
             NextStep step;
             try

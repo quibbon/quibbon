@@ -126,10 +126,10 @@ internal sealed class FleetHarness(Hub hub) : IHarness
 public sealed class FleetLead(Hub hub, IncidentStore store, IncidentDesk desk, string llm) : IServer
 {
     /// <summary>What the investigations of a hub consist of.</summary>
-    public static IncidentDesk CreateDesk(Hub hub, IncidentStore store, Llm.ILanguageModel model, LlmSettings llm, IEnumerable<INotifier> notifiers, TimeProvider clock)
+    public static IncidentDesk CreateDesk(Hub hub, IncidentStore store, Llm.ILanguageModel model, LlmSettings llm, IEnumerable<INotifier> notifiers, TimeProvider clock, Llm.TokenBook? tokens = null)
     {
         var probes = new ProbeCatalog(() => FleetOffers.Merge(hub.Members.Where(m => m.IsOnline).Select(m => (m.Name, m.Summary!.Checks))).Select(o => new FleetProbe(hub, o)).ToList<IProbe>());
-        return new IncidentDesk(store, probes, new FirstChecks(new Settings()), new FleetHarness(hub), model, llm, notifiers, clock, () => Describe(hub));
+        return new IncidentDesk(store, probes, new FirstChecks(new Settings()), new FleetHarness(hub), model, llm, notifiers, clock, () => Describe(hub), tokens: tokens);
     }
 
     /// <summary>How many incidents of the hub need a person.</summary>

@@ -155,9 +155,9 @@ public class LlmTests
     [Test]
     public void The_cost_adds_up_and_is_estimated_when_nobody_says()
     {
-        var count = new TokenCount().Add(Request, new LlmAnswer("x", new TokenUse(100, 10))).Add(Request, new LlmAnswer("x", new TokenUse(150, 20)));
+        var count = new TokenCount().Add(TokenCount.Of(Request, new LlmAnswer("x", new TokenUse(100, 10)))).Add(TokenCount.Of(Request, new LlmAnswer("x", new TokenUse(150, 20))));
         Assert.That(count, Is.EqualTo(new TokenCount(2, 250, 30)));
-        var estimated = count.Add(new LlmRequest(new string('s', 400), new string('p', 398), []), new LlmAnswer(new string('a', 40)));
+        var estimated = count.Add(TokenCount.Of(new LlmRequest(new string('s', 400), new string('p', 398), []), new LlmAnswer(new string('a', 40))));
         Assert.That(estimated, Is.EqualTo(new TokenCount(3, 450, 40, IsEstimated: true)));
     }
 

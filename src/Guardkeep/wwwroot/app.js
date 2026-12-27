@@ -346,6 +346,7 @@ function showFleet() {
       el('div', { class: 'server names', 'aria-hidden': 'true' }, ['Server', 'CPU', 'Memory', 'Fullest disk', 'Network', 'CPU, last hour'].map(n => el('span', {}, n))),
       inGroups().map(([group, servers]) => [isGrouped() ? el('h3', { class: 'group' }, group || 'Other servers') : null, servers.map(serverLine)]),
       isPhone ? null : el('div', { class: 'foot' }, el('button', { class: 'small', 'data-k': 'groups', onclick: editGroups }, isGrouped() ? 'Change groups' : 'Put servers in groups'))),
+    tokensCard(fleet.servers),
     updatesCard(fleet.updates),
     isPhone ? null : weekCard(),
     isPhone ? null : statusCard(),
@@ -524,7 +525,7 @@ function longCharts(hours) {
 
 function showOverview(card) {
   const now = state.now, open = state.incidents.filter(isOpen).map(i => ({ ...i, of: card.name }));
-  show('content', [at, now, open, state.watched?.new, state.history.length, period, trends?.read, Math.floor(Date.now() / 60000)], () => {
+  show('content', [at, now, open, card.tokens, state.watched?.new, state.history.length, period, trends?.read, Math.floor(Date.now() / 60000)], () => {
     const openCard = open.length === 0 ? null : el('section', { class: 'card' }, el('h2', {}, open.some(waits) ? 'Needs you' : 'Open problems'), problems(open.slice(0, 8), false));
     if (!now) return [openCard, el('p', { class: 'quiet' }, 'The first measurements appear in a moment.')];
     const m = now.machine, times = state.history.map(h => h.at);
@@ -547,7 +548,8 @@ function showOverview(card) {
       now.services.length + now.websites.length === 0 ? (choose ? el('section', { class: 'card' }, el('p', { class: 'quiet' }, 'No service and no website is watched here yet. ', choose)) : null) : el('div', { class: 'pair' },
         now.services.length === 0 ? null : el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Services'), choose), el('ul', { class: 'states' }, now.services.map(s => el('li', {}, el('span', {}, s.name.replace(/^docker:/, '')), el('span', { class: s.state === 'running' ? 'good' : s.state === 'stoppedOnPurpose' ? 'warn' : 'bad' }, names[s.state] ?? s.state))))),
         now.websites.length === 0 ? null : el('section', { class: 'card' }, el('div', { class: 'title' }, el('h2', {}, 'Websites'), now.services.length === 0 ? choose : null), el('ul', { class: 'states' }, now.websites.map(w => el('li', {}, el('span', {}, w.name), el('span', { class: w.up ? 'good' : 'bad' }, w.up ? `${w.latencyMs} ms` : 'down')))))),
-      watched.length === 0 ? null : el('section', { class: 'card lines' }, el('h2', {}, 'Also watched'), watched)];
+      watched.length === 0 ? null : el('section', { class: 'card lines' }, el('h2', {}, 'Also watched'), watched),
+      tokensCard([card])];
   });
 }
 
@@ -1097,9 +1099,24 @@ function conversation(incident, of, may) {
     tokens(incident.tokens)];
 }
 
+const about = n => (n < 1000 ? n : Number(n.toPrecision(3))).toLocaleString('en');
+
+// What the AI used, for one server or for all of them.
+function tokensCard(servers) {
+  const rows = servers.filter(s => s.tokens), spans = [['lastHour', 'Last hour'], ['today', 'Today'], ['week', '7 days'], ['month', '30 days'], ['total', 'Total']];
+  if (rows.length === 0) return null;
+  const sum = key => rows.reduce((t, s) => ({ input: t.input + s.tokens[key].input, output: t.output + s.tokens[key].output }), { input: 0, output: 0 });
+  const used = t => el('td', { title: `${about(t.input)} read, ${about(t.output)} written` }, about(t.input + t.output));
+  const line = (name, of, kind) => el('tr', { class: kind }, el('th', { scope: 'row' }, name), spans.map(([key]) => used(of(key))));
+  const total = sum('total'), first = rows.map(s => s.tokens.since).sort()[0], older = servers.length - rows.length;
+  return el('section', { class: 'card' }, el('h2', {}, 'Tokens used by the AI'),
+    el('div', { class: 'table' }, el('table', {}, el('thead', {}, el('tr', {}, el('td', {}), spans.map(([, name]) => el('th', { scope: 'col' }, name)))),
+      el('tbody', {}, rows.length > 1 ? [rows.map(s => line(labelOf(s), key => s.tokens[key])), line('All servers', sum, 'sum')] : line(labelOf(rows[0]), key => rows[0].tokens[key])))),
+    el('p', { class: 'quiet' }, `Read and written together. Of the total, ${about(total.input)} were read and ${about(total.output)} written since ${new Date(first).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' })}.${rows.some(s => s.tokens.total.isEstimated) ? ' Some are estimates, because a model did not say.' : ''}${servers.length > 1 ? ' What a server asks the AI of the hub counts for that server.' : ''}${older > 0 ? ` ${count(older, 'server')} without numbers: not connected, or not updated yet.` : ''}`));
+}
+
 function tokens(t) {
   if (!t) return null;
-  const about = n => (n < 1000 ? n : Number(n.toPrecision(3))).toLocaleString('en');
   return el('p', { class: 'quiet' }, `The AI used ${t.isEstimated ? 'about ' : ''}${about(t.input + t.output)} tokens here: ${about(t.input)} read and ${about(t.output)} written, in ${count(t.answers, 'step')}.${t.isEstimated ? ' This is an estimate, because the model does not say.' : ''}`);
 }
 

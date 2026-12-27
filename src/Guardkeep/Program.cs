@@ -224,6 +224,8 @@ services.AddSingleton<LogNotifier>().AddSingleton<INotifier>(p => p.GetRequiredS
 services.AddHostedService<MonitorService>();
 services.AddHostedService<InvestigationService>();
 services.AddSingleton(p => new AutomationSchedule(settings.Automations, name => p.GetRequiredService<IncidentStore>().All.FirstOrDefault(i => i.Automation == name)?.OpenedAt, TimeProvider.System, Path.Combine(data, "automations.json")));
+// The questions across servers count for the hub.
+services.AddSingleton(p => new TokenBook(Path.Combine(data, "tokens.json"), TimeProvider.System, () => [.. p.GetRequiredService<IncidentStore>().All, .. p.GetKeyedService<IncidentStore>("fleet")?.All ?? []]));
 services.AddSingleton(new AlertSwitches(Path.Combine(data, "alerts.json")));
 services.AddHostedService<AutomationService>();
 services.AddSingleton(new Told(Path.Combine(data, "told.json"))).AddSingleton(new DotNetReleases(DotNetReleases.CreateClient()));
@@ -245,9 +247,10 @@ if (settings.Fleet is { Enabled: true, HubAwayMinutes: > 0 })
 if (settings.Hub.Enabled)
 {
     var fleetStore = new IncidentStore(Path.Combine(data, "fleet.json"));
+    services.AddKeyedSingleton("fleet", fleetStore);
     services.AddSingleton(settings.Hub).AddSingleton<HubLinks>().AddSingleton<ICallee>(p => p.GetRequiredService<HubLinks>()).AddHostedService(p => p.GetRequiredService<HubLinks>()).AddHostedService<HubService>();
     services.AddSingleton(p => new Hub(Path.Combine(data, "servers.json"), p.GetRequiredService<LocalServer>(), TimeProvider.System));
-    services.AddKeyedSingleton("fleet", (p, _) => FleetLead.CreateDesk(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredService<ILanguageModel>(), settings.Llm, p.GetServices<INotifier>(), TimeProvider.System));
+    services.AddKeyedSingleton("fleet", (p, _) => FleetLead.CreateDesk(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredService<ILanguageModel>(), settings.Llm, p.GetServices<INotifier>(), TimeProvider.System, p.GetRequiredService<TokenBook>()));
     services.AddSingleton(p => new FleetLead(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredKeyedService<IncidentDesk>("fleet"), LocalServer.DescribeLlm(settings)));
     services.AddHostedService(p => new SharedLlm(p.GetRequiredService<Hub>(), settings.Hub, LocalServer.DescribeLlm(settings), ownModel ? () => new TakingTurns(NewModel(p), turn) : null, TimeProvider.System, p.GetRequiredService<ILogger<SharedLlm>>()));
     services.AddSingleton(p => new Rollout(p.GetRequiredService<Hub>(), Path.Combine(data, "rollout.json"), p.GetServices<IAnnouncer>(), TimeProvider.System, p.GetRequiredService<ILogger<Rollout>>())).AddHostedService(p => p.GetRequiredService<Rollout>());

@@ -270,7 +270,7 @@ public static class Dashboard
         UpdateNotice = summary?.UpdateNotice ?? "",
         name, group, online, lastSeen, managed, problem,
         summary?.Version, summary?.Machine, summary?.System, summary?.DryRun, summary?.Cpu, summary?.Memory, summary?.FullestDisk,
-        summary?.Os, summary?.UpSince, summary?.DiskFree, summary?.NetworkIn, summary?.NetworkOut, summary?.Trend,
+        summary?.Os, summary?.UpSince, summary?.DiskFree, summary?.NetworkIn, summary?.NetworkOut, summary?.Trend, summary?.Tokens,
         Problems = summary?.Open.Select(i => new { i.Id, i.Title, i.State, i.IsSilent, i.IsCollected, i.CanBeSilent, i.OpenedAt }) ?? [],
         Open = summary?.Open.Count ?? 0,
         Waiting = summary?.Open.Count(i => i is { IsSilent: false, State: IncidentState.WaitingForApproval or IncidentState.NeedsYou }) ?? 0,
