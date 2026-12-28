@@ -83,7 +83,8 @@ public sealed class CodexCliModel(IProcessRunner runner, LlmSettings settings) :
         arguments.Add("-");
 
         var result = await StartAsync(arguments, request.System + "\n\n" + request.Prompt, directory, cancellation);
-        if (result.ExitCode != 0) throw new LlmException($"codex ended with exit code {result.ExitCode}: {Text.OneLine(result.Error, 300)}");
+        // It writes about every attempt, and the reason comes last.
+        if (result.ExitCode != 0) throw new LlmException($"codex ended with exit code {result.ExitCode}: {Text.OneLine(result.Error.TrimEnd().Split('\n')[^1], 300)}");
         return File.Exists(answer) ? new LlmAnswer(await File.ReadAllTextAsync(answer, cancellation)) : throw new LlmException("codex gave no answer.");
     }
 }

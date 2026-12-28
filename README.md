@@ -114,11 +114,13 @@ For a local LLM, install [Ollama](https://ollama.com) with a model first, for ex
 
 ## Choose the LLM
 
+On Linux, run `sudo quibbon set-ai`. It asks which AI you want, writes these settings and tries it. [The guide](docs/install.md#choose-the-ai) says what each one needs.
+
 | `llm.provider` | What it uses | Also set |
 |---|---|---|
 | `openai` | any OpenAI-compatible URL | `baseUrl`, `model`, and `apiKey` if the server wants one |
-| `claude` | the Claude API with an API key | `model`, `apiKey`; `sudo quibbon set-claude` asks for them |
-| `claude-cli` | your installed Claude Code and its own sign-in | `model` (optional), `cliPath` if it is not on the PATH; `sudo quibbon set-claude` asks for a token |
+| `claude` | the Claude API with an API key | `model`, `apiKey` |
+| `claude-cli` | your installed Claude Code and its own sign-in | `model` (optional), `cliPath` if it is not on the PATH |
 | `codex-cli` | your installed Codex and its own sign-in | `model` (optional), `cliPath` if it is not on the PATH |
 | `hub` | the LLM of the hub, see [Several servers](#several-servers) | |
 | `none` | nothing; monitoring and alerts still work | |
@@ -136,8 +138,8 @@ Without a provider, a server that has joined a hub uses `hub`, and any other ser
   long answer. A paid model may charge less for what it takes from its cache. For Codex, the number is an estimate.
 - With any other provider, the results of the checks are sent to it, including log lines with visitors' addresses. Common secret formats
   are masked first, but that is a safety net and not a guarantee.
-- A CLI must be installed for all users and signed in under the account of the service. On Linux that is `quibbon`, for example
-  `sudo -u quibbon -H claude`. On Windows, `NT SERVICE\quibbon` cannot sign in, so set the service `quibbon` to log on as an ordinary user that
+- A CLI must be installed for all users and signed in under the account of the service. On Linux that is `quibbon`, and `sudo quibbon set-ai`
+  does it. On Windows, `NT SERVICE\quibbon` cannot sign in, so set the service `quibbon` to log on as an ordinary user that
   can. Quibbon never touches that sign-in.
 
 ### Which local model is good enough

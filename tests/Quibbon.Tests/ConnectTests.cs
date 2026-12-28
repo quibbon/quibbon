@@ -57,7 +57,46 @@ public class ConnectTests
         return new Terminal(q => { _out.WriteLine(q); return left.Dequeue(); }, _ => secret, _out);
     }
 
-    private int SetClaude(string secret, string model = "") => ConnectCommand.SetClaude(_path, Person(secret, model), [Path.Combine(_folder.Path, "bin")]);
+    private int SetClaude(string secret, string model = "") => SetAi(null, onlyClaude: true, secret, model);
+
+    /// <summary>What ran with the account of the service, and what it got to read.</summary>
+    private readonly List<(string Command, string? Input)> _ran = [];
+    private int _isOut;
+
+    private int SetAi(HttpMessageHandler? web, bool onlyClaude, string secret, params string?[] answers) => SetAi(web, onlyClaude, false, secret, answers);
+
+    private int SetAi(HttpMessageHandler? web, bool onlyClaude, bool hasHub, string secret, params string?[] answers)
+    {
+        using var http = new HttpClient(web ?? new Ollama(null));
+        int Run(IReadOnlyList<string> command, string? input)
+        {
+            _ran.Add((string.Join(' ', command.Skip(1)), input));
+            return command[^1] == "status" ? _isOut : 0;
+        }
+
+        return AiCommand.RunAsync(_path, Person(secret, answers), new AiTools([Path.Combine(_folder.Path, "bin")], http, Run, hasHub), onlyClaude, default).GetAwaiter().GetResult();
+    }
+
+    /// <param name="context">How much the model gets. Null: nobody is there.</param>
+    private sealed class Ollama(int? context) : HttpMessageHandler
+    {
+        public List<string> Calls { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (context is null) throw new HttpRequestException("Connection refused");
+            Calls.Add($"{request.RequestUri} {request.Headers.Authorization}".Trim());
+            var answer = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/tags" => """{"models":[{"name":"qwen3:8b"},{"name":"gemma4:e4b"}]}""",
+                "/api/generate" => """{"done":true}""",
+                "/api/ps" => $$"""{"models":[{"name":"gemma4:e4b","context_length":{{context}}}]}""",
+                "/v1/models" => """{"data":[{"id":"gemma4:e4b"},{"id":"qwen3:8b"}]}""",
+                _ => null,
+            };
+            return Task.FromResult(new HttpResponseMessage(answer is null ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = new StringContent(answer ?? "") });
+        }
+    }
 
     [TestCase("""{}""", """{ "telegram": { "chatId": 5 } }""")]
     [TestCase("""{ "telegram": {} }""", """{ "telegram": { "chatId": 5 } }""")]
@@ -112,6 +151,74 @@ public class ConnectTests
         File.Delete(Path.Combine(_folder.Path, "bin", "claude"));
         Assert.That(SetClaude(Token), Is.EqualTo(1));
         Assert.That(SetClaude(Key), Is.Zero);
+    }
+
+    [TestCase(4096, 4096, true)]
+    [TestCase(32768, 32768, false)]
+    [TestCase(2048, 0, true)]
+    public void A_local_model_gets_as_much_as_it_can_read(int context, int kept, bool warns)
+    {
+        _folder.File("quibbon.env", "QUIBBON_LLM__APIKEY=of-another-ai");
+        using var web = new Ollama(context);
+        Assert.That(SetAi(web, false, "", "9", "3", "1"), Is.Zero);
+        var llm = Read().Llm;
+        Assert.That((llm.Provider, llm.Model, llm.BaseUrl, llm.ContextTokens, llm.TimeoutSeconds), Is.EqualTo(("openai", "gemma4:e4b", "http://localhost:11434/v1", kept, 900)));
+        // The key of another AI does not go to this one.
+        Assert.That(Environment, Is.Empty);
+        Assert.That(_out.ToString().Contains("OLLAMA_CONTEXT_LENGTH", StringComparison.Ordinal), Is.EqualTo(warns));
+
+        // What belongs to the local model does not limit the next one.
+        Assert.That(SetClaude(Token), Is.Zero);
+        Assert.That(Read().Llm.ContextTokens, Is.Zero);
+    }
+
+    [Test]
+    public void Another_address_gets_its_key_and_shows_its_models()
+    {
+        using var web = new Ollama(8000);
+        Assert.That(SetAi(web, false, "the-key", "4", "https://ai.test/", "2"), Is.Zero);
+        Assert.That((Read().Llm.BaseUrl, Read().Llm.Model), Is.EqualTo(("https://ai.test/v1", "qwen3:8b")));
+        Assert.That(Environment, Does.EndWith("QUIBBON_LLM__APIKEY=the-key\n"));
+        Assert.That(web.Calls.Where(c => c.Contains("the-key", StringComparison.Ordinal)), Is.EqualTo(new[] { "https://ai.test/v1/models Bearer the-key" }));
+        Assert.That(_out.ToString(), Does.Not.Contain("the-key"));
+    }
+
+    [TestCase("4", "ftp://ai.test")]
+    [TestCase("4", "https://name:password@ai.test")]
+    [TestCase("4", "http://ai.test")]
+    [TestCase("3", null)]
+    [TestCase("", null)]
+    public void What_does_not_work_changes_nothing(string number, string? address)
+    {
+        Assert.That(SetAi(null, false, "", number, address), Is.EqualTo(1));
+        Assert.That(File.ReadAllText(_path), Is.EqualTo(Written));
+        Assert.That(Environment, Does.EndWith("=old"));
+    }
+
+    [Test]
+    public void Codex_signs_in_for_the_service()
+    {
+        Assert.That(SetAi(null, false, "", "2"), Is.EqualTo(1), "Codex is not there.");
+        _folder.File("bin/codex");
+        _isOut = 1;
+        Assert.That(SetAi(null, false, "", "2", "1", ""), Is.Zero);
+        Assert.That(SetAi(null, false, Key, "2", "2", "gpt-x"), Is.Zero);
+        Assert.That((Read().Llm.Provider, Read().Llm.Model), Is.EqualTo(("codex-cli", "gpt-x")));
+        _isOut = 0;
+        Assert.That(SetAi(null, false, "", "2", "", ""), Is.Zero);
+        Assert.That(Read().Llm.Model, Is.EqualTo("gpt-x"));
+        Assert.That(_ran, Is.EqualTo(new[] { ("login status", null), ("login --device-auth", null), ("login status", null), ("login --with-api-key", Key), ("login status", (string?)null) }));
+        // Codex keeps its key itself.
+        Assert.That(Environment, Does.EndWith("=old"));
+    }
+
+    [Test]
+    public void The_hub_is_only_a_choice_on_a_server_that_joined_one()
+    {
+        Assert.That(SetAi(null, false, false, "", "5"), Is.Zero);
+        Assert.That(Read().Llm.Provider, Is.EqualTo("none"));
+        Assert.That(SetAi(null, false, true, "", "5"), Is.Zero);
+        Assert.That(Read().Llm.Provider, Is.EqualTo("hub"));
     }
 
     /// <summary>Telegram with three people who wrote: in a group, a stranger, and the administrator.</summary>

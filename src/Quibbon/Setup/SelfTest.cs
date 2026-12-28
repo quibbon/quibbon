@@ -147,6 +147,15 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
         }
     }
 
+    /// <summary>Only asks the AI something.</summary>
+    /// <returns>0 when it answers, or when there is none on this server.</returns>
+    public async Task<int> RunAiAsync(CancellationToken cancellation)
+    {
+        if (settings.LlmProvider is not ("none" or "hub")) output.WriteLine("Asking it something. With a local model, this can take some minutes.");
+        await LlmAsync(cancellation);
+        return _failures;
+    }
+
     private async Task LlmAsync(CancellationToken cancellation)
     {
         if (settings.LlmProvider is "none" or "hub")

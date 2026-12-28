@@ -37,7 +37,8 @@ public class ServerActionTests
     [TestCase("echo\u00A0x")]
     [TestCase("echo \u200Bx")]
     [TestCase("rm /srv/\u0430.txt")]
-    [TestCase("echo \u001b[2K")]
+    // The runner leaves out a test with this character in its name.
+    [TestCase("echo \u001b[2K", TestName = "A_command_cannot_hide_anything(escape)")]
     [TestCase("echo a\rrm b")]
     public void A_command_cannot_hide_anything(string command) => Assert.ThrowsAsync<RejectedException>(async () =>
     {

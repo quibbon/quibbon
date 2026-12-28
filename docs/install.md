@@ -89,9 +89,9 @@ sudo sh quibbon-0.40.0-linux-x64/install.sh
 The installer
 
 1. looks at the server: services, Docker containers, websites, logs, a local Ollama;
-2. asks which LLM to use, if any (`--yes` asks nothing and sets none);
-3. writes the settings to `/etc/quibbon/quibbon.json`, **in dry run**: Quibbon shows what it would do and changes nothing;
-4. starts two services: `quibbon`, with an account that has no rights, and `quibbon-helper`, which carries out the configured actions;
+2. writes the settings to `/etc/quibbon/quibbon.json`, **in dry run**: Quibbon shows what it would do and changes nothing;
+3. starts two services: `quibbon`, with an account that has no rights, and `quibbon-helper`, which carries out the configured actions;
+4. asks which AI to use, if any (`--yes` asks nothing and sets none, and a server that joins a hub uses the AI of the hub);
 5. tries everything and shows what does not work.
 
 Afterwards there is one command:
@@ -134,7 +134,7 @@ That is what the command for Windows above does by itself. The installer does th
    Remove what Quibbon should not watch or restart.
 2. **Add your own address** to `harness.firewall.neverBlock`. The setup adds the one you are connected from over SSH.
 3. **Set keys outside the settings file**, in `/etc/quibbon/quibbon.env` on Linux or as system environment variables on Windows:
-   `QUIBBON_LLM__APIKEY`, `QUIBBON_TELEGRAM__TOKEN`. On Linux, `sudo quibbon set-claude` and `sudo quibbon set-telegram` do it for you.
+   `QUIBBON_LLM__APIKEY`, `QUIBBON_TELEGRAM__TOKEN`. On Linux, `sudo quibbon set-ai` and `sudo quibbon set-telegram` do it for you.
 4. **Watch it for some days.** When its proposals make sense, set `harness.dryRun` to `false`. Each action still asks you first.
 
 ## Open the dashboard from your PC
@@ -171,16 +171,25 @@ them also needs a way to the dashboard, such as [the viewer](#open-the-dashboard
 - **When nobody can sign in any more,** `sudo quibbon token` shows the token, which always works.
 - **A new token,** for example when somebody who knew it has left: delete `/var/lib/quibbon/dashboard-token` and run `sudo quibbon restart`. Whoever signed in with the old one is out.
 
-## Set up Claude
+## Choose the AI
 
-On Linux, `sudo quibbon set-claude` asks for one of these without showing it, sets the provider and the model, restarts Quibbon and asks Claude a question to try it:
+On Linux, `sudo quibbon set-ai` shows the choices, asks only what the chosen one needs, and lets it answer a question. When there is no answer, the settings stay
+as they were. The installer asks the same on a new server. With a hub, do this on the hub only: the servers that joined it use its AI, unless they have one of their own.
 
-- **A token for your subscription.** Quibbon then uses Claude Code, which has to be installed on the server for all accounts, for example in `/usr/bin`. Run
-  `claude setup-token` on any computer to get the token. It is valid for a year and belongs to the person who made it.
-- **An API key** of the [Claude Console](https://platform.claude.com), which is paid by use. This is the better one for a team. It needs no Claude Code.
+- **Claude.** Paste a token for your subscription, or an API key. For the token, Quibbon uses Claude Code, which has to be installed on the server for all
+  accounts, for example in `/usr/bin`. Run `claude setup-token` on any computer to get the token. It is valid for a year and belongs to the person who made it.
+  An API key of the [Claude Console](https://platform.claude.com) is paid by use, needs no Claude Code, and is the better one for a team. `sudo quibbon set-claude`
+  goes straight to this choice.
+- **Codex.** It has to be installed on the server for all accounts too. The command signs it in for the account of Quibbon, with your ChatGPT account and a code that you
+  enter in the browser of any computer, or with an API key of OpenAI. Codex keeps this sign-in in `/var/lib/quibbon/.codex`. To take it back, run
+  `sudo rm -r /var/lib/quibbon/.codex`.
+- **A local model** of the Ollama on this server. No log leaves the server. The command also looks how much the model can read at once, and tells you when that is too little.
+- **Any other address** with the interface of OpenAI, for example Ollama or LM Studio on a computer in your network. Other computers can only reach Ollama after you set
+  `OLLAMA_HOST=0.0.0.0` there. It has no password, so let only this server in, with the firewall of that computer.
+- **The AI of the hub,** or none.
 
-The key is kept in `/etc/quibbon/quibbon.env`, which only root can read. Run the command again to change it. When something does not fit, the settings stay as they were.
-[Choose the LLM](../README.md#choose-the-llm) lists the other ways, such as a local LLM.
+Keys are kept in `/etc/quibbon/quibbon.env`, which only root can read. Run the command again to change anything. [Choose the LLM](../README.md#choose-the-llm) explains
+the settings behind it, which you change by hand on Windows, and shows which local models are good enough.
 
 ## Set up Telegram
 
@@ -338,6 +347,8 @@ misses some. It sends nothing about the server. To turn that off, set `"updates"
 had an older Quibbon than the hub for an hour.
 
 ## Update
+
+**From a version before 0.48.0:** nothing to do. `sudo quibbon set-ai` is new, see [Choose the AI](#choose-the-ai).
 
 **From a version before 0.47.0:** nothing to do. `sudo quibbon set-claude` and `sudo quibbon set-telegram` are new. When the viewer opens a server on your hub, the
 page now says that it needs the token of the hub.

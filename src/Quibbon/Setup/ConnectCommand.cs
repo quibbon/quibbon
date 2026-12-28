@@ -27,47 +27,15 @@ public sealed record Terminal(Func<string, string?> Ask, Func<string, string?> H
 }
 
 /// <summary>
-/// <c>quibbon set-claude</c> and <c>quibbon set-telegram</c>: ask for a token without showing it, and write what belongs to it into the settings and
-/// the environment file, which only root can read. They write nothing before everything is known. The command then restarts the service and tries it.
+/// <c>quibbon set-telegram</c>: asks for a token without showing it, and writes what belongs to it into the settings and the environment file, which
+/// only root can read. It writes nothing before everything is known. The command then restarts the service and tries it.
 /// </summary>
 public static partial class ConnectCommand
 {
-    private const string ClaudeToken = "CLAUDE_CODE_OAUTH_TOKEN", ApiKey = "QUIBBON_LLM__APIKEY", TelegramToken = "QUIBBON_TELEGRAM__TOKEN";
-    private const string Unchanged = "Nothing was changed.";
-
-    /// <summary>Where the service finds programs. It cannot look into the home folders.</summary>
-    internal static readonly string[] ProgramFolders = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin"];
+    private const string TelegramToken = "QUIBBON_TELEGRAM__TOKEN";
+    internal const string Unchanged = "Nothing was changed.";
 
     public static string EnvironmentFor(string settingsPath) => Path.ChangeExtension(Path.GetFullPath(settingsPath), ".env");
-
-    public static int SetClaude(string settingsPath, Terminal terminal, IReadOnlyList<string> programFolders)
-    {
-        if (Read(settingsPath) is not { } settings) return Problem($"There are no settings that can be read at {settingsPath}.");
-        terminal.Out.WriteLine("""
-            Quibbon can use Claude in two ways. Either way, Claude gets parts of your logs when Quibbon looks for a cause.
-              - With your subscription: install Claude Code on this server, run "claude setup-token" on any computer, and paste the token here.
-              - With an API key of the Claude Console, which is paid by use. For a team, this is the better one, because a token belongs to one person.
-            """);
-        var secret = Clean(terminal.Hidden("The token or the API key (not shown): "), ClaudeToken, ApiKey, "ANTHROPIC_API_KEY");
-        var isToken = secret.StartsWith("sk-ant-oat", StringComparison.Ordinal);
-        if (!isToken && !secret.StartsWith("sk-ant-api", StringComparison.Ordinal) || !Secret().IsMatch(secret))
-            return Problem($"That is neither a token of Claude Code, which begins with sk-ant-oat, nor an API key, which begins with sk-ant-api. {Unchanged}");
-
-        var provider = isToken ? "claude-cli" : "claude";
-        if (isToken && string.IsNullOrEmpty(SettingsText.Get(settings, "llm", "cliPath")) && !programFolders.Any(f => File.Exists(Path.Combine(f, "claude"))))
-            return Problem($"With this token, Quibbon needs Claude Code on this server, in a folder for all accounts such as /usr/bin. Install it, then run this again. {Unchanged}");
-
-        var usual = SettingsText.Get(settings, "llm", "provider") == provider && SettingsText.Get(settings, "llm", "model") is { Length: > 0 } now ? now : isToken ? "haiku" : "claude-haiku-5-5";
-        var model = terminal.Ask($"Which model{(isToken ? ", such as haiku, sonnet or opus" : "")} [{usual}]: ")?.Trim() ?? "";
-        if (model.Length == 0) model = usual;
-        if (!Model().IsMatch(model)) return Problem($"That is not the name of a model. {Unchanged}");
-
-        settings = SettingsText.Set(settings, "llm", "provider", JsonSerializer.Serialize(provider));
-        settings = SettingsText.Set(settings, "llm", "model", JsonSerializer.Serialize(model));
-        Save(settingsPath, settings, isToken ? ClaudeToken : ApiKey, secret);
-        terminal.Out.WriteLine($"Saved. Quibbon uses {model}, {(isToken ? "through Claude Code" : "through the Claude API")}.");
-        return 0;
-    }
 
     /// <param name="wait">How long the person has to write to the bot.</param>
     public static async Task<int> SetTelegramAsync(string settingsPath, Terminal terminal, HttpClient http, TimeSpan wait, CancellationToken cancellation)
@@ -86,7 +54,7 @@ public static partial class ConnectCommand
             await api.SendMessageAsync(chat, $"This is Quibbon on {WebUtility.HtmlEncode(Environment.MachineName)}. From now on, it writes to you here.", null, cancellation);
 
             settings = SettingsText.Set(settings, "telegram", "chatId", JsonSerializer.Serialize(chat));
-            Save(settingsPath, settings, TelegramToken, token);
+            Save(settingsPath, settings, (TelegramToken, token));
             terminal.Out.WriteLine("Saved. The bot sent you a test message.");
             return 0;
         }
@@ -120,7 +88,7 @@ public static partial class ConnectCommand
         return null;
     }
 
-    private static string? Read(string path)
+    internal static string? Read(string path)
     {
         try
         {
@@ -135,18 +103,23 @@ public static partial class ConnectCommand
     }
 
     /// <summary>The settings come last: with a new token and the old settings, the service still starts.</summary>
-    private static void Save(string settingsPath, string settings, string name, string secret)
+    internal static void Save(string settingsPath, string settings, params (string Name, string? Value)[] variables)
     {
         var file = EnvironmentFor(settingsPath);
-        AtomicFile.Write(file, WithVariable(File.Exists(file) ? File.ReadAllText(file) : "", name, secret));
+        var text = File.Exists(file) ? File.ReadAllText(file) : "";
+        foreach (var (name, value) in variables) text = WithVariable(text, name, value);
+        if (variables.Length > 0) AtomicFile.Write(file, text);
         AtomicFile.Write(settingsPath, settings);
     }
 
-    internal static string WithVariable(string text, string name, string value) =>
-        string.Concat(text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && !l.TrimStart().StartsWith($"{name}=", StringComparison.Ordinal)).Append($"{name}={value}").Select(l => $"{l}\n"));
+    private static string WithVariable(string text, string name, string? value)
+    {
+        var others = text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0 && !l.TrimStart().StartsWith($"{name}=", StringComparison.Ordinal));
+        return string.Concat((value is null ? others : others.Append($"{name}={value}")).Select(l => $"{l}\n"));
+    }
 
     /// <summary>Also takes a whole line of an environment file.</summary>
-    private static string Clean(string? pasted, params string[] names)
+    internal static string Clean(string? pasted, params string[] names)
     {
         var text = string.Concat((pasted ?? "").Where(c => !char.IsWhiteSpace(c)));
         foreach (var name in names)
@@ -154,18 +127,12 @@ public static partial class ConnectCommand
         return text;
     }
 
-    private static int Problem(string text)
+    internal static int Problem(string text)
     {
         Console.Error.WriteLine(text);
         return 1;
     }
 
-    [GeneratedRegex(@"\A[A-Za-z0-9_-]{30,500}\z")]
-    private static partial Regex Secret();
-
     [GeneratedRegex(@"\A[0-9]{5,}:[A-Za-z0-9_-]{30,}\z")]
     private static partial Regex BotToken();
-
-    [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}\z")]
-    private static partial Regex Model();
 }

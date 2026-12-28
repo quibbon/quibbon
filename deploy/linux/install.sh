@@ -49,7 +49,7 @@ if [ -f "$settings" ]; then
         fail "Nothing was changed. Correct $settings, then run this again."
 else
     first=1
-    "$source/quibbon" "$settings" --setup $yes
+    "$source/quibbon" "$settings" --setup --yes
 fi
 chown root:quibbon "$settings"
 chmod 0640 "$settings"
@@ -70,6 +70,12 @@ systemctl daemon-reload
 systemctl enable --quiet quibbon.service quibbon-helper.socket
 systemctl restart quibbon-helper.socket quibbon.service || fail "Quibbon did not start. Look at: journalctl -u quibbon -u quibbon-helper"
 [ -z "$former" ] || finish
+
+# A server that joins a hub uses the AI of the hub.
+if [ -n "$first" ] && [ -z "$yes$hub" ] && [ -t 0 ]; then
+    echo
+    quibbon set-ai || echo "Quibbon runs without an AI for now."
+fi
 
 echo
 echo "Quibbon $version is running. This is what works:"
@@ -93,9 +99,9 @@ Next:
      If that shows another server, port 5088 of your computer is taken. Use 5090:127.0.0.1:5088 and http://127.0.0.1:5090
      The token: sudo quibbon token
   2. Look through the settings: sudo quibbon edit
-  3. Let Claude look for the cause of problems: sudo quibbon set-claude
+  3. Choose another AI, or one if you have not yet: sudo quibbon set-ai
      Get the alerts in Telegram: sudo quibbon set-telegram
-     On a server that joins a hub you need neither: it uses the LLM of the hub, and the hub reports its problems.
+     On a server that joins a hub you need neither: it uses the AI of the hub, and the hub reports its problems.
   4. When what Quibbon proposes looks right, set "dryRun" to false there.
 EOF
 [ -n "$joined" ] || cat <<EOF

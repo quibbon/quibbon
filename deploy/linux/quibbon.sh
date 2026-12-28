@@ -11,7 +11,8 @@ usage() {
 quibbon check                tries the settings: services, websites, logs, helper, LLM, Telegram
 quibbon edit                 opens the settings, checks them and restarts Quibbon
 quibbon kits                 lists the kits, checks those in /etc/quibbon/kits, and proposes those that fit
-quibbon set-claude           asks for your Claude token or API key, and uses Claude to look for the cause of problems
+quibbon set-ai               chooses the AI that looks for the cause of problems: Claude, Codex, a local model, another address, or the hub's
+quibbon set-claude           the same for Claude only: asks for your token or API key
 quibbon set-telegram         asks for the token of a Telegram bot, and finds your chat
 quibbon restart              checks the settings and restarts Quibbon
 quibbon status               shows whether Quibbon runs
@@ -32,10 +33,11 @@ EOF
 }
 
 # With the environment of the service, and for the check also its account, so that the result is true for the service.
+unit=
 run() {
     account=$1
     shift
-    systemd-run --quiet --pipe --wait --collect --uid="$account" --property=EnvironmentFile=-/etc/quibbon/quibbon.env \
+    systemd-run --quiet --pipe --wait --collect ${unit:+--unit="$unit"} --uid="$account" --property=EnvironmentFile=-/etc/quibbon/quibbon.env \
         --setenv=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/quibbon/bundle /opt/quibbon/quibbon "$settings" "$@"
 }
 
@@ -51,27 +53,53 @@ restart() {
     systemctl restart quibbon-helper.socket quibbon.service || fail "Quibbon did not start. Look at: quibbon logs"
 }
 
-# $1: what asks for a token and writes it down. If the service cannot run with that, everything is as before.
+# $1: what asks for a token and writes it down. If the service cannot run with that, or the AI gives no answer, everything is as before.
+put_back() {
+    stty echo 2>/dev/null || true
+    [ -z "$unit" ] || systemctl stop "$unit" 2>/dev/null || true
+    # The folder belongs to the service, so root writes nothing there itself.
+    if [ -n "$works" ]; then runuser -u quibbon -- rm -f "$codex.before"
+    else
+        cp -p "$kept/quibbon.json" "$settings"
+        cp -p "$kept/quibbon.env" "$env"
+        runuser -u quibbon -- mv -f "$codex.before" "$codex" 2>/dev/null || true
+    fi
+    rm -rf "$kept"
+}
+
 set_up() {
     [ -t 0 ] || fail "This asks for a token, so it needs a terminal. With ssh, add -t."
     umask 077
     env=/etc/quibbon/quibbon.env
     kept=$(mktemp -d /etc/quibbon/.before.XXXXXX)
-    trap 'stty echo 2>/dev/null || true; rm -rf "$kept"' EXIT
-    trap 'exit 1' HUP INT TERM
+    works=
+    codex=/var/lib/quibbon/.codex/auth.json
     [ -f "$env" ] || : >"$env"
     cp -p "$settings" "$env" "$kept/"
+    runuser -u quibbon -- cp -p "$codex" "$codex.before" 2>/dev/null || true
+    trap put_back EXIT
+    trap 'exit 1' HUP INT TERM
     # Not with systemd, because it asks in this terminal.
     /opt/quibbon/quibbon "$settings" "$1" || exit 1
     chown root:root "$env" && chmod 0600 "$env" && chown root:quibbon "$settings" && chmod 0640 "$settings"
-    if ! run root --check; then
-        cp -p "$kept/quibbon.json" "$settings"
-        cp -p "$kept/quibbon.env" "$env"
-        fail "The settings do not fit together, so everything is as it was before."
+    problem=
+    if ! run root --check; then problem="The settings do not fit together"
+    elif [ "$1" != --set-telegram ]; then
+        # Ctrl+C does not reach a service. While this waits, the trap runs at once, and put_back stops the service.
+        unit=quibbon-ask-$$
+        run quibbon --test-ai &
+        wait $! || problem="The AI does not answer"
+        unit=
     fi
+    [ -z "$problem" ] || fail "$problem, so the settings are as they were before."
+    works=1
     restart
-    echo "Quibbon runs with it. Trying everything, which can take a minute:"
-    run quibbon --use-helper --test
+    if [ "$1" = --set-telegram ]; then
+        echo "Quibbon runs with it. Trying everything, which can take a minute:"
+        run quibbon --use-helper --test
+    else
+        echo "Quibbon runs with it."
+    fi
 }
 
 # Only root may say whom this server trusts. The service may read it.
@@ -82,7 +110,7 @@ prepare_fleet() {
 command=${1:-help}
 case $command in
     help|-h|--help) usage; exit 0 ;;
-    check|edit|kits|set-claude|set-telegram|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|update|back-to-guardkeep|uninstall) ;;
+    check|edit|kits|set-ai|set-claude|set-telegram|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|update|back-to-guardkeep|uninstall) ;;
     *) usage >&2; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || fail "Run this as root: sudo quibbon $command"
@@ -99,7 +127,7 @@ case $command in
         ;;
     # As root, because it looks into Docker for applications that need a kit.
     kits) own_kits; run root --kits ;;
-    set-claude|set-telegram) set_up "--$command" ;;
+    set-ai|set-claude|set-telegram) set_up "--$command" ;;
     restart) restart; echo "Quibbon is running." ;;
     status) systemctl --no-pager --lines=0 status quibbon.service quibbon-helper.service ;;
     logs) exec journalctl -u quibbon -u quibbon-helper -n 100 -f ;;

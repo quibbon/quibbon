@@ -25,7 +25,7 @@ using Quibbon.Watches;
 const string EnvironmentPrefix = "QUIBBON_";
 const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", MarkedSince = "--marked-since=", View = "--view", ViewPort = "--view=";
 string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, MarkedSince, ViewPort];
-string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", "--set-claude", "--set-telegram", View, "--no-browser", .. withValue];
+string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", "--set-ai", "--set-claude", "--set-telegram", "--test-ai", View, "--no-browser", .. withValue];
 if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !options.Contains(a) && !withValue.Any(o => a.StartsWith(o, StringComparison.Ordinal))) is { } unknown)
 {
     Console.Error.WriteLine($"There is no option {unknown}. Options: {string.Join(", ", options)}.");
@@ -54,7 +54,13 @@ if (args.Contains(View) || Value(ViewPort) is not null)
     return await ViewerApp.RunAsync(args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)), Value(ViewPort), openBrowser: !args.Contains("--no-browser"));
 if (args.Contains("--leave-hub")) return TrustCommand.Leave(path);
 
-if (args.Contains("--set-claude")) return ConnectCommand.SetClaude(path, Terminal.OfConsole, ConnectCommand.ProgramFolders);
+if (args.Contains("--set-ai") || args.Contains("--set-claude"))
+{
+    // Each question has its own deadline.
+    using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+    return await AiCommand.RunAsync(path, Terminal.OfConsole, AiTools.OfThisServer(http, TrustCommand.HasHub(path)), onlyClaude: args.Contains("--set-claude"), CancellationToken.None);
+}
+
 if (args.Contains("--set-telegram"))
 {
     using var telegram = TelegramApi.CreateClient();
@@ -326,6 +332,7 @@ void AddChannel(Func<IServiceProvider, AlertChannel> create)
 }
 
 var app = builder.Build();
+if (args.Contains("--test-ai")) return await new SelfTest(app.Services, settings, Console.Out).RunAiAsync(CancellationToken.None) == 0 ? 0 : 1;
 if (args.Contains("--test")) return await new SelfTest(app.Services, settings, Console.Out).RunAsync(useHelper, CancellationToken.None) == 0 ? 0 : 1;
 Dashboard.Map(app, token);
 app.Lifetime.ApplicationStarted.Register(() =>

@@ -32,6 +32,9 @@ public static partial class TrustCommand
         return 0;
     }
 
+    /// <summary>Whether this server has joined a hub.</summary>
+    public static bool HasHub(string settingsPath) => File.Exists(FileFor(settingsPath)) && JsonNode.Parse(File.ReadAllText(FileFor(settingsPath)))?[Fleet]?["hub"] is not null;
+
     public static int Leave(string settingsPath)
     {
         Change(settingsPath, file => file.Remove(Fleet));
