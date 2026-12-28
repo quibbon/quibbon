@@ -320,6 +320,10 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.45.0:** the viewer on your PC asks once per server before it opens one through its hub, because any server could say that it is the hub. When a server does
+not answer, choose the hub in the list "Your servers". From now on, `sudo guardkeep update` only takes signed releases. This one is not checked yet, because the installed
+version has no key.
+
 **From a version before 0.44.0:** nothing to do. From now on, `sudo guardkeep update` installs the newest version. It needs a [token](#install-guardkeep-on-a-server) while the repository is private.
 
 **From a version before 0.43.0:** nothing to do. You stay signed in, and the token, your phones and Telegram work as before. "People" can now give the people of a team accounts

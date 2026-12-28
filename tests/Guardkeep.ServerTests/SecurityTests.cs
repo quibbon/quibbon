@@ -60,6 +60,15 @@ public class SecurityTests
     }
 
     [Test]
+    public async Task An_ordinary_account_cannot_make_up_logins()
+    {
+        await ShellAsync("su shop -c 'for i in $(seq 1 25); do logger -t sshd \"Failed password for root from 198.51.100.77 port 4000$i ssh2\"; done'");
+        await ShellAsync("ssh -o BatchMode=yes -o StrictHostKeyChecking=no nobodyhere@127.0.0.1 true 2>/dev/null; journalctl --sync");
+        var seen = (await AskAsync("CHECK failed_logins {}")).ToJsonString();
+        Assert.That(seen, Does.Contain("127.0.0.1").And.Not.Contains("198.51.100.77"));
+    }
+
+    [Test]
     public async Task The_administrator_cannot_be_locked_out()
     {
         var key = await ShellAsync("ssh-keygen -lf /root/.ssh/id_ed25519.pub | cut -d' ' -f2");
