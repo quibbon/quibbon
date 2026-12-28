@@ -2,6 +2,7 @@
 # Installs Guardkeep as systemd services, or updates it and keeps the settings. Run it as root from the unpacked package.
 #   sh install.sh          asks which LLM to use
 #   sh install.sh --yes    asks nothing and sets no LLM
+#   sh install.sh --hub ID [--manage]    also trusts the hub with this ID, which may then look; with --manage it may also approve actions
 # Exit code 3 means that Guardkeep is installed and runs, and that its check at the end found something.
 set -eu
 
@@ -9,7 +10,17 @@ source=$(cd "$(dirname "$0")" && pwd)
 settings=/etc/guardkeep/guardkeep.json
 fail() { echo "$1" >&2; exit 1; }
 
-case "${1:-}" in ''|--yes) ;; *) fail "There is no option $1. Options: --yes." ;; esac
+yes= hub= manage=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --yes) yes=--yes ;;
+        --hub) [ -n "${2:-}" ] || fail "Give the ID that the hub's dashboard shows after --hub."; hub=$2; shift ;;
+        --manage) manage=--manage ;;
+        *) fail "There is no option $1. Options: --yes, --hub ID, --manage." ;;
+    esac
+    shift
+done
+[ -z "$manage" ] || [ -n "$hub" ] || fail "--manage only works together with --hub ID."
 [ "$(id -u)" = 0 ] || fail "Run this as root: sudo sh $0"
 [ -d /run/systemd/system ] || fail "Guardkeep needs systemd."
 [ -f "$source/guardkeep" ] || fail "There is no Guardkeep in $source. Run this from the unpacked package."
@@ -30,12 +41,14 @@ getent passwd guardkeep >/dev/null || useradd --system --user-group --home-dir /
 install -d -o root -g guardkeep -m 0750 /etc/guardkeep /etc/guardkeep/kits
 [ -f /etc/guardkeep/guardkeep.env ] || install -o root -g root -m 0600 /dev/null /etc/guardkeep/guardkeep.env
 
+first=
 if [ -f "$settings" ]; then
     # The new version has to understand the settings before the old one is touched.
     systemd-run --quiet --pipe --wait --collect --property=EnvironmentFile=/etc/guardkeep/guardkeep.env "$source/guardkeep" "$settings" --check ||
         fail "Nothing was changed. Correct $settings, then run this again."
 else
-    "$source/guardkeep" "$settings" --setup "$@"
+    first=1
+    "$source/guardkeep" "$settings" --setup $yes
 fi
 chown root:guardkeep "$settings"
 chmod 0640 "$settings"
@@ -43,6 +56,8 @@ chmod 0640 "$settings"
 install -d -o root -g root -m 0755 /opt/guardkeep
 install -o root -g root -m 0755 "$source/guardkeep" /opt/guardkeep/guardkeep
 install -o root -g root -m 0755 "$source/guardkeep.sh" /usr/local/bin/guardkeep
+# For "guardkeep update".
+install -o root -g root -m 0755 "$source/get.sh" /opt/guardkeep/get.sh
 install -d -o root -g root -m 0755 /opt/guardkeep/licenses
 install -o root -g root -m 0644 "$source/LICENSE" "$source"/licenses/* /opt/guardkeep/licenses/
 for unit in guardkeep.service guardkeep-helper.service guardkeep-helper.socket; do
@@ -57,6 +72,14 @@ echo
 echo "Guardkeep $version is running. This is what works:"
 found=0
 guardkeep check || found=3
+
+joined=
+if [ -n "$hub" ]; then
+    echo
+    if guardkeep join-hub "$hub" $manage; then joined=1; else found=3; echo "Guardkeep is installed, but this server has not joined the hub. Try again: sudo guardkeep join-hub ID" >&2; fi
+fi
+# An update needs no explanations.
+[ -n "$first" ] || exit $found
 cat <<EOF
 
 Next:
@@ -68,5 +91,19 @@ Next:
      The token: sudo guardkeep token
   2. Look through the settings: sudo guardkeep edit
   3. When what Guardkeep proposes looks right, set "dryRun" to false there.
+EOF
+[ -n "$joined" ] || cat <<EOF
+
+To add this server to your hub, the Guardkeep whose dashboard shows all your servers:
+  1. On the hub's dashboard, choose "Add a server". It shows the ID of the hub.
+  2. Run this here, with that ID. The hub may then look at this server:
+       sudo guardkeep join-hub ID
+     Or, if you also want to approve actions and choose what is watched from the hub:
+       sudo guardkeep join-hub ID --manage
+  3. Let the hub in on TCP port 5089, here and in the firewall of your provider. With ufw:
+       sudo ufw allow from ADDRESS-OF-THE-HUB to any port 5089 proto tcp
+  4. The command from step 2 shows a line. Paste it into the hub's dashboard, and give the server a name.
+Is this server behind a router? Set "acceptCalls": true for "hub" in the settings of the hub, and open port 5089 there instead. "Add a server"
+then also shows a command with the address of the hub, for servers that call it.
 EOF
 exit $found

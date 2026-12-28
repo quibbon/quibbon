@@ -4,9 +4,14 @@
 Installs Guardkeep and its helper as Windows services, or updates them and keeps the settings. Run it from the unpacked package.
 .PARAMETER Yes
 Ask nothing, and set no LLM.
+.PARAMETER Hub
+Also trust the hub with this id, which may then look at this server.
+.PARAMETER Manage
+With -Hub: the hub may also approve actions.
 #>
-param([string] $Source = $PSScriptRoot, [switch] $Yes)
+param([string] $Source = $PSScriptRoot, [switch] $Yes, [string] $Hub, [switch] $Manage)
 $ErrorActionPreference = 'Stop'
+if ($Manage -and -not $Hub) { throw '-Manage only works together with -Hub.' }
 
 $program = Join-Path $env:ProgramFiles 'guardkeep'
 $data = Join-Path $env:ProgramData 'guardkeep'
@@ -28,7 +33,8 @@ if ($LASTEXITCODE -ne 0) { throw "The access rights of $data could not be set." 
 
 # The new version has to understand the settings before the old one is touched.
 $new = Join-Path $Source 'guardkeep.exe'
-if (Test-Path $settings) { & $new $settings --check }
+$first = -not (Test-Path $settings)
+if (-not $first) { & $new $settings --check }
 elseif ($Yes) { & $new $settings --setup --yes }
 else { & $new $settings --setup }
 if ($LASTEXITCODE -ne 0) { throw "Nothing was installed. Correct $settings, then run this script again." }
@@ -70,6 +76,18 @@ Start-Service guardkeep-helper
 Start-Service guardkeep
 Write-Host "`nGuardkeep $(& $exe --version) is running. This is what works:"
 & $exe $settings --use-helper --test
+
+$command = "& `"$(Join-Path $program 'guardkeep.ps1')`""
+$joined = $false
+if ($Hub) {
+    try {
+        & (Join-Path $program 'guardkeep.ps1') join-hub $Hub -Manage:$Manage
+        $joined = $true
+    }
+    catch { Write-Warning "Guardkeep is installed, but this server has not joined the hub: $($_.Exception.Message) Try again: $command join-hub ID" }
+}
+# An update needs no explanations.
+if (-not $first) { exit 0 }
 Write-Host @"
 
 Next:
@@ -77,5 +95,21 @@ Next:
   2. Look through the settings in $settings, and run this script again after a change.
   3. When what Guardkeep proposes looks right, set "dryRun" to false there.
 "@
+if (-not $joined) {
+    Write-Host @"
+
+To add this server to your hub, the Guardkeep whose dashboard shows all your servers:
+  1. On the hub's dashboard, choose "Add a server". It shows the ID of the hub.
+  2. Run this here, in an administrator PowerShell, with that ID. The hub may then look at this server:
+       $command join-hub ID
+     Or, if you also want to approve actions and choose what is watched from the hub:
+       $command join-hub ID -Manage
+  3. Let the hub in on TCP port 5089, here and in the firewall of your provider:
+       New-NetFirewallRule -DisplayName guardkeep -Direction Inbound -Protocol TCP -LocalPort 5089 -RemoteAddress ADDRESS-OF-THE-HUB -Action Allow
+  4. The command from step 2 shows a line. Paste it into the hub's dashboard, and give the server a name.
+Is this server behind a router? Set "acceptCalls": true for "hub" in the settings of the hub, and open port 5089 there instead. "Add a server"
+then also shows a command with the address of the hub, for servers that call it.
+"@
+}
 # The check has shown what does not work. The installation itself succeeded.
 exit 0

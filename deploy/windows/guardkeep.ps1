@@ -6,6 +6,7 @@ The commands of Guardkeep for administrators.
 check: tries the settings. kits: lists the kits, and checks those in C:\ProgramData\guardkeep\kits. restart: restarts Guardkeep after a change of the settings. id: shows the line for the dashboard of a hub.
 join-hub: trusts the hub with the given id. leave-hub: trusts no hub any more.
 add-device: lets the viewer on a PC open the dashboard. add-phone: shows a QR code for a phone. remove-device: takes that back.
+update: downloads and installs the newest version, if this is not it.
 .PARAMETER Value
 For join-hub what the hub's dashboard shows, and for the devices the name of the PC or phone.
 .PARAMETER Id
@@ -15,7 +16,7 @@ For add-phone the account whose role counts for the phone. Without it, the phone
 .PARAMETER Manage
 The hub may also approve the actions in the settings of this server, and not only look.
 #>
-param([Parameter(Mandatory)] [ValidateSet('check', 'kits', 'restart', 'id', 'join-hub', 'leave-hub', 'add-device', 'add-phone', 'remove-device')] [string] $Command, [string] $Value, [string] $Id, [string] $For, [switch] $Manage)
+param([Parameter(Mandatory)] [ValidateSet('check', 'kits', 'restart', 'id', 'join-hub', 'leave-hub', 'add-device', 'add-phone', 'remove-device', 'update')] [string] $Command, [string] $Value, [string] $Id, [string] $For, [switch] $Manage)
 $ErrorActionPreference = 'Stop'
 
 $exe = Join-Path $PSScriptRoot 'guardkeep.exe'
@@ -43,6 +44,7 @@ function Grant-Fleet {
 }
 
 switch ($Command) {
+    'update' { & ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'get.ps1')))) }
     'check' { Invoke-Guardkeep '--use-helper', '--test' }
     'kits' { Invoke-Guardkeep '--kits' }
     'restart' { Restart-Guardkeep }

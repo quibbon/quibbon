@@ -2,15 +2,60 @@
 
 You need administrator rights on the server. It needs neither .NET nor the source code.
 
-**On Linux, with one command:**
+**With one command, on the server itself.** On Linux:
 
 ```
 curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh
 ```
 
-It downloads the package for this server, compares it with its checksum, and starts the [installer](#linux). The checksum comes from the same place as
-the package, so it finds a broken download, and not a release that somebody has tampered with. To read the script first, download it, look at it, and
-run it with `sudo sh get.sh`. The same command updates Guardkeep.
+On Windows, in a PowerShell that was started as administrator:
+
+```
+irm https://github.com/algiro/guardkeep/releases/latest/download/get.ps1 | iex
+```
+
+It downloads the newest package for this server, compares it with its checksum, and starts the installer for [Linux](#linux) or [Windows](#windows). The
+first time, it also shows how to [add the server to your hub](#connect-a-server-to-a-hub). On a server that already has Guardkeep, the same command
+updates it and keeps the settings and data. Nothing changes when the newest version is already there, or a newer one.
+
+The checksum comes from the same place as the package, so it finds a broken download, and not a release that somebody has tampered with. To read the
+script first, download it, look at it, and run it with `sudo sh get.sh` or `./get.ps1`.
+
+| Option on Linux | On Windows | What it does |
+|---|---|---|
+| `--yes` | `-Yes` | asks nothing and sets no LLM |
+| `--hub ID` | `-Hub ID` | also lets the hub with this id look at the server, and shows the line to paste into its dashboard |
+| `--manage` | `-Manage` | together with the hub: it may also approve actions |
+
+```
+curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh -s -- --hub ID
+& ([scriptblock]::Create((irm https://github.com/algiro/guardkeep/releases/latest/download/get.ps1))) -Hub ID
+```
+
+**While the repository is private,** the server needs a GitHub token to download. Make a
+[fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with the permission "Contents: Read-only". Whoever has
+it can read the source code. On Linux, enter the token, and then run the second command:
+
+```
+read -rs GUARDKEEP_TOKEN && export GUARDKEEP_TOKEN
+```
+```
+curl -fsSL -H "Authorization: Bearer $GUARDKEEP_TOKEN" -H "Accept: application/vnd.github.raw+json" https://api.github.com/repos/algiro/guardkeep/contents/deploy/get.sh | sudo --preserve-env=GUARDKEEP_TOKEN sh
+```
+
+On Windows:
+
+```
+$env:GUARDKEEP_TOKEN = Read-Host 'GitHub token'
+```
+```
+irm https://api.github.com/repos/algiro/guardkeep/contents/deploy/get.ps1 -Headers @{ Authorization = "Bearer $env:GUARDKEEP_TOKEN"; Accept = 'application/vnd.github.raw+json' } | iex
+```
+
+The token stays on the server for the next update, in `/etc/guardkeep/download-token` or `C:\ProgramData\guardkeep\download-token`, where only
+administrators can read it. `sudo guardkeep update` then needs nothing more. Delete the file if you do not want that.
+
+**From a server of your own:** put the packages with their `.sha256` files and `latest.txt` there, and set `GUARDKEEP_FROM` to the address of that folder.
 
 **With a package,** which you download from the [releases](https://github.com/algiro/guardkeep/releases):
 
@@ -58,6 +103,7 @@ Afterwards there is one command:
 | `sudo guardkeep join-hub`, `sudo guardkeep leave-hub` | connect the server to a hub, see [below](#connect-a-server-to-a-hub) |
 | `sudo guardkeep add-phone NAME`, with `--for ACCOUNT` | lets a phone open the dashboard, see [below](#add-the-phone) |
 | `sudo guardkeep add-device`, `sudo guardkeep remove-device` | let a PC open the dashboard, see [below](#open-the-dashboard-from-your-pc) |
+| `sudo guardkeep update` | downloads and installs the newest version, if this is not it |
 | `sudo guardkeep uninstall` | removes Guardkeep and its firewall blocks; with `--purge` also its settings and data |
 
 Then [open the dashboard from your PC](#open-the-dashboard-from-your-pc).
@@ -74,9 +120,9 @@ Unblock-File *.ps1
 ./install.ps1
 ```
 
-It does the same as on Linux. The settings are in `C:\ProgramData\guardkeep\guardkeep.json`. After a change, run
+That is what the command for Windows above does by itself. The installer does the same as on Linux. The settings are in `C:\ProgramData\guardkeep\guardkeep.json`. After a change, run
 `& "$env:ProgramFiles\guardkeep\guardkeep.ps1" restart`. The same script knows `check`, `kits`, `id`, `join-hub`, `leave-hub`,
-`add-device`, `add-phone` and `remove-device`.
+`add-device`, `add-phone`, `remove-device` and `update`.
 `uninstall.ps1` removes Guardkeep, and with `-Purge` also its settings and data.
 
 ## After the installation
@@ -271,6 +317,8 @@ had an older Guardkeep than the hub for an hour.
 
 ## Update
 
+**From a version before 0.44.0:** nothing to do. From now on, `sudo guardkeep update` installs the newest version. It needs a [token](#install-guardkeep-on-a-server) while the repository is private.
+
 **From a version before 0.43.0:** nothing to do. You stay signed in, and the token, your phones and Telegram work as before. "People" can now give the people of a team accounts
 with roles. If you ever go back to an older version, accounts do not work there, and you sign in with the token again.
 
@@ -334,7 +382,8 @@ server fails, the ones after it stay as they are, and the same command goes on f
 
 **One server:**
 
-Run the command from the beginning again, or copy, unpack and install the new package. The settings and data stay. If the new version does not accept the settings, nothing is changed.
+Run `sudo guardkeep update`, on Windows `& "$env:ProgramFiles\guardkeep\guardkeep.ps1" update`. An older Guardkeep does not know that yet: run the command from the
+beginning of this page again. Or copy, unpack and install the new package. The settings and data stay. If the new version does not accept the settings, nothing is changed.
 
 **From a version before 0.17.0:** Guardkeep was called mySRE. The installer takes an existing mySRE over: settings, keys, history, connections, phones,
 firewall blocks and the account of the service. mySRE stays until Guardkeep runs, and comes back by itself if something goes wrong. Update the hub

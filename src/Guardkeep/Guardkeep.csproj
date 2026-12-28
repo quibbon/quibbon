@@ -75,10 +75,12 @@
     <PublishDir>$(PackageFolder)$(PackageName)/</PublishDir>
     <PackageSystem>linux</PackageSystem>
     <PackageSystem Condition="$(RuntimeIdentifier.StartsWith('win'))">windows</PackageSystem>
+    <PackageScript>sh</PackageScript>
+    <PackageScript Condition="'$(PackageSystem)' == 'windows'">ps1</PackageScript>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">
-    <None Include="../../deploy/$(PackageSystem)/*;../../deploy/guardkeep.$(PackageSystem).json;../../docs/install.md;../../docs/kits.md;../../LICENSE" Link="%(Filename)%(Extension)" CopyToPublishDirectory="Always" />
+    <None Include="../../deploy/$(PackageSystem)/*;../../deploy/get.$(PackageScript);../../deploy/guardkeep.$(PackageSystem).json;../../docs/install.md;../../docs/kits.md;../../LICENSE" Link="%(Filename)%(Extension)" CopyToPublishDirectory="Always" />
     <None Include="../../deploy/licenses/*" Link="licenses/%(Filename)%(Extension)" CopyToPublishDirectory="Always" />
   </ItemGroup>
 
@@ -87,12 +89,11 @@
     <ParameterGroup>
       <File ParameterType="System.String" Required="true" />
       <Text ParameterType="System.String" />
-      <Template ParameterType="System.String" />
-      <Version ParameterType="System.String" />
+      <CopyOf ParameterType="System.String" />
     </ParameterGroup>
     <Task>
       <Code Type="Fragment" Language="cs"><![CDATA[
-        var text = Template == null ? Text + "\n" : System.IO.File.ReadAllText(Template).Replace("@VERSION@", Version);
+        var text = CopyOf == null ? Text + "\n" : System.IO.File.ReadAllText(CopyOf);
         System.IO.File.WriteAllText(File, text.Replace("\r\n", "\n"));
       ]]></Code>
     </Task>
@@ -134,8 +135,11 @@
       <Output TaskParameter="Hash" PropertyName="PackageHash" />
     </GetFileHash>
     <WriteForLinux File="$(PackageFolder)$(PackageFile).sha256" Text="$(PackageHash.ToLowerInvariant())  $(PackageFile)" />
-    <!-- Belongs into the release next to the packages. Each release has its own, which installs that version. -->
-    <WriteForLinux Condition="'$(PackageSystem)' == 'linux'" File="$(PackageFolder)get.sh" Template="$(MSBuildThisFileDirectory)../../deploy/get.sh" Version="$(Version)" />
+    <!-- These belong into the release next to the packages. The scripts install the newest release; latest.txt tells them which one that is
+         when the files lie somewhere else than on GitHub. -->
+    <WriteForLinux File="$(PackageFolder)get.sh" CopyOf="$(MSBuildThisFileDirectory)../../deploy/get.sh" />
+    <WriteForLinux File="$(PackageFolder)get.ps1" CopyOf="$(MSBuildThisFileDirectory)../../deploy/get.ps1" />
+    <WriteForLinux File="$(PackageFolder)latest.txt" Text="$(Version)" />
     <Message Importance="high" Text="Package: $([System.IO.Path]::GetFullPath('$(PackageFolder)$(PackageFile)'))" />
   </Target>
 

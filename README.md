@@ -91,10 +91,17 @@ On a Linux server:
 curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh
 ```
 
-This downloads the newest version, compares it with its checksum and starts the installer. The server needs no .NET. If you want to look first, or for
-Windows, take the package from the [releases](https://github.com/algiro/guardkeep/releases) and follow [docs/install.md](docs/install.md).
+On a Windows server, in a PowerShell that was started as administrator:
 
-The installer looks at the server, writes settings that fit it, starts in dry run and shows what works. The same command updates Guardkeep.
+```
+irm https://github.com/algiro/guardkeep/releases/latest/download/get.ps1 | iex
+```
+
+This downloads the newest version, compares it with its checksum and starts the installer. The server needs no .NET. If you want to look first, take
+the package from the [releases](https://github.com/algiro/guardkeep/releases) and follow [docs/install.md](docs/install.md).
+
+The installer looks at the server, writes settings that fit it, starts in dry run, shows what works, and how to add the server to your hub. The same
+command updates Guardkeep.
 Afterwards, `sudo guardkeep` lists what you can do. [docs/install.md](docs/install.md) has the details, Windows, updates and removal.
 
 It installs two services. `guardkeep`, with the dashboard and the LLM, runs under an account without rights. `guardkeep-helper` has full rights,

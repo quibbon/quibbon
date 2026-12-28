@@ -23,6 +23,7 @@ guardkeep add-device NAME ID   lets the viewer on the PC with this ID open the d
 guardkeep add-phone NAME [--for ACCOUNT]
                            shows a QR code, with which a phone may open the dashboard; with --for, the role of that account counts
 guardkeep remove-device NAME   takes that back, from a PC or a phone
+guardkeep update               downloads and installs the newest version, if this is not it
 guardkeep uninstall [--purge]  removes Guardkeep; --purge also removes its settings and data
 EOF
 }
@@ -55,7 +56,7 @@ prepare_fleet() {
 command=${1:-help}
 case $command in
     help|-h|--help) usage; exit 0 ;;
-    check|edit|kits|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|uninstall) ;;
+    check|edit|kits|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|update|uninstall) ;;
     *) usage >&2; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || fail "Run this as root: sudo guardkeep $command"
@@ -114,6 +115,7 @@ case $command in
         run root "--remove-device=$2"
         restart
         ;;
+    update) exec sh /opt/guardkeep/get.sh ;;
     uninstall)
         case "${2:-}" in ''|--purge) ;; *) usage >&2; exit 2 ;; esac
         # Without Guardkeep nothing would end the blocks, so they are removed while it still runs.
@@ -122,7 +124,7 @@ case $command in
         systemctl stop guardkeep-helper.service
         rm -f /etc/systemd/system/guardkeep.service /etc/systemd/system/guardkeep-helper.service /etc/systemd/system/guardkeep-helper.socket
         systemctl daemon-reload
-        rm -rf /opt/guardkeep/guardkeep /opt/guardkeep/licenses
+        rm -rf /opt/guardkeep/guardkeep /opt/guardkeep/get.sh /opt/guardkeep/licenses
         rmdir /opt/guardkeep 2>/dev/null || true
         if [ "${2:-}" = --purge ]; then
             rm -rf /etc/guardkeep /var/lib/guardkeep /var/lib/guardkeep-helper
