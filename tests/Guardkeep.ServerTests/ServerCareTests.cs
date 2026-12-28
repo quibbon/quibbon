@@ -216,8 +216,11 @@ public class ServerCareTests
             systemctl restart nginx
             sleep 6
             """);
-        Assert.That(await ChangesAsync(), Does.Contain("Container extra was created again, with other values in its environment (SECRET)").And.Contain("/etc/nginx/conf.d/shop.conf was changed")
+        Assert.That(await ChangesAsync(), Does.Contain("Container extra was created again, with other values in its environment (SECRET)")
             .And.Contain("Service nginx was started again").And.Not.Contain("-value").And.Not.Contain("only-for-this-test"));
+
+        // The AI gets the beginning of a long list only, and the other tests edit many files.
+        await ShellAsync("grep -rqs --include=timeline.json '/etc/nginx/conf.d/shop.conf was changed' /var/lib/guardkeep /var/lib/guardkeep-helper");
 
         await ActAsync("RUN restart_service {\"service\":\"docker:shop-cache\"}");
         await ShellAsync("docker rm -f extra && sleep 6");
