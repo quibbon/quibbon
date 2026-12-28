@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Guardkeep.Accounts;
 using Microsoft.AspNetCore.Identity;
 
 namespace Guardkeep.Phones;
@@ -25,25 +26,36 @@ public sealed class PhoneBook : IUserPasskeyStore<Phone>
     private readonly string _path;
     private readonly IReadOnlyList<PhoneSettings> _allowed;
     private readonly TimeProvider _clock;
+    private readonly AccountBook? _accounts;
     private readonly Lock _lock = new();
     private readonly List<Entry> _entries;
 
-    public PhoneBook(string path, IReadOnlyList<PhoneSettings> allowed, TimeProvider clock)
+    public PhoneBook(string path, IReadOnlyList<PhoneSettings> allowed, TimeProvider clock, AccountBook? accounts = null)
     {
-        (_path, _allowed, _clock) = (path, allowed, clock);
+        (_path, _allowed, _clock, _accounts) = (path, allowed, clock, accounts);
         _entries = File.Exists(path) ? JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(path)) ?? [] : [];
-        if (_entries.RemoveAll(e => Find(e.Phone) is null) > 0) Save();
+        if (_entries.RemoveAll(e => !_allowed.Any(p => p.Code == e.Phone)) > 0) Save();
     }
 
     public static string HashOf(string code) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
 
-    public Phone? Find(string id) => _allowed.FirstOrDefault(p => p.Code == id) is { } phone ? new Phone(phone.Code, phone.Name) : null;
+    /// <returns>Null also when it belongs to an account that is gone.</returns>
+    public Phone? Find(string id) => Look(id)?.Phone;
+
+    /// <summary>What the phone may do now, and its name for the audit logs. A phone without an account is as good as an administrator, but phones can do less.</summary>
+    public (Phone Phone, Role Role, string By)? Look(string id)
+    {
+        if (_allowed.FirstOrDefault(p => p.Code == id) is not { } allowed) return null;
+        var (phone, by) = (new Phone(allowed.Code, allowed.Name), $"phone {allowed.Name}");
+        if (allowed.Account.Length == 0) return (phone, Role.Administrator, by);
+        return _accounts?.Find(allowed.Account) is { } account ? (phone, account.Role, $"{account.Name} ({by})") : null;
+    }
 
     /// <summary>The phone that may still be added with this code. A code works once.</summary>
     public Phone? Invited(string code)
     {
         var id = HashOf(code);
-        lock (_lock) return _allowed.FirstOrDefault(p => p.Code == id) is { } phone && phone.Until > _clock.GetUtcNow() && !_entries.Any(e => e.Phone == id) ? new Phone(id, phone.Name) : null;
+        lock (_lock) return _allowed.FirstOrDefault(p => p.Code == id)?.Until > _clock.GetUtcNow() && !_entries.Any(e => e.Phone == id) ? Find(id) : null;
     }
 
     /// <summary>Those with a passkey.</summary>
@@ -68,7 +80,7 @@ public sealed class PhoneBook : IUserPasskeyStore<Phone>
     {
         get
         {
-            lock (_lock) return [.. _entries.Where(e => e.Push is not null).Select(e => (Find(e.Phone)!, e.Push!))];
+            lock (_lock) return [.. from e in _entries where e.Push is not null let phone = Find(e.Phone) where phone is not null select (phone, e.Push)];
         }
     }
 

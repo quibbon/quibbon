@@ -200,6 +200,8 @@ public static class SettingsCheck
         require(!isUrl || (url!.Port != settings.Port && (!Uri.TryCreate(settings.Dashboard.Url, UriKind.Absolute, out var dashboard) || dashboard.Port != url.Port)), "phone.url needs a port of its own, which neither the dashboard nor the port setting uses.");
         foreach (var (name, path) in new[] { ("certificate", settings.Phone.Certificate), ("key", settings.Phone.Key) })
             require(Path.IsPathFullyQualified(path), $"phone.{name} must be the full path of a PEM file.");
+        foreach (var phone in settings.Phones.Where(p => p.Account.Length > 0))
+            require(phone.Account.Length == 32 && phone.Account.All(char.IsAsciiHexDigitLower), $"The account of the phone {phone.Name} is not an id. Remove the phone, and add it again with: guardkeep add-phone {phone.Name} --for ACCOUNT");
     }
 
     private static void CheckDashboard(DashboardSettings dashboard, Action<bool, string> require)

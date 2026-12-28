@@ -22,7 +22,14 @@ export interface Card {
 }
 export type UpdateStep = 'waiting' | 'installing' | 'watching' | 'done' | 'failed' | 'notStarted';
 export interface UpdateRun { startedAt: string; finishedAt?: string | null; isStopping?: boolean; servers: { name: string; step: UpdateStep; text?: string }[] }
-export interface Fleet { isHub: boolean; phone?: string; id: string; port: number; waiting: number; terminal?: boolean; updates: UpdateRun | null; servers: Card[] }
+export type Role = 'viewer' | 'operator' | 'administrator';
+/** Who is signed in. Without an account it is whoever has the token, or a phone. */
+export interface Me { name: string; role: Role; hasAccount: boolean }
+export interface Account { id: string; name: string; role: Role; addedAt: string; lastSignIn?: string | null; hasPassword: boolean; codeUntil?: string | null; isMe: boolean }
+/** "hasOwner" without a name: its account is gone, so it does nothing any more. */
+export interface WayIn { name?: string; hasOwner: boolean; owner?: string | null }
+export interface People { accounts: Account[]; phones: WayIn[]; telegram?: WayIn | null }
+export interface Fleet { isHub: boolean; me?: Me; phone?: string; id: string; port: number; waiting: number; terminal?: boolean; updates: UpdateRun | null; servers: Card[] }
 
 export interface Disk { name: string; usedPercent: number; freeBytes: number; totalBytes: number }
 export interface Watch { id: string; findings: { title: string }[]; lines: string[]; problem?: string }

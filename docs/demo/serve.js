@@ -118,7 +118,18 @@ const tokens = (m, i) => {
   return { lastHour: plus(0, 0, 0), today: plus(0, 0, 0), week: plus(9 + i, 41200 + 7300 * i, 2100 + 240 * i), month: plus(38 + 4 * i, 172000 + 31000 * i, 8900 + 900 * i), total: plus(96 + 11 * i, 431000 + 84000 * i, 22400 + 2300 * i), since: ago(60 * 24 * 74) };
 };
 
-const servers = () => ({ isHub: true, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
+// A cookie "demo-role" shows the dashboard as a viewer or an operator sees it, or the page to sign in with "nobody".
+const roleOf = request => /demo-role=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? 'administrator';
+const people = () => ({
+  accounts: [
+    { id: 'a1', name: 'anna', role: 'administrator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(0), hasPassword: true, codeUntil: null, isMe: true }, { id: 'a2', name: 'ben', role: 'operator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(60 * 6), hasPassword: true, codeUntil: null, isMe: false },
+    { id: 'a3', name: 'clara', role: 'viewer', addedAt: ago(90), lastSignIn: null, hasPassword: false, codeUntil: ago(-60 * 70), isMe: false },
+  ],
+  phones: [{ name: 'ben-phone', hasOwner: true, owner: 'ben' }, { name: 'spare', hasOwner: false, owner: null }], telegram: { hasOwner: true, owner: 'anna' },
+});
+const code = { name: 'dora', role: 'operator', code: '00112233445566778899aabbccddeeff', until: ago(-60 * 72) };
+
+const servers = role => ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
 
 const actions = [
   ['restart_service', 'Restarts a service or container, or starts it when it is stopped.', 'ask'], ['reload_service', 'Has a web server read its configuration and certificates again, without an interruption. The configuration is tested first.', 'auto'],
@@ -234,7 +245,10 @@ http.createServer((request, response) => {
   if (['/icon.svg', '/worker.js'].includes(url)) return send(200, fs.readFileSync(path.join(root, url)), types[path.extname(url)]);
   if (['/app.css', '/app.js', '/inter-latin-wght-normal.woff2'].includes(url)) return send(200, fs.readFileSync(path.join(built, url)), types[path.extname(url)]);
   if (url === '/api/push' && request.method === 'GET') return send(200, { publicKey: '', on: false });
-  if (url === '/api/servers') return send(200, servers());
+  if (url === '/api/invited') return send(200, code);
+  if (url.startsWith('/api/') && roleOf(request) === 'nobody') return send(401, {});
+  if (url === '/api/accounts') return roleOf(request) === 'administrator' ? send(200, request.method === 'GET' ? people() : code) : send(403, { message: 'Only an administrator may do this.' });
+  if (url === '/api/servers') return send(200, servers(roleOf(request)));
   if (url === '/api/week/plan' && request.method === 'GET') return send(200, { isOn: true, day: 'monday', at: '08:00' });
   if (url === '/api/status' && request.method === 'GET') return send(200, statusPages);
   if (url === '/api/week' && request.method === 'GET') return send(200, lastWeek());

@@ -3,7 +3,7 @@
   import { Command } from 'bits-ui';
   import { onMount } from 'svelte';
   import { askAi } from '../lib/act.ts';
-  import { app, go, isManaged, isPhone, link, nameOf, tabs } from '../lib/app.svelte.ts';
+  import { app, go, isPhone, link, mayAct, nameOf, paletteText, tabs } from '../lib/app.svelte.ts';
   import { health, labelOf } from '../lib/text.ts';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   let { close }: { close: () => void } = $props();
@@ -12,12 +12,12 @@
 
   const has = (name: string) => name.toLowerCase().includes(text.trim().toLowerCase());
   // First about the server of this page, then about all of them together.
-  const asked = $derived([...new Set([app.isFleet ? app.fleet.isHub ? 'fleet' : 'local' : app.at.server, ...(app.fleet.isHub ? ['fleet'] : [])])].filter(isManaged));
+  const asked = $derived([...new Set([app.isFleet ? app.fleet.isHub ? 'fleet' : 'local' : app.at.server, ...(app.fleet.isHub ? ['fleet'] : [])])].filter(mayAct));
   const servers = $derived(app.fleet.servers.filter(s => has(labelOf(s)) || has(s.group ?? '')).slice(0, 8));
   const pages = $derived<[string, string, IconName][]>([
     ...(app.isFleet ? [] : Object.entries(tabs).filter(([id]) => id !== 'changes' || app.state?.hasTimeline).map(([id, name]) => [`${app.title}: ${name}`, link(app.at.server, id), 'right'] as [string, string, IconName])),
     ...(app.fleet.isHub ? [['Overview of all servers', link('fleet'), 'grid'], ['All problems', link('fleet', 'problems'), 'alert']] as [string, string, IconName][] : []),
-    ...(isPhone ? [] : [['Status pages', link('fleet', 'pages'), 'globe'], ['Weekly summary', link('fleet', 'week'), 'report']] as [string, string, IconName][]),
+    ...(isPhone ? [] : [['Status pages', link('fleet', 'pages'), 'globe'], ['Weekly summary', link('fleet', 'week'), 'report'], [app.isAdmin ? 'People' : 'Your account', link('fleet', 'people'), 'person']] as [string, string, IconName][]),
   ].filter(([name]) => has(name as string)) as [string, string, IconName][]);
 
   async function question(server: string) {
@@ -29,9 +29,9 @@
   }
   const to = (address: string) => { box.close(); go(address); };
 </script>
-<dialog bind:this={box} class="palette" aria-label="Ask the AI, or jump to a server" onclose={close} onclick={e => { if (e.target === box) box.close(); }}>
+<dialog bind:this={box} class="palette" aria-label={paletteText()} onclose={close} onclick={e => { if (e.target === box) box.close(); }}>
   <Command.Root shouldFilter={false} label="Ask or go">
-    <Command.Input bind:value={text} maxlength={4000} placeholder="Ask the AI, or jump to a server" autofocus />
+    <Command.Input bind:value={text} maxlength={4000} placeholder={paletteText()} autofocus />
     {#if problem}<p class="part bad" role="alert">{problem}</p>{/if}
     <Command.List aria-label="What you can do">
       {#if text.trim() !== '' && asked.length > 0}

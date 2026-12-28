@@ -1,4 +1,5 @@
 using Guardkeep;
+using Guardkeep.Accounts;
 using Guardkeep.Actions;
 using Guardkeep.Alerts;
 using Guardkeep.Attacks;
@@ -22,8 +23,8 @@ using Guardkeep.Watches;
 using Microsoft.AspNetCore.DataProtection;
 
 const string EnvironmentPrefix = "GUARDKEEP_";
-const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", View = "--view", ViewPort = "--view=";
-string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, ViewPort];
+const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", View = "--view", ViewPort = "--view=";
+string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, ViewPort];
 string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", View, "--no-browser", .. withValue];
 if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !options.Contains(a) && !withValue.Any(o => a.StartsWith(o, StringComparison.Ordinal))) is { } unknown)
 {
@@ -75,7 +76,11 @@ if (problems.Count > 0)
     return 2;
 }
 
-if (Value(AddPhone) is { } phone) return TrustCommand.AddPhone(path, settings, phone, TimeProvider.System, Console.Out);
+if (Value(AddPhone) is { } phone)
+{
+    using var known = new AccountBook(AccountBook.FileIn(Path.GetFullPath(settings.DataPath.Length > 0 ? settings.DataPath : DefaultPaths.Data)), TimeProvider.System);
+    return TrustCommand.AddPhone(path, settings, phone, TimeProvider.System, Console.Out, Value(PhoneFor), known);
+}
 
 if (checkOnly)
 {
@@ -142,6 +147,8 @@ if (args.Contains("--id"))
 
 var token = DashboardAuth.LoadOrCreateToken(Path.Combine(data, "dashboard-token"));
 
+using var accounts = new AccountBook(AccountBook.FileIn(data), TimeProvider.System);
+
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
 // Only the settings file and GUARDKEEP_ variables count; an appsettings.json or ASPNETCORE_URLS lying around must not change anything.
 builder.Configuration.Sources.Clear();
@@ -154,7 +161,7 @@ var services = builder.Services;
 ServerParts.Add(services, settings, data);
 services.AddSingleton(settings.Telegram);
 services.AddDataProtection().SetApplicationName("guardkeep").PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(data, "keys")));
-DashboardAuth.AddTo(services, identity.Id);
+DashboardAuth.AddTo(services, identity.Id, token, accounts);
 
 services.AddSingleton<IMetricsReader, MetricsReader>();
 services.AddSingleton(new WebsiteChecker(WebsiteChecker.CreateClient()));
@@ -282,7 +289,7 @@ foreach (var hook in settings.Webhooks) AddChannel(p => new WebhookAlerts(hook, 
 if (settings.Phone.Enabled)
 {
     // The sender must be reachable for the message service, and this is the only address that is public anyway.
-    services.AddSingleton(new PhoneBook(Path.Combine(data, "phones.json"), settings.Phones, TimeProvider.System));
+    services.AddSingleton(new PhoneBook(Path.Combine(data, "phones.json"), settings.Phones, TimeProvider.System, accounts));
     services.AddSingleton(new WebPush(WebPush.LoadOrCreateKey(Path.Combine(data, "push-key.pem")), new HttpClient(OutsideNetwork.CreateHandler(redirects: 0)) { Timeout = TimeSpan.FromSeconds(20) }, new Uri(settings.Phone.Url).GetLeftPart(UriPartial.Authority), TimeProvider.System));
     AddChannel(p => new PhoneAlerts(p.GetRequiredService<PhoneBook>(), p.GetRequiredService<WebPush>(), Environment.MachineName.ToLowerInvariant(), p.GetRequiredService<ILogger<PhoneAlerts>>()));
     services.AddSingleton(p => new PhoneApp(settings, p.GetRequiredService<PhoneBook>(), p.GetRequiredService<WebPush>(), data, p, TimeProvider.System, p.GetRequiredService<ILogger<PhoneApp>>())).AddHostedService(p => p.GetRequiredService<PhoneApp>());
@@ -306,6 +313,9 @@ if (args.Contains("--test")) return await new SelfTest(app.Services, settings, C
 Dashboard.Map(app, token);
 app.Lifetime.ApplicationStarted.Register(() =>
     app.Logger.LogInformation("Dashboard: {Url} (token in {File}). Actions: {Mode}.", settings.Dashboard.Url, Path.Combine(data, "dashboard-token"), settings.Harness.DryRun ? "dry run, nothing is changed" : "live"));
+if (accounts.IsLost) app.Logger.LogError("The accounts could not be read, so nobody has one now. The file is still there as {File}.unreadable. Sign in with the token.", AccountBook.FileIn(data));
+if (settings.Telegram is { Enabled: true, Account.Length: > 0 } && accounts.FindByName(settings.Telegram.Account) is null)
+    app.Logger.LogWarning("The Telegram chat belongs to the account {Name}, which does not exist, so it can only receive messages", settings.Telegram.Account);
 if (!useHelper && Environment.IsPrivilegedProcess)
     app.Logger.LogWarning("Guardkeep runs with full rights and without its helper. For a server, use the install script, which separates the two.");
 await app.RunAsync();

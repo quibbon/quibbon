@@ -5,6 +5,9 @@ const post = (path, body, signal) => fetch('/api/terminal' + path, { method: 'PO
 
 if (document.body.dataset.password === 'yes') $('hint').textContent = `After that, the server asks for the password of ${document.body.dataset.account}, as with a login.`;
 
+// Who signed in with an account has no token, and gives the password again.
+fetch('/api/me').then(async r => { if (r.ok && (await r.json()).hasAccount) $('asked').textContent = 'Your password for the dashboard'; }).catch(() => {});
+
 const screen = new Terminal({ cursorBlink: true, scrollback: 5000, fontFamily: 'ui-monospace, "Cascadia Mono", Consolas, monospace', fontSize: 14, theme: { background: '#0e1311', foreground: '#e6ece9' } });
 const fit = new FitAddon.FitAddon();
 screen.loadAddon(fit);

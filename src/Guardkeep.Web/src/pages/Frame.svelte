@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { app, call, go, home, inGroups, isGrouped, isPhone, link, product, refresh, signOut, source } from '../lib/app.svelte.ts';
+  import { app, call, go, home, inGroups, isGrouped, isPhone, link, paletteText, product, refresh, signOut, source } from '../lib/app.svelte.ts';
   import { open, talk } from '../lib/talk.svelte.ts';
   import { health, labelOf } from '../lib/text.ts';
   import Icon, { type IconName } from '../parts/Icon.svelte';
@@ -10,7 +10,7 @@
 
   const at = $derived(app.at), fleet = $derived(app.fleet);
   const places = $derived<[string, IconName, string, number][]>([...(fleet.isHub ? [['overview', 'grid', 'Overview', 0], ['problems', 'alert', 'Problems', app.waiting]] as [string, IconName, string, number][] : []),
-    ...(isPhone ? [] : [['pages', 'globe', 'Status pages', 0], ['week', 'report', 'Weekly summary', 0]] as [string, IconName, string, number][])]);
+    ...(isPhone ? [] : [['pages', 'globe', 'Status pages', 0], ['week', 'report', 'Weekly summary', 0], ['people', 'person', app.isAdmin ? 'People' : 'Your account', 0]] as [string, IconName, string, number][])]);
   const version = $derived(fleet.servers[0]?.version);
   const isAt = (tab: string) => app.isFleet && at.tab === tab ? 'page' : undefined;
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -39,8 +39,8 @@
             {#if !s.online}<small>offline</small>{/if}{#if s.waiting > 0}<span class="count">{s.waiting} <span class="unseen">need you</span></span>{/if}</a>
         {/each}
       {/each}
-      {#if fleet.isHub}<button type="button" class="place quiet" onclick={() => { app.isMenuOpen = false; open(AddServer); }}><Icon name="plus" /><span>Add a server</span></button>{/if}
-      <div class="foot"><div><span>{#if version}Version {version}{/if}</span><button type="button" onclick={leave}>Sign out</button></div><a href={source} target="_blank" rel="noopener noreferrer">Source code, AGPL-3.0</a></div>
+      {#if fleet.isHub && app.isAdmin}<button type="button" class="place quiet" onclick={() => { app.isMenuOpen = false; open(AddServer); }}><Icon name="plus" /><span>Add a server</span></button>{/if}
+      <div class="foot">{#if app.me?.hasAccount}<span>Signed in as {app.me.name}</span>{/if}<div><span>{#if version}Version {version}{/if}</span><button type="button" onclick={leave}>Sign out</button></div><a href={source} target="_blank" rel="noopener noreferrer">Source code, AGPL-3.0</a></div>
     </nav>
     <button type="button" class="shade" aria-label="Close the menu" tabindex="-1" onclick={() => { app.isMenuOpen = false; }}></button>
   {/if}
@@ -54,7 +54,7 @@
         <nav class="crumbs" aria-label="Where you are">
           {#each crumbs as c, i (i)}{#if i > 0}<Icon name="right" size={14} />{/if}{#if i === crumbs.length - 1}<span aria-current="page">{c.text}</span>{:else if c.href}<a href={c.href}>{c.text}</a>{:else}<span>{c.text}</span>{/if}{/each}
         </nav>
-        <button type="button" class="find" onclick={() => open(Palette)} aria-label="Ask the AI, or jump to a server"><Icon name="search" /><span>Ask the AI, or jump to a server</span><kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd></button>
+        <button type="button" class="find" onclick={() => open(Palette)} aria-label={paletteText()}><Icon name="search" /><span>{paletteText()}</span><kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd></button>
       {/if}
     </header>
     {#if app.isOffline}<p class="notice wrong" role="alert"><Icon name="alert" />No connection to {product}. The values below are old. Trying again…</p>{/if}
@@ -67,7 +67,7 @@
     <nav class="below" aria-label="Main">
       <a href={home()} aria-current={!at.incident && (app.isFleet ? at.tab === 'overview' : at.tab !== 'problems') ? 'page' : undefined}><Icon name="grid" size={21} />{fleet.isHub ? 'Servers' : 'Server'}</a>
       <a href={link(fleet.isHub ? 'fleet' : 'local', 'problems')} aria-current={at.incident || at.tab === 'problems' ? 'page' : undefined}><Icon name="alert" size={21} />Problems{#if app.waiting > 0}<span class="count">{app.waiting}</span>{/if}</a>
-      <button type="button" onclick={() => open(Palette)}><Icon name="search" size={21} />Ask</button>
+      <button type="button" onclick={() => open(Palette)}><Icon name="search" size={21} />{app.mayAct ? 'Ask' : 'Find'}</button>
       <a href="#fleet/settings" aria-current={isAt('settings')}><Icon name="gear" size={21} />Settings</a>
     </nav>
   {/if}

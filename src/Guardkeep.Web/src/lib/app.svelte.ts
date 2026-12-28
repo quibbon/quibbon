@@ -11,7 +11,7 @@ export const isPhone = document.body.classList.contains('phone');
 export const tabs = { overview: 'Overview', problems: 'Problems', changes: 'Changes', tasks: 'Tasks', watched: 'Watched', messages: 'Messages', safety: 'Safety' } as const;
 export type Tab = keyof typeof tabs;
 /** What belongs to no single server. Those marked with true are also there without a hub. */
-const common: Record<string, boolean> = { overview: false, problems: false, pages: !isPhone, week: !isPhone, settings: isPhone };
+const common: Record<string, boolean> = { overview: false, problems: false, pages: !isPhone, week: !isPhone, people: !isPhone, settings: isPhone };
 
 export interface Place { server: string; tab: string; of: string; incident: string }
 export const periods = { hour: ['Last hour', 1], day: ['24 hours', 24], week: ['7 days', 7 * 24], month: ['30 days', 30 * 24] } as const;
@@ -36,6 +36,10 @@ class App {
   fresh = $state('');
 
   card = $derived(this.fleet.servers.find(s => s.name === this.at.server));
+  me = $derived(this.fleet.me);
+  /** The server checks this again for everything. Here it only decides which buttons there are. */
+  mayAct = $derived(!!this.me && this.me.role !== 'viewer');
+  isAdmin = $derived(this.me?.role === 'administrator');
   isFleet = $derived(this.at.server === 'fleet');
   waiting = $derived(this.fleet.waiting + this.fleet.servers.reduce((sum, s) => sum + s.waiting, 0));
   title = $derived(this.isFleet ? 'All servers' : this.card ? labelOf(this.card) : '');
@@ -45,7 +49,13 @@ export const app = new App();
 export const cardOf = (name: string) => app.fleet.servers.find(s => s.name === name);
 export const nameOf = (server: string) => server === 'fleet' ? 'all servers' : cardOf(server) ? labelOf(cardOf(server)!) : server;
 export const isManaged = (name: string) => name === 'fleet' || cardOf(name)?.managed === true;
-export const mayChange = (card: Card) => card.managed && !isPhone;
+/** To ask the AI, and to decide on proposals. */
+export const mayAct = (name: string) => app.mayAct && isManaged(name);
+export const paletteText = () => app.mayAct ? 'Ask the AI, or jump to a server' : 'Jump to a server or a page';
+/** To do something about what happens on the server. */
+export const mayChange = (card: Card) => card.managed && !isPhone && app.mayAct;
+/** To decide what is watched and what is told. */
+export const mayManage = (card: Card) => mayChange(card) && app.isAdmin;
 
 export const link = (server: string, tab = 'overview', of = '', incident = '') => '#' + [server, tab, ...(incident ? [of, incident] : [])].map(encodeURIComponent).join('/');
 /** An investigation, with the way back to this page. */
@@ -63,7 +73,7 @@ function readAddress(fleet: Fleet): Place {
 
 export async function call(path: string, body?: unknown): Promise<Response> {
   const response = await fetch('/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (response.status === 401 && path !== '/login' && !path.startsWith('/phone/')) { signOut(); throw new Error('Signed out'); }
+  if (response.status === 401 && !['/login', '/join'].includes(path) && !path.startsWith('/phone/')) { signOut(); throw new Error('Signed out'); }
   return response;
 }
 export const on = (server: string, path: string) => `/servers/${encodeURIComponent(server)}${path}`;

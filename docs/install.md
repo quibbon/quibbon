@@ -56,6 +56,7 @@ Afterwards there is one command:
 | `sudo guardkeep token` | shows the token for the dashboard |
 | `sudo guardkeep status`, `sudo guardkeep logs` | show how Guardkeep itself is doing |
 | `sudo guardkeep join-hub`, `sudo guardkeep leave-hub` | connect the server to a hub, see [below](#connect-a-server-to-a-hub) |
+| `sudo guardkeep add-phone NAME`, with `--for ACCOUNT` | lets a phone open the dashboard, see [below](#add-the-phone) |
 | `sudo guardkeep add-device`, `sudo guardkeep remove-device` | let a PC open the dashboard, see [below](#open-the-dashboard-from-your-pc) |
 | `sudo guardkeep uninstall` | removes Guardkeep and its firewall blocks; with `--purge` also its settings and data |
 
@@ -75,7 +76,7 @@ Unblock-File *.ps1
 
 It does the same as on Linux. The settings are in `C:\ProgramData\guardkeep\guardkeep.json`. After a change, run
 `& "$env:ProgramFiles\guardkeep\guardkeep.ps1" restart`. The same script knows `check`, `kits`, `id`, `join-hub`, `leave-hub`,
-`add-device` and `remove-device`.
+`add-device`, `add-phone` and `remove-device`.
 `uninstall.ps1` removes Guardkeep, and with `-Purge` also its settings and data.
 
 ## After the installation
@@ -110,6 +111,17 @@ Whoever uses your account on the PC can use the viewer, so lock the screen.
 http://127.0.0.1:5088. For a second server at the same time, use another port of your computer: `ssh -L 5090:127.0.0.1:5088 other-server`
 and http://127.0.0.1:5090.
 
+## Add the people of your team
+
+Sign in with the token, open "People" and choose "Add a person". [People and roles](../README.md#people-and-roles) says what each role may do. Give the
+person the code that appears. On the sign-in page they choose "I have a code", and then a password. The code works once, for three days. Each of
+them also needs a way to the dashboard, such as [the viewer](#open-the-dashboard-from-your-pc) on their PC.
+
+- **A forgotten password:** in the menu beside the person, choose "Forgotten password". The old one ends at once, and you get a new code.
+- **After five wrong passwords,** the account has to wait, at first for a minute and at most for 15. You get an alert. The token never has to wait.
+- **When nobody can sign in any more,** `sudo guardkeep token` shows the token, which always works.
+- **A new token,** for example when somebody who knew it has left: delete `/var/lib/guardkeep/dashboard-token` and run `sudo guardkeep restart`. Whoever signed in with the old one is out.
+
 ## Set up Telegram
 
 Every server with Telegram needs a bot of its own, because two programs cannot share one. A server that has joined a hub can go without: its reports and
@@ -128,6 +140,9 @@ problems then come from the hub.
    ```
 5. Run `sudo guardkeep edit` and set `chatId` in `telegram` to that number.
 6. `sudo guardkeep check` tells whether the bot can write to you. Then send `/status` to the bot.
+
+If the chat belongs to somebody with an [account](#add-the-people-of-your-team), set `account` in `telegram` to its name. Then the chat may do what the role of
+that person allows, and nothing once the account is removed. It still receives the messages.
 
 ## Set up your phone
 
@@ -184,7 +199,8 @@ the examples, the hub has the address 192.168.1.10.
 
 1. **Check.** `sudo guardkeep check` tells whether the certificate fits.
 2. **Add the phone:** `sudo guardkeep add-phone my-phone`. Scan the QR code with the camera of the phone, open the page and create the passkey. The code
-   works once, for ten minutes.
+   works once, for ten minutes. In a team, add `--for anna`: the phone then has the role of the account `anna`, and stops working when the account is removed.
+   On Windows it is `-For anna`.
 3. **Install the app.** In Chrome on Android, choose "Add to home screen" in the menu. On an iPhone, "Add to Home Screen" is in the share menu, and
    alerts only work from there. Then press "Switch alerts on" in the menu of the app, and "Send a test".
 
@@ -254,6 +270,9 @@ misses some. It sends nothing about the server. To turn that off, set `"updates"
 had an older Guardkeep than the hub for an hour.
 
 ## Update
+
+**From a version before 0.43.0:** nothing to do. You stay signed in, and the token, your phones and Telegram work as before. "People" can now give the people of a team accounts
+with roles. If you ever go back to an older version, accounts do not work there, and you sign in with the token again.
 
 **From a version before 0.42.0:** nothing to do. The dashboard has a new design. Everything is still there; the problems of all servers now have a page of their own.
 

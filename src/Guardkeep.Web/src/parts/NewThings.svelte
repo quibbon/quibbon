@@ -1,13 +1,13 @@
 <script lang="ts">
   // Something appeared on the server. A person says once whether it should be watched.
   import { act, changeWatched } from '../lib/act.ts';
-  import { call, mayChange, on, refresh } from '../lib/app.svelte.ts';
+  import { call, mayManage, on, refresh } from '../lib/app.svelte.ts';
   import { tell } from '../lib/talk.svelte.ts';
   import type { Card, Found, State } from '../lib/types.ts';
   import { nameOf } from '../lib/watched.ts';
   import Act from './Act.svelte';
   let { card, state }: { card: Card; state: State } = $props();
-  const things = $derived(state.watched?.new ?? []), may = $derived(mayChange(card));
+  const things = $derived(state.watched?.new ?? []), may = $derived(mayManage(card));
   async function watch(key: string) {
     const kind = key.slice(0, key.indexOf(':')), name = nameOf(key);
     let change: object | null = kind === 'service' ? { services: [name] } : kind === 'kit' ? { kits: [name] } : kind === 'website' ? { websites: [{ name, url: `https://${name}/` }] } : null;

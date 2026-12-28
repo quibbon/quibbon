@@ -6,7 +6,7 @@ const path = require('path'), fs = require('fs'), { spawn, execSync } = require(
 const { chromium } = require(path.join(execSync('npm root -g').toString().trim(), 'playwright'));
 const port = 5097, base = `http://127.0.0.1:${port}`, night = '2026-03-12T01:13:20Z', out = process.argv[2];
 
-const pages = ['fleet', 'fleet/problems', 'fleet/pages', 'fleet/week', 'fleet/overview/fleet/demo-question', 'local', 'media', 'media/problems/media/demo-reboot', 'shop/problems/shop/demo-old',
+const pages = ['fleet', 'fleet/problems', 'fleet/pages', 'fleet/week', 'fleet/people', 'fleet/overview/fleet/demo-question', 'local', 'media', 'media/problems/media/demo-reboot', 'shop/problems/shop/demo-old',
   ...['overview', 'problems', 'changes', 'tasks', 'watched', 'messages', 'safety', 'problems/shop/demo-shop'].map(t => `shop/${t}`)];
 const onPhone = ['fleet', 'fleet/problems', 'fleet/settings', 'shop', 'shop/problems', 'shop/changes', 'shop/tasks', 'shop/watched', 'shop/messages', 'shop/safety', 'shop/problems/shop/demo-shop', 'media/problems/media/demo-reboot'];
 const button = (page, name) => page.getByRole('button', { name, exact: true }).first();
@@ -19,7 +19,12 @@ const dialogs = [
   ['shop/watched', p => choose(p, 'More for Nightly import of prices', 'Change'), 'Change the job'], ['shop/watched', p => choose(p, 'More for /', 'Limit'), 'Limit of the disk /'], ['shop/watched', 'Switch off', 'Stop looking for attacks?'],
   ['shop/safety', 'Remove from the hub', 'Remove shop from the hub?'], ['shop/problems/shop/demo-shop', p => choose(p, 'More', 'Add a note for the AI'), 'Add a note for the AI'],
   ['shop', async p => { await p.keyboard.press('Control+k'); await p.keyboard.type('why is it slow'); }, 'Ask the AI, or jump to a server'], ['fleet', p => p.locator('.side').getByRole('button', { name: 'Add a server' }).click(), 'Add a server'],
+  ['fleet/people', 'Add a person', 'Add a person'], ['fleet/people', 'Change password', 'Change your password'], ['fleet/people', p => choose(p, 'More for ben', 'Remove'), 'Remove ben?'],
+  ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Name').fill('dora'); await button(p, 'Add').click(); }, 'A code for dora'],
 ];
+/** What a role must not be offered, on any page. The server refuses it too, which the unit tests check. */
+const forAdministrators = ['Add a server', 'Change groups', 'Look for updates', 'Add a page', 'Add a person', 'New task', 'Look for more', 'Add by name', 'Expect a job', 'Choose logs', 'Manage', 'Forget', 'Remove from the hub'];
+const notFor = { operator: forAdministrators, viewer: [...forAdministrators, 'Approve and run', 'Decline', 'Send', 'Add a note', 'Run now', 'Unblock', 'Undo', 'Send it now', 'More for this problem'] };
 
 (async () => {
   const server = spawn(process.execPath, [path.join(__dirname, 'serve.js')], { env: { ...process.env, PORT: port, DEMO_NOW: night, DEMO_MANUAL: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -87,6 +92,39 @@ const dialogs = [
       };
       else await context.close();
     })));
+    for (const [role, names] of Object.entries(notFor)) try {
+      const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Berlin' }), page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      page.on('pageerror', e => wrong.push(`${role}: ${e.message}`));
+      await page.clock.install({ time: new Date(night) });
+      await context.addCookies([{ name: 'demo-role', value: role, url: base }]);
+      for (const address of pages) {
+        await page.goto('about:blank');
+        await page.goto(`${base}/#${address}`);
+        await page.locator('.page > *').first().waitFor();
+        await page.waitForTimeout(250);
+        for (const name of names) if (await page.getByRole('button', { name, exact: true }).count() > 0) wrong.push(`${role} ${address}: "${name}" is offered`);
+        if (address === 'shop/problems/shop/demo-shop' && role === 'operator') await button(page, 'Approve and run').waitFor();
+        if (out && ['fleet/people', 'shop/problems/shop/demo-shop'].includes(address)) await page.screenshot({ path: path.join(out, `${role}-${address.replaceAll('/', '_')}.png`), fullPage: true });
+      }
+      await context.close();
+    } catch (e) { wrong.push(`${role}: ${e.message.split('\n')[0]}`); }
+    try {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      await context.addCookies([{ name: 'demo-role', value: 'nobody', url: base }]);
+      await page.goto(base);
+      await page.getByLabel('Dashboard token').waitFor();
+      if (out) await page.screenshot({ path: path.join(out, 'sign-in-token.png') });
+      await button(page, 'Sign in with an account').click();
+      await page.getByLabel('Password').waitFor();
+      if (out) await page.screenshot({ path: path.join(out, 'sign-in-account.png') });
+      await page.goto('about:blank');
+      await page.goto(`${base}/#join/00112233445566778899aabbccddeeff`);
+      await page.getByText('Hello dora').waitFor();
+      if (out) await page.screenshot({ path: path.join(out, 'sign-in-code.png') });
+      await context.close();
+    } catch (e) { wrong.push(`signing in: ${e.message.split('\n')[0]}`); }
     try { await approve(); } catch (e) { wrong.push(`approving: ${e.message.split('\n')[0]}`); }
   } finally {
     await browser.close();

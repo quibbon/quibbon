@@ -110,6 +110,9 @@ public sealed class PhoneSettings
 
     /// <summary>When the code ends. A phone that was added by then stays.</summary>
     public DateTimeOffset Until { get; set; }
+
+    /// <summary>The id of the account whose role counts for this phone. Without one, it may do everything that phones can.</summary>
+    public string Account { get; set; } = "";
 }
 
 public sealed class HubSettings
@@ -746,5 +749,8 @@ public sealed class TelegramSettings
 {
     public string Token { get; set; } = "";
     public long ChatId { get; set; }
+
+    /// <summary>The name of the account whose role counts in the chat. Without one, the chat may do everything.</summary>
+    public string Account { get; set; } = "";
     public bool Enabled => Token.Length > 0;
 }

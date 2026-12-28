@@ -6,6 +6,7 @@
   import Fleet from './pages/Fleet.svelte';
   import FleetProblems from './pages/FleetProblems.svelte';
   import StatusPages from './pages/StatusPages.svelte';
+  import People from './pages/People.svelte';
   import Week from './pages/Week.svelte';
   import PhoneSettings from './pages/PhoneSettings.svelte';
   import Case from './pages/Case.svelte';
@@ -13,8 +14,8 @@
   import Question from './parts/Question.svelte';
   import Notes from './parts/Notes.svelte';
 
-  const names: Record<string, string> = { overview: 'Overview', problems: 'Problems', pages: 'Status pages', week: 'Weekly summary', settings: 'Settings' };
-  const at = $derived(app.at), page = $derived(app.isFleet ? names[at.tab] ?? '' : app.title);
+  const names: Record<string, string> = { overview: 'Overview', problems: 'Problems', pages: 'Status pages', week: 'Weekly summary', people: 'People', settings: 'Settings' };
+  const at = $derived(app.at), page = $derived(app.isFleet ? (at.tab === 'people' && !app.isAdmin ? 'Your account' : names[at.tab] ?? '') : app.title);
   const crumbs = $derived.by(() => {
     const list: { text: string; href?: string }[] = app.isFleet ? [{ text: page, href: link('fleet', at.tab) }]
       : [...(app.card?.group ? [{ text: app.card.group }] : []), { text: app.title, href: link(at.server) }, ...(at.tab === 'overview' ? [] : [{ text: tabs[at.tab as keyof typeof tabs], href: link(at.server, at.tab) }])];
@@ -31,7 +32,7 @@
     {#if at.incident}
       {#key `${at.of}/${at.incident}`}<Case />{/key}
     {:else if app.isFleet}
-      {#if at.tab === 'problems'}<FleetProblems />{:else if at.tab === 'pages'}<StatusPages />{:else if at.tab === 'week'}<Week />{:else if at.tab === 'settings' && isPhone}<PhoneSettings />{:else}<Fleet />{/if}
+      {#if at.tab === 'problems'}<FleetProblems />{:else if at.tab === 'pages'}<StatusPages />{:else if at.tab === 'week'}<Week />{:else if at.tab === 'people'}<People />{:else if at.tab === 'settings' && isPhone}<PhoneSettings />{:else}<Fleet />{/if}
     {:else if app.card}
       {#key at.server}<Server card={app.card} />{/key}
     {/if}

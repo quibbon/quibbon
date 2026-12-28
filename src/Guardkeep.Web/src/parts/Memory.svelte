@@ -1,6 +1,6 @@
 <script lang="ts">
   import { act } from '../lib/act.ts';
-  import { app, call, mayChange, message, noAnswer, on, product } from '../lib/app.svelte.ts';
+  import { app, call, mayChange, mayManage, message, noAnswer, on, product } from '../lib/app.svelte.ts';
   import { ask, open, tell } from '../lib/talk.svelte.ts';
   import { count, since, time } from '../lib/text.ts';
   import type { Card, Memory } from '../lib/types.ts';
@@ -10,7 +10,7 @@
   let { card, memory: all }: { card: Card; memory: Memory } = $props();
   let text = $state(''), found = $state.raw<Memory | null>(null);
   // An older server sends no total, and cannot search.
-  const canSearch = $derived(all.total !== undefined), may = $derived(mayChange(card)), memory = $derived(found ?? all);
+  const canSearch = $derived(all.total !== undefined), may = $derived(mayManage(card)), memory = $derived(found ?? all);
   async function search() {
     const words = text.trim();
     if (words === '') { found = null; return; }
@@ -25,7 +25,7 @@
   }
   const clear = () => { text = ''; found = null; };
 </script>
-<section class="card"><header><h2>What {product} remembers</h2>{#if may}<div class="row"><button type="button" class="small" onclick={() => open(AddNote, { server: card.name })}>Add a note</button>{#if canSearch}<button type="button" class="small" onclick={() => open(ManageMemory, { card, done: clear })}>Manage</button>{/if}</div>{/if}</header>
+<section class="card"><header><h2>What {product} remembers</h2>{#if mayChange(card)}<div class="row"><button type="button" class="small" onclick={() => open(AddNote, { server: card.name })}>Add a note</button>{#if canSearch && may}<button type="button" class="small" onclick={() => open(ManageMemory, { card, done: clear })}>Manage</button>{/if}</div>{/if}</header>
   <div class="body">
     <p class="quiet">{all.isForAi === false ? `The AI does not use this. ${product} still remembers what helped, and offers it when no AI can be reached.` : 'The AI gets the few notes that fit a problem best, and what helped before. It can search for the rest. Your notes tell it what is normal here.'}</p>
     {#if all.isForAi !== undefined}<label class="choice"><input type="checkbox" role="switch" checked={all.isForAi} disabled={!may} onclick={e => { e.preventDefault(); act(card.name, '/memory/ai', all.isForAi ? 'off' : 'on'); }}><span>The AI uses the memory</span></label>{/if}

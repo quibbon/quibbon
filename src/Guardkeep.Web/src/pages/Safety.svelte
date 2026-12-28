@@ -1,6 +1,6 @@
 <script lang="ts">
   import { act, removeServer } from '../lib/act.ts';
-  import { isPhone, link, mayChange, product } from '../lib/app.svelte.ts';
+  import { app, isPhone, link, mayChange, mayManage, product } from '../lib/app.svelte.ts';
   import { ask } from '../lib/talk.svelte.ts';
   import { labelOf, time } from '../lib/text.ts';
   import type { Card, State } from '../lib/types.ts';
@@ -19,9 +19,9 @@
 <section class="card"><header><h2>Blocked addresses</h2></header><div class="body">
   {#if state.blockingProblem && !state.isBlockingBroken}<p class="warn">{state.blockingProblem}</p>{/if}
   {#if state.blocks.length === 0}<p class="quiet">{product} blocks no address at the moment.</p>{:else}<ul class="items">{#each state.blocks as b (b.address)}<li><span><b>{b.address}</b> <span class="quiet">until {time(b.until)}</span></span>{#if may}<Act run={() => act(card.name, `/blocks/${encodeURIComponent(b.address)}/remove`)}>Unblock</Act>{/if}</li>{/each}</ul>{/if}
-  {#if isOn != null}<div><label class="choice"><input type="checkbox" role="switch" checked={isOn} disabled={!may || (!isOn && !isPossible)} onclick={e => { e.preventDefault(); switchBlocking(); }}><span>Block clear attackers for 24 hours without asking</span></label>
+  {#if isOn != null}<div><label class="choice"><input type="checkbox" role="switch" checked={isOn} disabled={!mayManage(card) || (!isOn && !isPossible)} onclick={e => { e.preventDefault(); switchBlocking(); }}><span>Block clear attackers for 24 hours without asking</span></label>
     <p class="quiet">Never an address that signed in lately, one of Cloudflare, or one in <code>harness.firewall.neverBlock</code>. Put your own address there if it does not change. Ranges and everything less clear still wait for you.</p></div>{/if}</div></section>
 {#if changes.length > 0}<section class="card"><header><h2>What you can take back</h2></header><div class="body"><ul class="items">{#each changes as c (c.id)}<li><span>{c.title} <span class="quiet">since {time(c.at)}</span></span>{#if may}<Act run={() => act(card.name, `/changes/${encodeURIComponent(c.id)}/undo`)}>Undo</Act>{/if}</li>{/each}</ul></div></section>{/if}
 <section class="card"><header><h2>What {product} may do here</h2></header><div class="body"><p class="quiet">The AI can only propose these actions. The settings file decides which of them run without asking.</p>
   <ul class="items">{#each state.actions as a (a.name)}<li><div><code>{a.name}</code><p class="quiet">{a.description}</p></div><Chip kind={a.mode === 'auto' ? 'warn' : 'quiet'} text={a.mode === 'auto' ? 'Runs by itself' : 'Asks first'} /></li>{/each}</ul></div></section>
-{#if card.name !== 'local' && !isPhone}<section class="card"><header><h2>Connection to the hub</h2></header><div class="body"><p class="quiet">After you remove it, this hub no longer watches the server.</p><div class="row"><Act kind="" run={() => removeServer(card.name)}>Remove from the hub</Act></div></div></section>{/if}
+{#if card.name !== 'local' && !isPhone && app.isAdmin}<section class="card"><header><h2>Connection to the hub</h2></header><div class="body"><p class="quiet">After you remove it, this hub no longer watches the server.</p><div class="row"><Act kind="" run={() => removeServer(card.name)}>Remove from the hub</Act></div></div></section>{/if}

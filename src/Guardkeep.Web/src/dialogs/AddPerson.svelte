@@ -1,0 +1,40 @@
+<script lang="ts">
+  // A new account, or a new code for one. The person chooses the password, so nobody else ever knows it.
+  import { copy } from '../lib/act.ts';
+  import { call, message, noAnswer } from '../lib/app.svelte.ts';
+  import { roles } from '../lib/roles.ts';
+  import { tell } from '../lib/talk.svelte.ts';
+  import { time } from '../lib/text.ts';
+  import type { Role } from '../lib/types.ts';
+  import Act from '../parts/Act.svelte';
+  import Dialog from '../parts/Dialog.svelte';
+  interface Invitation { name: string; code: string; until: string }
+  /** invitation: what the server answered already. Null to add somebody. */
+  let { invitation, done, close }: { invitation: Invitation | null; done: () => void; close: () => void } = $props();
+  // svelte-ignore state_referenced_locally
+  let made = $state.raw(invitation), name = $state(''), role = $state<Role>('viewer'), problem = $state('');
+  const address = $derived(made ? `${location.origin}/#join/${made.code}` : '');
+  async function save() {
+    const response = await call('/accounts', { name, role }).catch(() => null);
+    problem = response?.ok ? '' : response ? await message(response) : noAnswer;
+    if (!response?.ok) return;
+    made = await response.json();
+    done();
+  }
+  const take = async (text: string, what: string) => tell(await copy(text) ? `${what} is copied.` : 'It could not be copied. Mark it and copy it yourself.');
+</script>
+{#if made}
+  <Dialog title="A code for {made.name}" {close} cancelText="Close">
+    <p>Give {made.name} this code. With it, they choose a password. It works once, until {time(made.until)}, and is not shown again.</p>
+    <pre class="break">{made.code}</pre>
+    <p class="quiet">On the sign-in page, they choose "I have a code". If they reach this dashboard under the same address as you, the link opens it directly.</p>
+    <div class="row"><Act kind="" run={() => take(made!.code, 'The code')}>Copy the code</Act><Act kind="" run={() => take(address, 'The link')}>Copy the link</Act></div>
+    <p class="quiet">Whoever has the code gets the account, so send it only to {made.name}.</p>
+  </Dialog>
+{:else}
+  <Dialog title="Add a person" {close} {save} {problem} saveText="Add" busyText="Adding…">
+    <label for="person-name">Name</label><input id="person-name" maxlength="30" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="anna" bind:value={name}>
+    <p class="quiet">Small letters, digits, dots and dashes. It appears next to everything the person approves.</p>
+    <fieldset><legend>Role</legend>{#each Object.entries(roles) as [id, r] (id)}<label class="choice"><input type="radio" name="role" value={id} bind:group={role}><span><b>{r.name}</b><br><span class="quiet">{r.text}</span></span></label>{/each}</fieldset>
+  </Dialog>
+{/if}

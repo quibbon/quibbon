@@ -47,6 +47,12 @@ public class ServerCareTests
         const string Ask = "for wait in 1 2 3 4 5 6 7 8 9; do sleep 1; curl -sS --cacert /etc/guardkeep/phone.crt -o /dev/null -w '%{http_code}' -H 'Origin: https://sre.shop.test:5443' -H 'Content-Type: application/json' -d '{\"value\":\"CODE\"}' https://sre.shop.test:5443/api/phone/invited 2>/dev/null && break; done";
         Assert.That(await ShellAsync(Ask.Replace("CODE", code, StringComparison.Ordinal)), Does.EndWith("200"));
         Assert.That(await ShellAsync("stat -c '%U %G %a' /etc/guardkeep/guardkeep.fleet.json; grep -c " + code + " /etc/guardkeep/guardkeep.fleet.json || true"), Is.EqualTo("root guardkeep 640\n0"));
+        await KnownAsync();
+        await ShellAsync("python3 /root/drive.py account anna");
+        Assert.That(await ShellAsync("stat -c '%U %G %a' /var/lib/guardkeep/accounts.json"), Is.EqualTo("guardkeep guardkeep 600"));
+        Assert.That(await ShellAsync("guardkeep add-phone tablet --for anna"), Does.Contain("as anna, who is an operator"));
+        Assert.That(await ShellAsync("grep -c '\"account\"' /etc/guardkeep/guardkeep.fleet.json; guardkeep add-phone other --for nobody >/dev/null 2>&1 || echo refused"), Is.EqualTo("1\nrefused"));
+        await ShellAsync("guardkeep remove-device tablet");
         await ShellAsync("guardkeep remove-device pixel");
         Assert.That(await ShellAsync(Ask.Replace("CODE", code, StringComparison.Ordinal)), Does.EndWith("404"));
         await KnownAsync();

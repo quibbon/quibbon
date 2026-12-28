@@ -9,6 +9,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Guardkeep.Accounts;
 using Guardkeep.Actions;
 using Guardkeep.Alerts;
 using Guardkeep.Fleet;
@@ -71,6 +72,8 @@ public sealed class PhoneTests
     public async Task TearDown()
     {
         await StopAsync();
+        _accounts?.Dispose();
+        _accounts = null;
         _folder.Dispose();
     }
 
@@ -95,7 +98,7 @@ public sealed class PhoneTests
         _main = new ServiceCollection().AddSingleton(local).AddSingleton<IAnnouncer>(_announcer = new Announcer())
             .AddSingleton(_pages = new StatusPages(Path.Combine(_folder.Path, "status.json"), (_, _) => true, () => [("local", "shop")], _clock, NullLogger<StatusPages>.Instance)).BuildServiceProvider();
         var push = new WebPush(WebPush.LoadOrCreateKey(Path.Combine(_folder.Path, "push-key.pem")), new HttpClient(), _settings.Phone.Url, _clock);
-        _app = new PhoneApp(_settings, new PhoneBook(Path.Combine(_folder.Path, "phones.json"), _settings.Phones, _clock), push, _folder.Path, _main, _clock, NullLogger<PhoneApp>.Instance);
+        _app = new PhoneApp(_settings, new PhoneBook(Path.Combine(_folder.Path, "phones.json"), _settings.Phones, _clock, _accounts), push, _folder.Path, _main, _clock, NullLogger<PhoneApp>.Instance);
         await _app.StartAsync(default);
     }
 
@@ -104,6 +107,8 @@ public sealed class PhoneTests
         public List<string> Texts { get; } = [];
         public void Announce(string text, bool quiet = false) => Texts.Add(text);
     }
+
+    private AccountBook? _accounts;
 
     private async Task StopAsync()
     {
@@ -224,6 +229,57 @@ public sealed class PhoneTests
         phone.SignedOrigin = "";
         Assert.That(await phone.SignInAsync(), Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That((await phone.GetAsync("/api/servers")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public async Task The_role_of_its_account_counts_for_a_phone()
+    {
+        await StopAsync();
+        _accounts = new AccountBook(Path.Combine(_folder.Path, "accounts.json"), _clock);
+        var anna = _accounts.Add("anna", Role.Viewer).Account;
+        _settings.Phones[0].Account = anna.Id;
+        await StartAsync();
+        using var phone = new Browser(_port);
+        Assert.That(await phone.AddAsync(Code), Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That(await (await phone.GetAsync("/api/servers")).Content.ReadAsStringAsync(), Does.Contain("\"role\":\"viewer\"").IgnoreCase);
+        Assert.That((await phone.GetAsync("/api/servers/local/state")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await phone.PostAsync("/api/servers/local/incidents", new { text = "Why?" })).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        foreach (var kind in new[] { "approve", "decline" })
+        {
+            Assert.That(await phone.DecideAsync(Restart, kind), Is.EqualTo(HttpStatusCode.Forbidden));
+            Assert.That((await phone.PostAsync($"{Restart}/{kind}")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "without asking first");
+        }
+
+        Assert.That((await phone.PostAsync("/api/push/off")).StatusCode, Is.EqualTo(HttpStatusCode.NoContent), "its own messages");
+
+        // At once, without signing in again.
+        _accounts.SetRole(anna.Id, Role.Operator);
+        Assert.That(await phone.DecideAsync(Restart), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await File.ReadAllTextAsync(Path.Combine(_folder.Path, "audit.jsonl")), Does.Contain("anna (phone pixel)"));
+        _accounts.SetRole(anna.Id, Role.Administrator);
+        Assert.That(await phone.DecideAsync(Free), Is.EqualTo(HttpStatusCode.Forbidden), "a command that the AI wrote, on any phone");
+
+        _accounts.Remove(anna.Id);
+        Assert.That((await phone.GetAsync("/api/servers")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That(await phone.SignInAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    [Test]
+    public void A_phone_of_a_removed_account_gets_no_alerts()
+    {
+        using var accounts = new AccountBook(Path.Combine(_folder.Path, "accounts.json"), _clock);
+        var anna = accounts.Add("anna", Role.Viewer).Account;
+        PhoneSettings[] allowed = [new() { Name = "pixel", Code = "a", Until = _clock.Now.AddMinutes(10), Account = anna.Id }];
+        var path = Path.Combine(_folder.Path, "book.json");
+        var book = new PhoneBook(path, allowed, _clock, accounts);
+        book.Add(new Phone("a", "pixel"), new Microsoft.AspNetCore.Identity.UserPasskeyInfo([1], [2], _clock.Now, 0, [], true, false, false, [], []));
+        book.SetPush("a", new PushAddress("https://push.example.test", "x", "y"));
+        Assert.That(book.Receivers, Has.Count.EqualTo(1));
+
+        // Its passkey stays while the administrator lists the phone, also if the accounts could not be read for once.
+        Assert.That((new PhoneBook(path, allowed, _clock).Receivers.Count, new PhoneBook(path, allowed, _clock, accounts).Receivers.Count), Is.EqualTo((0, 1)));
+        accounts.Remove(anna.Id);
+        Assert.That((book.Receivers.Count, book.IsAdded("a"), book.Find("a")), Is.EqualTo((0, false, (Phone?)null)));
     }
 
     [Test]
@@ -360,6 +416,12 @@ public sealed class PhoneTests
         var file = File.ReadAllText(TrustCommand.FileFor(path));
         Assert.That(file, Does.Contain(PhoneBook.HashOf(code)).And.Not.Contain(code));
         Assert.That(TrustCommand.AddPhone(path, _settings, "my-phone", _clock, output), Is.Not.Zero);
+        Assert.That(file, Does.Not.Contain("account"), "older versions would refuse it");
+        using var accounts = new AccountBook(Path.Combine(_folder.Path, "accounts.json"), _clock);
+        var anna = accounts.Add("anna", Role.Operator).Account;
+        Assert.That(TrustCommand.AddPhone(path, _settings, "second", _clock, output, "nobody", accounts), Is.Not.Zero);
+        Assert.That(TrustCommand.AddPhone(path, _settings, "second", _clock, output, "Anna", accounts), Is.Zero);
+        Assert.That(File.ReadAllText(TrustCommand.FileFor(path)), Does.Contain(anna.Id));
         Assert.That(TrustCommand.RemoveDevice(path, "my-phone"), Is.Zero);
         Assert.That(File.ReadAllText(TrustCommand.FileFor(path)), Does.Not.Contain("my-phone"));
     }

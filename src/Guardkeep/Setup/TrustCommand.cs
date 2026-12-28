@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Guardkeep.Accounts;
 using Guardkeep.Phones;
 using Net.Codecrete.QrCodeGenerator;
 
@@ -46,7 +47,7 @@ public static partial class TrustCommand
         if (id is not { HasAddress: false }) return Problem("This is not the id that the viewer on the PC shows. It has 64 characters.");
         if (IsTaken(settingsPath, name) || Added(settingsPath, Devices).Any(d => (string?)d!["id"] == id.Id)) return Problem("There is already a PC or phone with this name or id. Remove it first.");
         Change(settingsPath, file => (file[Devices] ??= new JsonArray()).AsArray().Add((JsonNode)new JsonObject { ["name"] = name, ["id"] = id.Id }));
-        Console.WriteLine($"The PC {name} may open the dashboard, which still asks for its token.");
+        Console.WriteLine($"The PC {name} may open the dashboard, which still asks to sign in.");
         return 0;
     }
 
@@ -63,15 +64,21 @@ public static partial class TrustCommand
     private static readonly TimeSpan CodeLasts = TimeSpan.FromMinutes(10);
 
     /// <summary>Allows one more phone and shows its QR code. The file only gets the hash of the code.</summary>
-    public static int AddPhone(string settingsPath, Settings settings, string name, TimeProvider clock, TextWriter output)
+    /// <param name="owner">The account whose role counts for it. Null: it may do everything that phones can.</param>
+    public static int AddPhone(string settingsPath, Settings settings, string name, TimeProvider clock, TextWriter output, string? owner = null, AccountBook? accounts = null)
     {
         if (!settings.Phone.Enabled) return Problem("Phones cannot open this dashboard yet. Set phone.url, phone.certificate and phone.key in the settings first. install.md shows how.");
         if (!Name().IsMatch(name)) return Problem("Give the phone a name of small letters, digits and dashes.");
         if (IsTaken(settingsPath, name)) return Problem($"There is already a PC or phone with the name {name}. Remove it first, or choose another name.");
+        Account? account = null;
+        if (owner is not null && (account = accounts?.FindByName(owner)) is null) return Problem($"There is no account with the name {owner}. An administrator adds it on the dashboard, under People.");
         var code = RandomNumberGenerator.GetHexString(32, lowercase: true);
-        Change(settingsPath, file => (file[Phones] ??= new JsonArray()).AsArray().Add((JsonNode)new JsonObject { ["name"] = name, ["code"] = PhoneBook.HashOf(code), ["until"] = (clock.GetUtcNow() + CodeLasts).ToString("O") }));
+        var added = new JsonObject { ["name"] = name, ["code"] = PhoneBook.HashOf(code), ["until"] = (clock.GetUtcNow() + CodeLasts).ToString("O") };
+        // Only then, because older versions refuse a setting they do not know.
+        if (account is not null) added["account"] = account.Id;
+        Change(settingsPath, file => (file[Phones] ??= new JsonArray()).AsArray().Add((JsonNode)added));
         var link = $"{settings.Phone.Url.TrimEnd('/')}/#add/{code}";
-        output.WriteLine($"Scan this with the phone {name}. It works once, for {CodeLasts.TotalMinutes:0} minutes. Whoever scans it can use the dashboard, so show it to nobody.\n");
+        output.WriteLine($"Scan this with the phone {name}. It works once, for {CodeLasts.TotalMinutes:0} minutes. Whoever scans it can use the dashboard{(account is null ? "" : $" as {account.Name}, who is {AccountPages.Describe(account.Role)}")}, so show it to nobody{(account is null ? "" : " else")}.\n");
         Draw(QrCode.EncodeText(link, QrCode.Ecc.Low), output);
         output.WriteLine($"\nOr open this on the phone:\n\n  {link}\n");
         return 0;

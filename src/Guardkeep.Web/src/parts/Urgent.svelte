@@ -1,7 +1,7 @@
 <script lang="ts">
   // What waits for a person. Where the AI proposes one clear thing, it can be approved here, after its effect has been read.
   import { act } from '../lib/act.ts';
-  import { app, call, isManaged, isPhone, linkTo, nameOf, on } from '../lib/app.svelte.ts';
+  import { app, call, isPhone, linkTo, mayAct, nameOf, on } from '../lib/app.svelte.ts';
   import { since, stateText } from '../lib/text.ts';
   import type { Incident, PlacedProblem } from '../lib/types.ts';
   import Act from './Act.svelte';
@@ -22,7 +22,7 @@
   function fixOf(i: PlacedProblem) {
     const pending = known[keyOf(i)]?.proposals.filter(p => p.state === 'pending') ?? [];
     // A command that the AI wrote has to be read on the page of the problem.
-    return pending.length === 1 && pending[0]!.action !== 'run_command' && isManaged(i.of) ? pending[0]! : null;
+    return pending.length === 1 && pending[0]!.action !== 'run_command' && mayAct(i.of) ? pending[0]! : null;
   }
 </script>
 {#if list.length > 0}

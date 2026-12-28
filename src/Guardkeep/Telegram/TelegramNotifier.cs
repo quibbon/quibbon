@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using Guardkeep.Accounts;
 using Guardkeep.Actions;
 using Guardkeep.Fleet;
 using Guardkeep.Incidents;
@@ -83,7 +84,7 @@ public sealed partial class TelegramNotifier : INotifier, IAnnouncer
 }
 
 /// <summary>Sends the queued messages and handles what the operator answers. Only the configured chat is obeyed.</summary>
-public sealed class TelegramService(ITelegramApi telegram, TelegramNotifier notifier, TelegramSettings settings, Desks desks, ILogger<TelegramService> logger) : BackgroundService
+public sealed class TelegramService(ITelegramApi telegram, TelegramNotifier notifier, TelegramSettings settings, Desks desks, ILogger<TelegramService> logger, AccountBook? accounts = null) : BackgroundService
 {
     private readonly Dictionary<long, string> _incidentOfMessage = [];
     private readonly Lock _lock = new();
@@ -136,28 +137,39 @@ public sealed class TelegramService(ITelegramApi telegram, TelegramNotifier noti
 
     internal async Task HandleAsync(Update update, CancellationToken cancellation)
     {
-        if (update.Press is { } press && IsOperator(press.FromId, press.ChatId))
+        if (update.Press is { } press && IsOurs(press.FromId, press.ChatId))
         {
             var parts = (press.Data ?? "").Split(':');
             if (parts.Length != 3) return;
             var desk = desks.Of(parts[1]);
+            var action = desks.Find(parts[1])?.Proposals.FirstOrDefault(p => p.Id == parts[2])?.Action ?? "";
+            var needed = parts[0] == "a" ? Rights.ForApproving(action) : Role.Operator;
+            if (Now() is not var (role, by) || !role.Covers(needed))
+            {
+                await telegram.AnswerPressAsync(press.Id, "Not allowed", cancellation);
+                await RefuseAsync(needed, cancellation);
+                return;
+            }
+
             await telegram.AnswerPressAsync(press.Id, parts[0] == "a" ? "Running…" : "Declined", cancellation);
-            var done = parts[0] == "a" ? await desk.ApproveAsync(parts[1], parts[2], "Telegram", cancellation) is not null : parts[0] == "d" && desk.Decline(parts[1], parts[2], "Telegram");
+            var done = parts[0] == "a" ? await desk.ApproveAsync(parts[1], parts[2], by, cancellation) is not null : parts[0] == "d" && desk.Decline(parts[1], parts[2], by);
             // The result of an action arrives as a notification of its own.
             if (!done) await SayAsync("That proposal is not waiting any more.", cancellation);
         }
-        else if (update.Message is { Text: { Length: > 0 } text } message && IsOperator(message.FromId, message.ChatId))
+        else if (update.Message is { Text: { Length: > 0 } text } message && IsOurs(message.FromId, message.ChatId))
         {
             string? incident = null;
             if (message.ReplyToMessageId is { } replied)
                 lock (_lock) incident = _incidentOfMessage.GetValueOrDefault(replied);
 
             if (text is "/start" or "/help") await SayAsync("Reply to an alert to ask about it or to give a hint, or just write what is wrong. Buttons run or decline a proposal. /status shows open incidents.", cancellation);
+            else if (Now() is not { } who) await RefuseAsync(Role.Viewer, cancellation);
             else if (text == "/status")
             {
                 var open = desks.All.SelectMany(d => d.Store.All).Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Select(i => $"• {TelegramNotifier.Escape(i.Title, 100)}: {i.State}").Take(20).ToList();
                 await SayAsync(open.Count == 0 ? "Everything is fine." : string.Join('\n', open), cancellation);
             }
+            else if (!who.Role.Covers(Role.Operator)) await RefuseAsync(Role.Operator, cancellation);
             else if (incident is not null) await SayAsync(desks.Of(incident).Say(incident, text) ? "Looking into it…" : "This incident is still being investigated. Try again when the diagnosis is here.", cancellation);
             else
             {
@@ -167,7 +179,13 @@ public sealed class TelegramService(ITelegramApi telegram, TelegramNotifier noti
         }
     }
 
-    private bool IsOperator(long from, long chat) => from == settings.ChatId && chat == settings.ChatId;
+    /// <summary>What the chat may do now, and its name for the audit log. Null when its account is gone.</summary>
+    private (Role Role, string By)? Now() => settings.Account.Length == 0 ? (Role.Administrator, "Telegram") : accounts?.FindByName(settings.Account) is { } account ? (account.Role, $"{account.Name} (Telegram)") : null;
+
+    private Task RefuseAsync(Role needed, CancellationToken cancellation) =>
+        SayAsync(Now() is null ? "This chat belongs to an account that does not exist on the dashboard, so it can only receive messages. See telegram.account in the settings." : Rights.Refusal(needed), cancellation);
+
+    private bool IsOurs(long from, long chat) => from == settings.ChatId && chat == settings.ChatId;
 
     private Task SayAsync(string html, CancellationToken cancellation) => telegram.SendMessageAsync(settings.ChatId, html, null, cancellation);
 }

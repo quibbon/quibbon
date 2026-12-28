@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
+using Guardkeep.Accounts;
 using Guardkeep.Actions;
 using Guardkeep.Alerts;
 using Guardkeep.Attacks;
@@ -65,6 +66,8 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
         if (settings.Telegram.Enabled) await TryAsync("The Telegram bot can write to your chat", () => new TelegramApi(TelegramApi.CreateClient(), settings.Telegram.Token).CheckChatAsync(settings.Telegram.ChatId, cancellation));
         foreach (var channel in services.GetServices<AlertChannel>())
             await TryAsync($"A test alert was sent by {channel.Name}", () => channel.SendAsync(new Alert("This is a test", "The command \"guardkeep check\" sent this. Alerts arrive here.", "ok", ""), cancellation));
+        if (settings.Telegram is { Enabled: true, Account.Length: > 0 } && services.GetRequiredService<AccountBook>().FindByName(settings.Telegram.Account) is null)
+            Note($"telegram.account is {settings.Telegram.Account}, but there is no such account, so the chat can only receive messages. An administrator adds it on the dashboard, under People.");
         if (!settings.AlertsItself) Note("Neither Telegram, e-mail nor a webhook is set up, so alerts are only in the log and on the dashboard.");
         if (settings.Fleet.Enabled) await HubAsync(Peer.Parse(settings.Fleet.Hub)!, cancellation);
         if (settings.Hub.Enabled) await ServersAsync(cancellation);

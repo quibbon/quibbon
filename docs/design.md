@@ -42,7 +42,7 @@ The LLM gets one prompt and returns one JSON object. No provider gets tools. Thi
 | A command smuggled into a value | No shell is used, except for `anyCommand`. Values must match your pattern and stay inside one argument. Batch files cannot take values. |
 | An action hits the wrong process or query | Its id must appear in a check, for kits in one that runs right before the action. The preview names program, user and start. |
 | `anyCommand` is on | Off by default. A person approves the full text each time, never through the hub unless allowed. Text with invisible or look-alike characters is refused, and Telegram shows no button when a command does not fit. |
-| The terminal on the dashboard is on | Off by default, and only the settings file switches it on. It is for people: the LLM, the harness, a hub and a phone have no way to it. It asks for the token again and for the password of an account that is not root, tells everybody who gets alerts, writes to the audit log that it was opened but not what was typed, and closes when nobody types. The account comes from the settings file of the helper, not from the request. Somebody who broke into the part with the dashboard could still read a password that is typed there. |
+| The terminal on the dashboard is on | Off by default, and only the settings file switches it on. It is for people: the LLM, the harness, a hub and a phone have no way to it. Only administrators can open it. It asks for their password or the token again and for the password of an account that is not root, tells everybody who gets alerts, writes to the audit log who opened it but not what was typed, and closes when nobody types. The account comes from the settings file of the helper, not from the request. Somebody who broke into the part with the dashboard could still read a password that is typed there. |
 | The wrong address gets blocked | It must be public, not on the never-block list, and must appear in a check of that incident. Every block ends. |
 | Cleanup deletes too much | Only the configured folder, pattern and age. Links are not followed. |
 | A bad configuration change | One value per setting, a backup, your check command, and the old file returns if a step fails. |
@@ -54,7 +54,7 @@ The LLM gets one prompt and returns one JSON object. No provider gets tools. Thi
 Known limits:
 
 - **The configured actions are the limit, not the approval.** Approvals are given in the service, so whoever takes it over, or has the
-  dashboard token, can run every action that is not `off` and read what the checks show. The helper refuses anything else.
+  dashboard token or the account of an administrator, can run every action that is not `off` and read what the checks show. The helper refuses anything else.
 - **Whoever can edit the settings file has full rights**, because it can define any command. The same goes for
   the kits next to it. Only root or administrators may write to them.
 - **The helper reads the listed logs with full rights.** Do not list a log in a folder where an application you do not trust can put a link.
@@ -227,8 +227,25 @@ requests (`ServerOperation`), and the dashboard of a single server uses the same
   investigations.
 
 The same port also takes the viewer of a PC that an administrator added (`DeviceGate`). The proven key decides what a caller gets
-(`LinkService`): a hub sends requests, a server answers them, and a PC gets the dashboard, which still asks for its token. The viewer
+(`LinkService`): a hub sends requests, a server answers them, and a PC gets the dashboard, which still asks to sign in. The viewer
 (`Viewer/`) runs on the PC, answers only there, and only under the names it knows, so that no website can use it.
+
+## People and roles
+
+`Accounts/` holds the accounts of one team. `Rights` is the only place that says which role an operation needs. What is not named there is for administrators, and so is
+a route that changes something and does not say what it needs. A test tries every route with every role.
+
+- **The service checks, not the helper.** Roles limit people who sign in. They do not limit somebody who took over the service, which has no rights of its own
+  anyway. See [Two processes](#two-processes).
+- **The role is looked up for each request.** A cookie holds the id of the account and a stamp that changes with the password. So a new role, a new password and a
+  removed account count at once. A removed id is never used again.
+- **The token stays,** as an administrator. Only root and the service can read it. Its cookies carry a mark of the token, so a new token ends them. A cookie from
+  before 0.43.0 has none, and is replaced.
+- **Passwords** are hashed by .NET (PBKDF2 with 210,000 rounds), one at a time, so that many sign-ins cannot use up the processor. Callers all come from 127.0.0.1, so after wrong ones the account waits and
+  not the address. An unknown name takes as long as a known one. An administrator never knows the password of somebody else, only a code that works once.
+- **Every way in has the same check.** Phones and the Telegram chat name an account in the files that only root can change, and their role is looked up each time.
+- **A hub checks the role before it forwards something.** A server only sees that the hub asks, and limits it with `fleet.access`. It could not check a role that the hub claims.
+- **Every change is told** on all channels and written to the audit log, because somebody who got in could give themselves an account.
 
 ## Phones
 
@@ -258,7 +275,8 @@ What this means if a machine, or its key, is taken over:
 |---|---|---|
 | The hub | see all servers, and on those with `manage` run the configured actions and change what is watched | anything outside their harness, or act on those with `view`. To servers that use its LLM it can give false diagnoses and suggestions |
 | A server | send wrong values and texts to the hub, which could mislead you or the AI, and use the hub's LLM up to its hourly limit | read the questions of other servers, reach the hub's dashboard or another server |
-| The key of a PC | see the sign-in page of the dashboard | get further without the token, or act on servers |
+| The key of a PC | see the sign-in page of the dashboard | get further without a password or the token, or act on servers |
+| The password of an account | what its role allows, on the hub for all its servers | more than the role, open the terminal without the password of its account, or add an account without an alert to you |
 | A phone, unlocked | see all servers, and ask the AI | approve or decline without the face, finger or screen lock; run commands of the AI, or change what is watched |
 | The account that keeps the passkey, such as Google's | the same as the phone, and approve what the AI suggests. Without `phone.public` only from the network of the hub | act outside the harness, or sign in from the internet without an alert to you |
 | The key of the hub | the same as the hub, on servers whose port can be reached, until `guardkeep leave-hub` is run there | reach servers that call the hub, unless their traffic can also be redirected |
@@ -286,7 +304,7 @@ src/Guardkeep.Core/   Settings, SettingsCheck      what the operator configures,
                   Llm/                         providers, prompt, the answer format
                   Incidents/                   the path of an incident, storage, audit log
                   Platform/                    processes and services on Linux and Windows
-src/Guardkeep/        the service: dashboard, Telegram, Fleet/ for several servers, Phones/, composition in Program.cs
+src/Guardkeep/        the service: dashboard, Accounts/, Telegram, Fleet/ for several servers, Phones/, composition in Program.cs
                   Setup/ for the guided setup and the check command
 src/Guardkeep.Web/    the dashboard in the browser: lib/ data and logic, parts/, pages/ and dialogs/. The build puts it into the service
 deploy/           example settings, systemd units, installers. "dotnet publish src/Guardkeep -r …" makes packages of them

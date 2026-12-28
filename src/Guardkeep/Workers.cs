@@ -118,6 +118,8 @@ public sealed class Desks(IReadOnlyList<(IncidentStore Store, IncidentDesk Desk)
     /// <summary>The desk that has the incident. An unknown incident is refused by whichever is asked.</summary>
     public IncidentDesk Of(string incident) => all.FirstOrDefault(d => d.Store.Find(incident) is not null, all[0]).Desk;
 
+    public Incident? Find(string incident) => all.Select(d => d.Store.Find(incident)).FirstOrDefault(i => i is not null);
+
     /// <summary>A question that names no server: about all of them on a hub.</summary>
     public Incident Ask(string question) => ask(question);
 }

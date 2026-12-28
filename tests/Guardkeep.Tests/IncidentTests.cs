@@ -1,3 +1,4 @@
+using Guardkeep.Accounts;
 using Guardkeep.Actions;
 using Guardkeep.Incidents;
 using Guardkeep.Llm;
@@ -308,6 +309,43 @@ public class IncidentTests
         await service.HandleAsync(new Update(3, null, new ButtonPress("p", 42, 42, 1, press)), default);
         Assert.That(_services.Restarted, Is.EqualTo(new[] { "nginx" }));
         Assert.That(press, Has.Length.LessThanOrEqualTo(64), "Telegram's limit");
+    }
+
+    [Test]
+    public async Task The_role_of_its_account_counts_for_the_chat()
+    {
+        var desk = Desk(new ScriptedModel(Restart));
+        var id = Open(desk).Id;
+        await desk.InvestigateAsync(id, default);
+        var proposal = _store.Find(id)!.Proposals.Single().Id;
+        using var accounts = new AccountBook(Path.Combine(_folder.Path, "accounts.json"), _clock);
+        var telegram = new FakeTelegram();
+        using var service = new TelegramService(telegram, new TelegramNotifier(), new TelegramSettings { Token = "t", ChatId = 42, Account = "anna" }, new Desks([(_store, desk)], question => desk.Ask(question)), NullLogger<TelegramService>.Instance, accounts);
+        Task PressAsync(string kind, string pressed) => service.HandleAsync(new Update(1, null, new ButtonPress("p", 42, 42, 1, $"{kind}:{id}:{pressed}")), default);
+        Task WriteAsync(string text) => service.HandleAsync(new Update(1, new IncomingMessage(42, 42, 1, text, null), null), default);
+
+        await PressAsync("a", proposal);
+        await WriteAsync("/status");
+        Assert.That(telegram.Sent, Has.Count.EqualTo(2).And.All.Contain("does not exist"));
+
+        var anna = accounts.Add("anna", Role.Viewer).Account;
+        telegram.Sent.Clear();
+        await PressAsync("a", proposal);
+        await PressAsync("d", proposal);
+        await WriteAsync("Why?");
+        await WriteAsync("/status");
+        Assert.That(telegram.Sent[..3], Has.All.Contain("not change anything"));
+        Assert.That(telegram.Sent[3], Does.Contain("nginx"));
+        Assert.That((_services.Restarted.Count, _store.All.Count, _store.Find(id)!.Proposals.Single().State), Is.EqualTo((0, 1, ProposalState.Pending)));
+
+        accounts.SetRole(anna.Id, Role.Operator);
+        _store.TryUpdate(id, i => i with { Proposals = [.. i.Proposals, new Proposal("cmd", "run_command", Args.Of(("command", "id")), "r", "id", "")] });
+        telegram.Sent.Clear();
+        await PressAsync("a", "cmd");
+        Assert.That(telegram.Sent.Single(), Does.Contain("Only an administrator"));
+        await PressAsync("a", proposal);
+        Assert.That(_services.Restarted, Is.EqualTo(new[] { "nginx" }));
+        Assert.That(await File.ReadAllTextAsync(Path.Combine(_folder.Path, "audit.jsonl")), Does.Contain("anna (Telegram)"));
     }
 
     [Test]

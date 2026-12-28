@@ -3,17 +3,21 @@ using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using Guardkeep.Accounts;
 using Guardkeep.Fleet;
 using Guardkeep.Incidents;
 using Guardkeep.Watches;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Guardkeep;
 
-/// <summary>One long random token opens the dashboard. It is made on the first start and only readable on the server itself.</summary>
+/// <summary>One long random token opens the dashboard. It is made on the first start and only readable on the server itself. The people of a team have
+/// accounts besides it.</summary>
 public static class DashboardAuth
 {
     public static string LoadOrCreateToken(string path)
@@ -25,9 +29,22 @@ public static class DashboardAuth
         return token;
     }
 
-    /// <param name="id">Of this Guardkeep.</param>
-    public static void AddTo(IServiceCollection services, string id)
+    private const string TokenMark = "token", AccountId = "account", AccountStamp = "stamp";
+
+    /// <summary>What the sign-ins of this Guardkeep are checked against.</summary>
+    private sealed record Keys(string Token, AccountBook? Accounts)
     {
+        /// <summary>With another token, the sign-ins with the old one end.</summary>
+        public string Mark { get; } = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"sign-in {Token}")))[..16];
+    }
+
+    /// <param name="id">Of this Guardkeep.</param>
+    /// <param name="accounts">Null: there is only the token.</param>
+    public static void AddTo(IServiceCollection services, string id, string token, AccountBook? accounts = null)
+    {
+        var keys = new Keys(token, accounts);
+        services.AddSingleton(keys);
+        if (accounts is not null) services.AddSingleton(accounts);
         services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
         {
             // Browsers share cookies between the ports of one address, and with SSH tunnels every server is 127.0.0.1.
@@ -41,8 +58,67 @@ public static class DashboardAuth
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return Task.CompletedTask;
             };
+            options.Events.OnValidatePrincipal = context =>
+            {
+                // From the account as it is now: a role that changed counts at once, and who was removed is out.
+                if (Current(context.Principal!, keys) is not { } current) context.RejectPrincipal();
+                else
+                {
+                    if (IsFromBefore(context.Principal!)) context.ShouldRenew = true;
+                    context.ReplacePrincipal(current);
+                }
+
+                return Task.CompletedTask;
+            };
         });
+        services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme).Configure<IDataProtectionProvider>((options, keeper) => options.TicketDataFormat = new Tickets(keeper));
         services.AddAuthorization();
+    }
+
+    /// <summary>Versions without roles let everybody do everything. So they cannot read these sign-ins, should somebody go back to one.</summary>
+    private sealed class Tickets(IDataProtectionProvider keeper) : ISecureDataFormat<AuthenticationTicket>
+    {
+        private readonly TicketDataFormat _now = new(keeper.CreateProtector("Guardkeep.SignIn.WithRole"));
+        private readonly TicketDataFormat _before = new(keeper.CreateProtector("Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationMiddleware", CookieAuthenticationDefaults.AuthenticationScheme, "v2"));
+
+        public string Protect(AuthenticationTicket data) => _now.Protect(data);
+
+        public string Protect(AuthenticationTicket data, string? purpose) => _now.Protect(data, purpose);
+
+        public AuthenticationTicket? Unprotect(string? protectedText) => Unprotect(protectedText, null);
+
+        public AuthenticationTicket? Unprotect(string? protectedText, string? purpose) =>
+            _now.Unprotect(protectedText, purpose) ?? (_before.Unprotect(protectedText, purpose) is { } old && IsFromBefore(old.Principal) ? old : null);
+    }
+
+    /// <summary>A sign-in from a version without accounts, when there was only the token. It goes on, so an update signs nobody out.</summary>
+    private static bool IsFromBefore(ClaimsPrincipal user) => user.Identity?.Name == Dashboard.By && !user.HasClaim(c => c.Type is TokenMark or AccountId);
+
+    private static ClaimsPrincipal? Current(ClaimsPrincipal user, Keys keys) =>
+        user.FindFirstValue(AccountId) is { } id ? keys.Accounts?.Find(id) is { } account && account.Stamp == user.FindFirstValue(AccountStamp) ? PrincipalOf(account) : null
+        : user.FindFirstValue(TokenMark) == keys.Mark || IsFromBefore(user) ? OfToken(keys) : null;
+
+    private static ClaimsPrincipal PrincipalOf(Account account) => New(account.Name, account.Role, new Claim(AccountId, account.Id), new Claim(AccountStamp, account.Stamp));
+
+    /// <summary>Whoever can read the token is root on the server, so there is nothing to keep from them.</summary>
+    private static ClaimsPrincipal OfToken(Keys keys) => New(Dashboard.By, Role.Administrator, new Claim(TokenMark, keys.Mark));
+
+    private static ClaimsPrincipal New(string name, Role role, params Claim[] more) =>
+        new(new ClaimsIdentity([new Claim(ClaimTypes.Name, name), new Claim(ClaimTypes.Role, role.ToString()), .. more], CookieAuthenticationDefaults.AuthenticationScheme));
+
+    /// <param name="account">Null: with the token.</param>
+    internal static Task SignInAsync(HttpContext context, Account? account) =>
+        context.SignInAsync(account is null ? OfToken(context.RequestServices.GetRequiredService<Keys>()) : PrincipalOf(account), new AuthenticationProperties { IsPersistent = true });
+
+    /// <returns>Null when this is no sign-in with an account.</returns>
+    internal static Account? AccountOf(HttpContext context) => context.User.FindFirstValue(AccountId) is { } id ? context.RequestServices.GetService<AccountBook>()?.Find(id) : null;
+
+    /// <summary>Asks again who is there, before something for which a browser that was left open is not enough.</summary>
+    /// <param name="secret">The password of the account, or the token for who signed in with it.</param>
+    internal static async Task<bool> IsStillAsync(HttpContext context, string secret)
+    {
+        if (context.User.FindFirstValue(AccountId) is null) return Matches(secret.Trim(), context.RequestServices.GetRequiredService<Keys>().Token);
+        return AccountOf(context) is { } account && await context.RequestServices.GetRequiredService<AccountBook>().CheckAsync(account.Name, secret, AccountPages.TellOfTries(context.RequestServices), context.RequestAborted) is { } same && same.Id == account.Id;
     }
 
     public static bool Matches(string given, string token) =>
@@ -59,8 +135,6 @@ public static class Dashboard
     internal static readonly string Source = typeof(Dashboard).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "RepositoryUrl")?.Value ?? "";
 
     internal const string By = "dashboard";
-
-    private sealed record Login(string Token);
 
     private sealed record Message(string? Text);
 
@@ -96,18 +170,7 @@ public static class Dashboard
         var pages = app.Services.GetService<StatusPages>();
         if (pages is not null) StatusPages.Map(app, pages);
 
-        app.MapPost("/api/login", async Task<IResult> (Login login, HttpContext context) =>
-        {
-            if (!DashboardAuth.Matches(login.Token.Trim(), token))
-            {
-                await Task.Delay(500);
-                return TypedResults.Unauthorized();
-            }
-
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, By)], CookieAuthenticationDefaults.AuthenticationScheme);
-            await context.SignInAsync(new ClaimsPrincipal(identity), new AuthenticationProperties { IsPersistent = true });
-            return TypedResults.NoContent();
-        });
+        AccountPages.MapSignIn(app, token);
 
         // For the viewer on a person's PC, before anybody signed in: how a server is called on this hub. Only who has the id of a server can ask for it.
         app.MapGet("/api/where/{id}", Results<NotFound, Ok<string>> (string id, IServiceProvider services) =>
@@ -118,11 +181,12 @@ public static class Dashboard
             app.MapMethods(route, ["GET", "POST"], IResult (string key, string? code, [FromServices] JobBook jobs) =>
                 code is { Length: > 20 } || code?.All(char.IsAsciiLetterOrDigit) == false ? TypedResults.BadRequest() : jobs.Report(key, code ?? "") ? TypedResults.NoContent() : TypedResults.NotFound());
 
-        var api = app.MapGroup("/api").RequireAuthorization();
-        api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync());
+        var api = app.MapGroup("/api").RequireAuthorization().CheckRights();
+        api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync()).Needs(Role.Viewer);
+        AccountPages.Map(api, app.Services);
 
         // On a hub, {server} is one of its servers, "local", or "fleet" for all together. Without a hub there is only "local".
-        api.MapGet("/servers", (IServiceProvider services) => ServersOf(services, phone: ""));
+        api.MapGet("/servers", (HttpContext context, IServiceProvider services) => ServersOf(services, phone: "", context));
         var server = api.MapGroup("/servers/{server}");
         MapReading(server);
         MapCall(server.MapPost, "/incidents/{id}/proposals/{proposal}/approve", (route, _) => new(ServerOperation.Approve, route("id")) { Proposal = route("proposal") });
@@ -158,7 +222,7 @@ public static class Dashboard
         MapCall(server.MapPost, "/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
         MapCall(server.MapPost, "/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));
 
-        if (app.Services.GetService<Settings>()?.Terminal is { Enabled: true } terminal) TerminalPage.Map(app, api, token, terminal);
+        if (app.Services.GetService<Settings>()?.Terminal is { Enabled: true } terminal) TerminalPage.Map(app, api, terminal);
         if (pages is not null) MapStatus(api, pages, app.Services.GetRequiredService<Settings>());
         if (app.Services.GetService<Weekly>() is { } weekly) MapWeekly(api, weekly);
         if (app.Services.GetService<Hub>() is { } known) MapHub(api, known, app.Services.GetRequiredService<Rollout>());
@@ -176,11 +240,11 @@ public static class Dashboard
     }
 
     /// <param name="phone">The name of the phone that asks, or empty.</param>
-    internal static IResult ServersOf(IServiceProvider services, string phone) => Json(services.GetService<Hub>() is { } hub
-        ? new { IsHub = true, Phone = phone, Terminal = HasTerminal(services, phone), services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, Servers = hub.Members.Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside, hub.GroupOf(m.Name))).ToList() }
-        : new { IsHub = false, Phone = phone, Terminal = HasTerminal(services, phone), Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
+    internal static IResult ServersOf(IServiceProvider services, string phone, HttpContext context) => Json(services.GetService<Hub>() is { } hub
+        ? new { IsHub = true, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, Servers = hub.Members.Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside, hub.GroupOf(m.Name))).ToList() }
+        : new { IsHub = false, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
 
-    private static bool HasTerminal(IServiceProvider services, string phone) => phone.Length == 0 && services.GetRequiredService<Settings>().Terminal.Enabled;
+    private static bool HasTerminal(IServiceProvider services, string phone, HttpContext context) => phone.Length == 0 && Rights.May(context.User, Role.Administrator) && services.GetRequiredService<Settings>().Terminal.Enabled;
 
     internal static IServer? Find(IServiceProvider services, string server) => services.GetService<Hub>() is not { } hub ? server == Hub.Local ? services.GetRequiredService<LocalServer>() : null
         : server == Hub.All ? services.GetRequiredService<FleetLead>() : hub.Find(server)?.Server;
@@ -232,7 +296,7 @@ public static class Dashboard
         {
             await weekly.SendAsync(lifetime.ApplicationStopping);
             return TypedResults.NoContent();
-        });
+        }).Needs(Role.Operator);
     }
 
     private static void MapHub(RouteGroupBuilder api, Hub hub, Rollout updates)
@@ -260,9 +324,30 @@ public static class Dashboard
             // Reading it as JSON also makes sure that another website cannot send it with a plain form.
             var text = HttpMethods.IsPost(context.Request.Method) ? (await context.Request.ReadFromJsonAsync<Message>(context.RequestAborted))?.Text ?? "" : "";
             var request = read(name => ((string)context.Request.RouteValues[name]!).Replace("%2F", "/", StringComparison.OrdinalIgnoreCase), text) with { By = context.User.Identity!.Name! };
+            if (request.Operation == ServerOperation.Approve && !Rights.May(context.User, Role.Administrator))
+            {
+                if (await ActionOfAsync(target, request.Name, request.Proposal, context.RequestAborted) is not { } action) return TypedResults.Conflict();
+                if (!Rights.May(context.User, Rights.ForApproving(action))) return TypedResults.Json(new { Message = "The AI wrote this command, so only an administrator may approve it." }, IncidentStore.Json, statusCode: 403);
+            }
+
             // Not tied to the request: closing the browser must not interrupt an action halfway.
             return Answer(await target.CallAsync(request, lifetime.ApplicationStopping));
-        });
+        }).Needs(Rights.For(read(_ => "", "").Operation));
+
+    /// <summary>The action of a proposal that waits, or null.</summary>
+    internal static async Task<string?> ActionOfAsync(IServer target, string incident, string proposal, CancellationToken cancellation)
+    {
+        var response = await target.CallAsync(new ServerRequest(ServerOperation.Incident, incident), cancellation);
+        if (response.Status != StatusCodes.Status200OK) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<Incident>(response.Json, IncidentStore.Json)?.Proposals.FirstOrDefault(p => p.Id == proposal && p.State == ProposalState.Pending)?.Action;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static object Card(string name, bool online, DateTimeOffset lastSeen, bool managed, ServerSummary? summary, string problem = "", IReadOnlyList<OutsideStatus>? outside = null, string group = "") => new
     {

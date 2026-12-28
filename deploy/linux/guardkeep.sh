@@ -20,7 +20,8 @@ guardkeep join-hub ID [--manage]
                            trusts the hub with this ID, which may then look; with --manage it may also approve actions
 guardkeep leave-hub            trusts no hub any more
 guardkeep add-device NAME ID   lets the viewer on the PC with this ID open the dashboard
-guardkeep add-phone NAME       shows a QR code, with which a phone may open the dashboard
+guardkeep add-phone NAME [--for ACCOUNT]
+                           shows a QR code, with which a phone may open the dashboard; with --for, the role of that account counts
 guardkeep remove-device NAME   takes that back, from a PC or a phone
 guardkeep uninstall [--purge]  removes Guardkeep; --purge also removes its settings and data
 EOF
@@ -98,9 +99,13 @@ case $command in
         run guardkeep --id
         ;;
     add-phone)
-        [ $# = 2 ] || { usage >&2; exit 2; }
+        case "$#:${3:-}" in
+            2:) set -- "--add-phone=$2" ;;
+            4:--for) set -- "--add-phone=$2" "--for=$4" ;;
+            *) usage >&2; exit 2 ;;
+        esac
         prepare_fleet
-        run root "--add-phone=$2"
+        run root "$@"
         restart
         ;;
     remove-device)

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { act } from '../lib/act.ts';
-  import { mayChange } from '../lib/app.svelte.ts';
+  import { mayManage } from '../lib/app.svelte.ts';
   import type { Card, State } from '../lib/types.ts';
   import Act from '../parts/Act.svelte';
   let { card, state }: { card: Card; state: State } = $props();
-  const may = $derived(mayChange(card)), alerts = $derived(state.alerts);
+  const may = $derived(mayManage(card)), alerts = $derived(state.alerts);
 </script>
 {#if !alerts}<p class="quiet">Update this server to switch its messages on and off here.</p>{:else}
   <section class="card"><header><h2>Send messages about</h2></header><div class="body">

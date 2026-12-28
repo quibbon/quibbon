@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Guardkeep.Accounts;
 using Guardkeep.Actions;
 using Guardkeep.Fleet;
 using Guardkeep.Incidents;
@@ -16,21 +17,23 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Guardkeep.Tests;
 
-public class FleetTests
+public partial class FleetTests
 {
     private const string DashboardToken = "0123456789012345678901234567890123456789";
 
     private readonly FakeClock _clock = new();
     private TempFolder _folder = null!;
     private List<IAsyncDisposable> _running = null!;
+    private AccountBook? _accounts;
 
     [SetUp]
-    public void SetUp() => (_folder, _running, _clock.Now) = (new TempFolder(), [], new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
+    public void SetUp() => (_folder, _running, _accounts, _clock.Now) = (new TempFolder(), [], null, new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
 
     [TearDown]
     public async Task TearDown()
     {
         foreach (var one in _running) await one.DisposeAsync();
+        _accounts?.Dispose();
         _folder.Dispose();
     }
 
@@ -75,14 +78,19 @@ public class FleetTests
 
     private Hub NewHub(LocalServer? local = null) => new(Path.Combine(_folder.Path, "servers.json"), local, _clock);
 
-    private async Task<string> ServeAsync(Hub hub, LocalServer local, FleetLead lead)
+    private AccountBook Accounts => _accounts ??= new AccountBook(Path.Combine(_folder.Path, "accounts.json"), _clock);
+
+    private async Task<string> ServeAsync(Hub hub, LocalServer local, FleetLead lead, ITerminals? terminals = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(hub).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings())
+        builder.Services.AddSingleton(hub).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
             .AddSingleton(new StatusPages(Path.Combine(_folder.Path, "status.json"), (_, _) => true, () => [("web1", "shop-intern")], _clock, NullLogger<StatusPages>.Instance))
             .AddSingleton(new Rollout(hub, Path.Combine(_folder.Path, "rollout.json"), [], _clock, NullLogger<Rollout>.Instance));
-        DashboardAuth.AddTo(builder.Services, Key("hub").Id);
+        if (terminals is not null) builder.Services.AddSingleton(terminals);
+        builder.Services.AddSingleton<IAnnouncer>(_announced).AddSingleton(new AuditLog(Path.Combine(_folder.Path, "requests.jsonl"), _clock));
+        builder.Services.AddSingleton(new Weekly(local, hub, true, Path.Combine(_folder.Path, "weekly.json"), [], _clock, NullLogger<Weekly>.Instance));
+        DashboardAuth.AddTo(builder.Services, Key("hub").Id, DashboardToken, Accounts);
         var app = builder.Build();
         app.Urls.Add("http://127.0.0.1:0");
         Dashboard.Map(app, DashboardToken);

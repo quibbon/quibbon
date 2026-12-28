@@ -346,11 +346,11 @@ For what no action covers, the dashboard of a Linux server can open a terminal. 
 "terminal": { "enabled": true, "account": "anna" }
 ```
 
-After a restart of Guardkeep, "Terminal" stands beside the name of the server. It asks for the token of the dashboard again, and then for the
+After a restart of Guardkeep, "Terminal" stands beside the name of the server. It is for [administrators](#people-and-roles), asks for your password or the token of the dashboard again, and then for the
 password of that account, so somebody who gets into the dashboard still has no shell. An account without a password, as with many cloud servers, needs
-one first (`sudo passwd anna`), or `"askPassword": false`: then the token alone is enough. Root is not possible; use `sudo` in the terminal.
+one first (`sudo passwd anna`), or `"askPassword": false`: then the first of the two is enough. Root is not possible; use `sudo` in the terminal.
 
-Each time it is opened, the alerts tell it, and the audit log keeps when. What you type is not written down. It closes with the page, or after 30 minutes
+Each time it is opened, the alerts tell it, and the audit log keeps when and by whom. What you type is not written down. It closes with the page, or after 30 minutes
 without typing (`idleMinutes`). It works on the server's own dashboard only, also through the viewer, but not through a hub or on the phone, and the AI cannot use
 it. Behind a proxy of your own, switch its buffering off for `/api/terminal`; for nginx, Guardkeep does that itself.
 
@@ -559,6 +559,27 @@ and 0 turns this off.
 
 The hub tells you when a server is gone, and about incidents that need you on servers
 without alerts of their own. Give each server its own bot, or only the hub one: two servers cannot share a bot.
+
+## People and roles
+
+Alone, you need nothing here: the token of the dashboard opens everything. In a team, give each person an account under "People". You choose the name and
+the role, and give the person the code that appears. With it they choose their own password.
+
+| Role | May |
+|---|---|
+| Viewer | see everything, and change nothing |
+| Operator | also ask the AI, approve or decline fixes, block and unblock addresses, ignore problems, add notes, and start tasks |
+| Administrator | also approve [commands that the AI wrote](#any-command), install updates across servers, open the terminal, decide what is watched and which messages are sent, and manage people |
+
+The server checks the role for everything, on each way in. A new role counts at once, and whoever is removed is out at once. The audit log and the
+page of each problem name who approved something.
+
+- **The token always works,** with the rights of an administrator. So nobody can be locked out, and you can create the first account. Whoever is root on the server can read it.
+- **A phone** can belong to an account, and then has its role: `sudo guardkeep add-phone NAME --for ACCOUNT`. Without one it may do all that phones can.
+- **Telegram** too: set `account` in `telegram` to the name of an account. Without it, the chat may do everything.
+- **With a hub,** an account of the hub counts for all its servers, as far as each server lets the hub act. The dashboard of each server has accounts of its own.
+
+There is no sign-in with the accounts of a company (SSO), and no account that sees only some of the servers.
 
 ## On your phone
 

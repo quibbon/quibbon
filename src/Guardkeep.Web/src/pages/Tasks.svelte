@@ -1,6 +1,6 @@
 <script lang="ts">
   import { act } from '../lib/act.ts';
-  import { app, linkTo, mayChange } from '../lib/app.svelte.ts';
+  import { app, linkTo, mayChange, mayManage } from '../lib/app.svelte.ts';
   import { ask, open } from '../lib/talk.svelte.ts';
   import { since, stateText, time } from '../lib/text.ts';
   import type { Automation, Card, State } from '../lib/types.ts';
@@ -11,7 +11,7 @@
   import EditTask from '../dialogs/EditTask.svelte';
   let { card, state }: { card: Card; state: State } = $props();
   // A hub may show a server whose version is older.
-  const may = $derived(mayChange(card)), canEdit = $derived(may && state.alerts !== undefined);
+  const may = $derived(mayChange(card)), canEdit = $derived(mayManage(card) && state.alerts !== undefined);
   const path = (a: Automation) => `/automations/${encodeURIComponent(a.name)}`;
   const edit = (task: Automation | null) => open(EditTask, { server: card.name, task, zone: state.timeZone ?? '' });
   const remove = async (a: Automation) => { if (await ask('Delete this task?', `"${a.name}" does not run any more. What it reported stays.`, 'Delete', true)) await act(card.name, `${path(a)}/delete`); };

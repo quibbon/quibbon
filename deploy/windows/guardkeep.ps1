@@ -10,10 +10,12 @@ add-device: lets the viewer on a PC open the dashboard. add-phone: shows a QR co
 For join-hub what the hub's dashboard shows, and for the devices the name of the PC or phone.
 .PARAMETER Id
 For add-device the id that the viewer shows.
+.PARAMETER For
+For add-phone the account whose role counts for the phone. Without it, the phone may do everything that phones can.
 .PARAMETER Manage
 The hub may also approve the actions in the settings of this server, and not only look.
 #>
-param([Parameter(Mandatory)] [ValidateSet('check', 'kits', 'restart', 'id', 'join-hub', 'leave-hub', 'add-device', 'add-phone', 'remove-device')] [string] $Command, [string] $Value, [string] $Id, [switch] $Manage)
+param([Parameter(Mandatory)] [ValidateSet('check', 'kits', 'restart', 'id', 'join-hub', 'leave-hub', 'add-device', 'add-phone', 'remove-device')] [string] $Command, [string] $Value, [string] $Id, [string] $For, [switch] $Manage)
 $ErrorActionPreference = 'Stop'
 
 $exe = Join-Path $PSScriptRoot 'guardkeep.exe'
@@ -61,7 +63,7 @@ switch ($Command) {
     }
     'add-phone' {
         if (-not $Value) { throw 'Give a name for the phone.' }
-        Invoke-Guardkeep "--add-phone=$Value"
+        if ($For) { Invoke-Guardkeep "--add-phone=$Value", "--for=$For" } else { Invoke-Guardkeep "--add-phone=$Value" }
         Grant-Fleet
         Restart-Guardkeep
     }

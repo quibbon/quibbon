@@ -116,7 +116,7 @@ public class JobTests
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(_book);
-        DashboardAuth.AddTo(builder.Services, "0123456789abcdef");
+        DashboardAuth.AddTo(builder.Services, "0123456789abcdef", new string('t', 48));
         await using var app = builder.Build();
         Dashboard.Map(app, new string('t', 48));
         await app.StartAsync();

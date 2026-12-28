@@ -28,7 +28,7 @@
 </script>
 {#if !isPhone}
   <div class="head"><div><h1>Overview</h1><p class="about">{connected} of {count(servers.length, 'server')} connected, {waiting.length === 0 ? 'nothing needs you' : waiting.length === 1 ? '1 problem needs you' : `${waiting.length} problems need you`}</p></div>
-    <div class="row"><button type="button" onclick={() => open(Groups)}>{isGrouped() ? 'Change groups' : 'Put servers in groups'}</button><button type="button" onclick={() => open(AddServer)}><Icon name="plus" />Add a server</button></div></div>
+    {#if app.isAdmin}<div class="row"><button type="button" onclick={() => open(Groups)}>{isGrouped() ? 'Change groups' : 'Put servers in groups'}</button><button type="button" onclick={() => open(AddServer)}><Icon name="plus" />Add a server</button></div>{/if}</div>
 {:else}<h1 class="unseen">Servers</h1>{/if}
 <Urgent list={waiting} />
 {#if !isPhone}

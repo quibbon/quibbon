@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading.RateLimiting;
+using Guardkeep.Accounts;
 using Guardkeep.Actions;
 using Guardkeep.Fleet;
 using Guardkeep.Incidents;
@@ -20,7 +21,7 @@ namespace Guardkeep.Phones;
 
 /// <summary>
 /// The dashboard for phones, on an https address of its own. It has no token: a phone gets in with its passkey, after an administrator
-/// added it. It can look, ask the AI, and approve or decline what the harness proposes, each with the passkey. Everything else that the
+/// added it. As far as the role of its account lets it, it can look, ask the AI, and approve or decline what the harness proposes, each with the passkey. Everything else that the
 /// dashboard can do does not exist here.
 /// </summary>
 public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, string dataPath, IServiceProvider main, TimeProvider clock, ILogger<PhoneApp> logger) : IHostedService, IAsyncDisposable
@@ -126,7 +127,9 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
             o.Events.OnValidatePrincipal = context =>
             {
                 // A phone that was removed is out at once, whatever its cookie says.
-                if (context.Principal?.FindFirstValue(PhoneId) is not { } id || !book.IsAdded(id)) context.RejectPrincipal();
+                if (context.Principal?.FindFirstValue(PhoneId) is not { } id || !book.IsAdded(id) || PrincipalOf(id) is not { } current) context.RejectPrincipal();
+                // The role is that of its account now, not when it signed in.
+                else context.ReplacePrincipal(current);
                 return Task.CompletedTask;
             };
         });
@@ -173,9 +176,9 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
 
         if (main.GetService<StatusPages>() is { } pages) StatusPages.Map(app, pages);
         MapSignIn(app.MapGroup("/api/phone").RequireRateLimiting("strangers"));
-        var api = app.MapGroup("/api").RequireAuthorization();
-        api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync());
-        api.MapGet("/servers", (HttpContext context, IServiceProvider services) => Dashboard.ServersOf(services, Of(context).Name));
+        var api = app.MapGroup("/api").RequireAuthorization().CheckRights();
+        api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync()).Needs(Role.Viewer);
+        api.MapGet("/servers", (HttpContext context, IServiceProvider services) => Dashboard.ServersOf(services, Of(context).Name, context));
         var server = api.MapGroup("/servers/{server}");
         Dashboard.MapReading(server);
         MapDecisions(server);
@@ -223,12 +226,15 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
 
     private async Task<IResult> SignInAsync(HttpContext context, Phone phone)
     {
-        // The audit logs of the servers name who approved something.
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, $"phone {phone.Name}"), new Claim(PhoneId, phone.Id)], CookieAuthenticationDefaults.AuthenticationScheme);
-        await context.SignInAsync(new ClaimsPrincipal(identity), new AuthenticationProperties { IsPersistent = true });
+        if (PrincipalOf(phone.Id) is not { } user) return TypedResults.Unauthorized();
+        await context.SignInAsync(user, new AuthenticationProperties { IsPersistent = true });
         logger.LogInformation("The phone {Phone} signed in from {Address}", phone.Name, AddressOf(context));
         return TypedResults.NoContent();
     }
+
+    /// <summary>The audit logs of the servers name who approved something.</summary>
+    private ClaimsPrincipal? PrincipalOf(string id) => book.Look(id) is var (phone, role, by)
+        ? new(new ClaimsIdentity([new Claim(ClaimTypes.Name, by), new Claim(ClaimTypes.Role, role.ToString()), new Claim(PhoneId, phone.Id)], CookieAuthenticationDefaults.AuthenticationScheme)) : null;
 
     private void MapDecisions(RouteGroupBuilder server)
     {
@@ -240,7 +246,7 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
             if (await ActionOfAsync(services, server, id, proposal, context.RequestAborted) is not { } action) return TypedResults.Conflict();
             return action == AnyCommandAction.ActionName && wanted.Kind == "approve" ? Forbidden()
                 : TypedResults.Ok(await _keys.AskAsync(Purpose(wanted.Kind, server, id, proposal, context), Of(context), context));
-        });
+        }).Needs(Role.Operator);
         MapDecision("approve", ServerOperation.Approve);
         MapDecision("decline", ServerOperation.Decline);
 
@@ -250,7 +256,7 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
             if (await _keys.CheckAsync(Purpose(kind, server, id, proposal, context), answer.Ticket ?? "", answer.Credential ?? "", context) is not { } phone || phone.Id != Of(context).Id) return TypedResults.Forbid();
             if (kind == "approve" && await ActionOfAsync(services, server, id, proposal, context.RequestAborted) is null or AnyCommandAction.ActionName) return Forbidden();
             return Dashboard.Answer(await target.CallAsync(new ServerRequest(operation, id) { Proposal = proposal, By = context.User.Identity!.Name! }, lifetime.ApplicationStopping));
-        });
+        }).Needs(Rights.For(operation));
     }
 
     private static string Purpose(string kind, string server, string id, string proposal, HttpContext context) => JsonSerializer.Serialize(new[] { kind, server, id, proposal, context.User.FindFirstValue(PhoneId)! });
@@ -258,20 +264,8 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
     private static IResult Forbidden() => TypedResults.Json(new { message = "A command that the AI wrote cannot be approved on a phone. Read it on a computer first." }, statusCode: StatusCodes.Status403Forbidden);
 
     /// <summary>The action of a proposal that waits, or null.</summary>
-    private static async Task<string?> ActionOfAsync(IServiceProvider services, string server, string id, string proposal, CancellationToken cancellation)
-    {
-        if (Dashboard.Find(services, server) is not { } target) return null;
-        var response = await target.CallAsync(new ServerRequest(ServerOperation.Incident, id), cancellation);
-        if (response.Status != StatusCodes.Status200OK) return null;
-        try
-        {
-            return JsonSerializer.Deserialize<Incident>(response.Json, IncidentStore.Json)?.Proposals.FirstOrDefault(p => p.Id == proposal && p.State == ProposalState.Pending)?.Action;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    private static async Task<string?> ActionOfAsync(IServiceProvider services, string server, string id, string proposal, CancellationToken cancellation) =>
+        Dashboard.Find(services, server) is { } target ? await Dashboard.ActionOfAsync(target, id, proposal, cancellation) : null;
 
     private void MapMessages(RouteGroupBuilder api)
     {
@@ -281,12 +275,12 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
             if (address is not { Endpoint: not null, P256dh: not null, Auth: not null } || !WebPush.IsValid(address)) return TypedResults.BadRequest(new { message = "This browser uses a message service that Guardkeep does not know." });
             book.SetPush(Of(context).Id, address);
             return TypedResults.NoContent();
-        });
+        }).Needs(Role.Viewer);
         api.MapPost("/push/off", (HttpContext context, Test _) =>
         {
             book.SetPush(Of(context).Id, null);
             return TypedResults.NoContent();
-        });
+        }).Needs(Role.Viewer);
         api.MapPost("/push/test", async Task<IResult> (HttpContext context, Test _) =>
         {
             if (book.Receivers.FirstOrDefault(r => r.Phone.Id == Of(context).Id) is not { Address: { } address }) return TypedResults.Conflict(new { message = "Messages are off." });
@@ -299,7 +293,7 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
             {
                 return TypedResults.Conflict(new { message = $"The test was not sent. {e.Message}" });
             }
-        });
+        }).Needs(Role.Viewer);
     }
 }
 

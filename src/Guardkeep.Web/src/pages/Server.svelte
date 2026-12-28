@@ -32,7 +32,7 @@
 {#if !card.managed}<p class="quiet">The hub may look at this server but not act. To change that, run on the server the command with which it joined the hub again, with <code>{card.system === 'Windows' ? '-Manage' : '--manage'}</code> at the end. Nothing has to be added here again.</p>{/if}
 {#if app.state === null}
   <section class="card"><header><h2>No connection to this server</h2></header><div class="body"><p>{card.problem || 'It appears here again as soon as it is connected.'}</p>
-    {#if !isPhone && card.name !== 'local'}<div class="row"><Act kind="" run={() => removeServer(card.name)}>Remove from the hub</Act></div>{/if}</div></section>
+    {#if !isPhone && app.isAdmin && card.name !== 'local'}<div class="row"><Act kind="" run={() => removeServer(card.name)}>Remove from the hub</Act></div>{/if}</div></section>
 {:else}
   <nav class="tabs" aria-label="Parts of this server">
     {#each shown as id (id)}<a href={link(card.name, id)} class={main.includes(id) ? '' : 'rest'} aria-current={id === at ? 'page' : undefined}>{tabs[id]}{#if id === 'problems' && card.waiting > 0}<span class="count">{card.waiting}</span>{/if}</a>{/each}

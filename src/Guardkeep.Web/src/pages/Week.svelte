@@ -26,8 +26,8 @@
   }
 </script>
 <div class="head"><div><h1>Weekly summary</h1><p class="about">Problems, fixes, updates and what needs you, in one message a week{app.fleet.isHub ? ' about all servers' : ''}. No AI is used for it.</p></div></div>
-{#if plan}<section class="card"><header><h2>When it is sent</h2><Act run={send}>Send it now</Act></header><div class="body"><div class="row"><label class="choice"><input type="checkbox" role="switch" checked={plan.isOn} onclick={e => { e.preventDefault(); change({ isOn: !plan!.isOn }); }}><span>Send it every</span></label>
-  <select class="short" aria-label="Day" value={plan.day} onchange={e => change({ day: e.currentTarget.value })}>{#each days as d (d)}<option value={d}>{capital(d)}</option>{/each}</select>
-  <input class="short" type="time" aria-label="Time" required value={plan.at} onchange={e => { if (e.currentTarget.value) change({ at: e.currentTarget.value }); }}></div></div></section>{/if}
+{#if plan}<section class="card"><header><h2>When it is sent</h2>{#if app.mayAct}<Act run={send}>Send it now</Act>{/if}</header><div class="body"><div class="row"><label class="choice"><input type="checkbox" role="switch" checked={plan.isOn} disabled={!app.isAdmin} onclick={e => { e.preventDefault(); change({ isOn: !plan!.isOn }); }}><span>Send it every</span></label>
+  <select class="short" aria-label="Day" disabled={!app.isAdmin} value={plan.day} onchange={e => change({ day: e.currentTarget.value })}>{#each days as d (d)}<option value={d}>{capital(d)}</option>{/each}</select>
+  <input class="short" type="time" aria-label="Time" disabled={!app.isAdmin} required value={plan.at} onchange={e => { if (e.currentTarget.value) change({ at: e.currentTarget.value }); }}></div></div></section>{/if}
 <section class="card"><header><h2>The last 7 days</h2></header><div class="body">{#if problem}<p class="bad" role="alert">{problem}</p>{:else if !servers}<p class="quiet" role="status">Every server looks through its week…</p>{:else}
   <ul class="items">{#each servers as s (s.name)}<li><div><b>{s.name}</b>{#if s.problem}<p class="warn">{s.problem}</p>{:else if s.lines.length === 0}<p class="quiet">Nothing happened.</p>{:else}{#each s.lines as l, i (i)}<p class={isBad(l.kind) ? 'warn' : 'quiet'}>{l.text}</p>{/each}{/if}</div>{#if s.isFine}<Chip kind="good" text="Fine" />{/if}</li>{/each}</ul>{/if}</div></section>

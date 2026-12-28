@@ -1,0 +1,248 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Guardkeep.Platform;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
+
+namespace Guardkeep.Accounts;
+
+/// <summary>One person of the team.</summary>
+/// <param name="Id">Stays, and is never used again. A new account with the same name is somebody else.</param>
+/// <param name="Stamp">Changes with the password. A sign-in is only good for the stamp it began with.</param>
+public sealed record Account(string Id, string Name, Role Role, string Stamp, DateTimeOffset AddedAt)
+{
+    /// <summary>Empty until the person chose one.</summary>
+    public string Password { get; init; } = "";
+
+    /// <summary>The hash of the code with which the person chooses a password, or empty.</summary>
+    public string Code { get; init; } = "";
+    public DateTimeOffset CodeUntil { get; init; }
+    public DateTimeOffset? LastSignIn { get; init; }
+}
+
+/// <summary>
+/// The accounts of a team, on this Guardkeep only. Without any, the token of the dashboard is the only way in, as before there were accounts. It stays
+/// one, for whoever is root on the server, so nobody can be locked out here.
+/// </summary>
+public sealed partial class AccountBook : IDisposable
+{
+    public const int ShortestPassword = 12, LongestPassword = 200;
+    private const int TriesBeforeWaiting = 5, MostAccounts = 200;
+    private static readonly TimeSpan CodeLasts = TimeSpan.FromDays(3), FirstWait = TimeSpan.FromMinutes(1), LongestWait = TimeSpan.FromMinutes(15), Patience = TimeSpan.FromSeconds(10);
+
+    /// <summary>These say in the audit log and in messages that it was no account.</summary>
+    private static readonly string[] Reserved = [Dashboard.By, "telegram", "guardkeep", "token", "phone", "hub", "automatic"];
+
+    private sealed record Tries(int Count, DateTimeOffset Until);
+
+    private readonly string _path;
+    private readonly TimeProvider _clock;
+    private readonly Lock _lock = new();
+    private readonly List<Account> _accounts;
+    private readonly Dictionary<string, Tries> _tries = [];
+    private readonly PasswordHasher<Account> _hasher = new(Options.Create(new PasswordHasherOptions { IterationCount = 210_000 }));
+
+    /// <summary>One at a time, because each check takes as much of the processor as it can get.</summary>
+    private readonly SemaphoreSlim _checking = new(1, 1);
+    private readonly string _nobody;
+
+    public AccountBook(string path, TimeProvider clock)
+    {
+        (_path, _clock) = (path, clock);
+        var wasThere = File.Exists(path);
+        _accounts = OwnFile.Read<List<Account>>(path) ?? [];
+        IsLost = wasThere && !File.Exists(path);
+        _nobody = _hasher.HashPassword(null!, NewSecret());
+    }
+
+    /// <summary>The file could not be read and was put aside. Nobody has an account now, so only the token is left.</summary>
+    public bool IsLost { get; }
+
+    public static string FileIn(string data) => Path.Combine(data, "accounts.json");
+
+    public IReadOnlyList<Account> All
+    {
+        get
+        {
+            lock (_lock) return [.. _accounts.OrderBy(a => a.Name, StringComparer.Ordinal)];
+        }
+    }
+
+    public Account? Find(string id)
+    {
+        lock (_lock) return _accounts.Find(a => a.Id == id);
+    }
+
+    public Account? FindByName(string name)
+    {
+        name = Plain(name);
+        lock (_lock) return _accounts.Find(a => a.Name == name);
+    }
+
+    /// <returns>The account, and the code for the person. Only its hash is kept.</returns>
+    /// <exception cref="RejectedException">This name or role is not possible.</exception>
+    public (Account Account, string Code) Add(string name, Role role)
+    {
+        name = Plain(name);
+        if (!Name().IsMatch(name)) throw new RejectedException("A name has small letters, digits, dots and dashes, and at most 30 of them.");
+        if (Reserved.Contains(name)) throw new RejectedException("Guardkeep uses this name itself. Choose another one.");
+        Check(role);
+        var code = NewSecret();
+        lock (_lock)
+        {
+            if (_accounts.Exists(a => a.Name == name)) throw new RejectedException("There is already an account with this name.");
+            if (_accounts.Count >= MostAccounts) throw new RejectedException($"There cannot be more than {MostAccounts} accounts.");
+            var account = new Account(NewSecret(), name, role, NewSecret(), _clock.GetUtcNow()) { Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts };
+            _accounts.Add(account);
+            Save();
+            return (account, code);
+        }
+    }
+
+    /// <summary>Counts at once, also for those who are signed in.</summary>
+    public Account? SetRole(string id, Role role)
+    {
+        Check(role);
+        return Change(id, a => a with { Role = role });
+    }
+
+    /// <summary>For a forgotten password: the old one and every sign-in end now.</summary>
+    /// <returns>Null when there is no such account.</returns>
+    public (Account Account, string Code)? Invite(string id)
+    {
+        var code = NewSecret();
+        return Change(id, a => a with { Password = "", Stamp = NewSecret(), Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts }) is { } account ? (account, code) : null;
+    }
+
+    public Account? Remove(string id)
+    {
+        lock (_lock)
+        {
+            if (_accounts.Find(a => a.Id == id) is not { } account) return null;
+            _accounts.Remove(account);
+            _tries.Remove(id);
+            Save();
+            return account;
+        }
+    }
+
+    /// <summary>Whose code this is, while it is good.</summary>
+    public Account? Invited(string code)
+    {
+        var hash = HashOf(code.Trim());
+        lock (_lock) return _accounts.Find(a => a.Code.Length > 0 && a.Code == hash && a.CodeUntil > _clock.GetUtcNow());
+    }
+
+    /// <summary>The person with the code chooses a password. A code works once.</summary>
+    /// <returns>Null when the code is not good, or not any more.</returns>
+    /// <exception cref="RejectedException">The password is too easy to guess.</exception>
+    public async Task<Account?> JoinAsync(string code, string password, CancellationToken cancellation)
+    {
+        if (Invited(code) is not { } invited) return null;
+        Check(password, invited.Name);
+        var hash = await AloneAsync(() => _hasher.HashPassword(invited, password), cancellation);
+        // Somebody else may have used the code meanwhile.
+        return Change(invited.Id, a => a.Code != invited.Code ? null : a with { Password = hash, Code = "", Stamp = NewSecret(), LastSignIn = _clock.GetUtcNow() });
+    }
+
+    /// <summary>Whether this is the password of the account. After some wrong ones, even the right one has to wait.</summary>
+    /// <param name="locked">Hears when too many were wrong, once each time.</param>
+    /// <exception cref="RejectedException">Too many others are asking.</exception>
+    public async Task<Account?> CheckAsync(string name, string password, Action<Account>? locked, CancellationToken cancellation)
+    {
+        // Before the work, and without saying so: a long text would only cost time.
+        if (password.Length > LongestPassword) return null;
+        var (account, isRight, isLocked) = await AloneAsync<(Account?, bool, bool)>(() =>
+        {
+            var found = FindByName(name);
+            // The answer takes as long when there is no such account, or it waits, so that nobody learns which names there are.
+            var result = _hasher.VerifyHashedPassword(found!, found is { Password.Length: > 0 } ? found.Password : _nobody, password);
+            if (found is not { Password.Length: > 0 }) return (null, false, false);
+            lock (_lock)
+            {
+                var (now, tries) = (_clock.GetUtcNow(), _tries.GetValueOrDefault(found.Id));
+                if (tries?.Until > now) return (found, false, false);
+                if (result != PasswordVerificationResult.Failed)
+                {
+                    _tries.Remove(found.Id);
+                    return (found, true, false);
+                }
+
+                var count = (tries?.Count ?? 0) + 1;
+                var wait = count < TriesBeforeWaiting ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Min(LongestWait.Ticks, FirstWait.Ticks << Math.Min(count - TriesBeforeWaiting, 10)));
+                _tries[found.Id] = new Tries(count, now + wait);
+                return (found, false, count == TriesBeforeWaiting);
+            }
+        }, cancellation);
+        if (isLocked) locked?.Invoke(account!);
+        // It may have been removed or changed while this took its time.
+        return isRight && Find(account!.Id) is { } still && still.Stamp == account.Stamp ? still : null;
+    }
+
+    public void SignedIn(string id) => Change(id, a => a with { LastSignIn = _clock.GetUtcNow() });
+
+    /// <summary>Ends all other sign-ins of the account.</summary>
+    /// <returns>Null when the old password is wrong.</returns>
+    /// <exception cref="RejectedException">The new one is too easy to guess.</exception>
+    public async Task<Account?> ChangePasswordAsync(Account account, string old, string password, Action<Account>? locked, CancellationToken cancellation)
+    {
+        Check(password, account.Name);
+        if (await CheckAsync(account.Name, old, locked, cancellation) is not { } checkedNow || checkedNow.Id != account.Id) return null;
+        var hash = await AloneAsync(() => _hasher.HashPassword(account, password), cancellation);
+        return Change(account.Id, a => a.Stamp != checkedNow.Stamp ? null : a with { Password = hash, Code = "", Stamp = NewSecret() });
+    }
+
+    private async Task<T> AloneAsync<T>(Func<T> work, CancellationToken cancellation)
+    {
+        if (!await _checking.WaitAsync(Patience, cancellation)) throw new RejectedException("Too many sign-ins at the same time. Try again in a moment.");
+        try
+        {
+            return await Task.Run(work, CancellationToken.None);
+        }
+        finally
+        {
+            _checking.Release();
+        }
+    }
+
+    private Account? Change(string id, Func<Account, Account?> change)
+    {
+        lock (_lock)
+        {
+            var i = _accounts.FindIndex(a => a.Id == id);
+            if (i < 0 || change(_accounts[i]) is not { } changed) return null;
+            _accounts[i] = changed;
+            Save();
+            return changed;
+        }
+    }
+
+    private void Save()
+    {
+        OwnFile.Write(_path, _accounts);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    public void Dispose() => _checking.Dispose();
+
+    private static void Check(Role role)
+    {
+        if (!Enum.IsDefined(role)) throw new RejectedException("There is no such role.");
+    }
+
+    private static void Check(string password, string name)
+    {
+        if (password.Length is < ShortestPassword or > LongestPassword) throw new RejectedException($"A password needs at least {ShortestPassword} characters, and at most {LongestPassword}. A few words in a row are fine.");
+        if (password.Distinct().Count() < 5 || password.Replace(name, "", StringComparison.OrdinalIgnoreCase).Length < 8) throw new RejectedException("This password is too easy to guess.");
+    }
+
+    private static string Plain(string name) => name.Trim().ToLowerInvariant();
+
+    private static string NewSecret() => RandomNumberGenerator.GetHexString(32, lowercase: true);
+
+    private static string HashOf(string code) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
+
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9.-]{0,29}\z")]
+    private static partial Regex Name();
+}

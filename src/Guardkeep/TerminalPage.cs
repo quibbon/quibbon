@@ -1,8 +1,9 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
-using Guardkeep.Incidents;
+using Guardkeep.Accounts;
 using Guardkeep.Fleet;
+using Guardkeep.Incidents;
 using Guardkeep.Platform;
 
 namespace Guardkeep;
@@ -15,10 +16,11 @@ public static class TerminalPage
 {
     private const int MaxText = 64 * 1024;
 
+    /// <param name="Token">Or the password, for who signed in with an account.</param>
     private sealed record Opening(string? Token, int Rows, int Columns);
     private sealed record Typed(string? Text, int Rows, int Columns);
 
-    public static void Map(WebApplication app, RouteGroupBuilder api, string token, TerminalSettings settings)
+    public static void Map(WebApplication app, RouteGroupBuilder api, TerminalSettings settings)
     {
         Dashboard.MapFile(app, "/terminal", "terminal.html", "text/html; charset=utf-8", html => html.Replace("{server}", HtmlEncoder.Default.Encode(Environment.MachineName.ToLowerInvariant()), StringComparison.Ordinal).Replace("{account}", settings.Account, StringComparison.Ordinal).Replace("{password}", settings.AskPassword ? "yes" : "no", StringComparison.Ordinal),
             // The library for the screen writes styles into the page. Scripts stay limited to the files of Guardkeep.
@@ -31,19 +33,20 @@ public static class TerminalPage
 
         api.MapPost("/terminal", async (Opening request, HttpContext context, ITerminals terminals, IEnumerable<IAnnouncer> announcers) =>
         {
+            var by = context.User.Identity!.Name!;
             // A browser that somebody left signed in is not enough for this.
-            if (!DashboardAuth.Matches((request.Token ?? "").Trim(), token))
+            if (!await DashboardAuth.IsStillAsync(context, request.Token ?? ""))
             {
-                logger.LogWarning("Somebody tried to open the terminal with a wrong token");
+                logger.LogWarning("Somebody signed in as {Name} tried to open the terminal with a wrong token or password", by);
                 await Task.Delay(1000);
-                await Results.Json(new { Message = "This is not the token of the dashboard." }, IncidentStore.Json, statusCode: 403).ExecuteAsync(context);
+                await Results.Json(new { Message = context.User.Identity.Name == Dashboard.By ? "This is not the token of the dashboard." : "This is not your password. After several wrong ones, even the right one has to wait some minutes." }, IncidentStore.Json, statusCode: 403).ExecuteAsync(context);
                 return;
             }
 
             ITerminal terminal;
             try
             {
-                terminal = await terminals.OpenAsync(new TerminalInput("", request.Rows, request.Columns), Dashboard.By, context.RequestAborted);
+                terminal = await terminals.OpenAsync(new TerminalInput("", request.Rows, request.Columns), by, context.RequestAborted);
             }
             catch (Exception e) when (e is RejectedException or IOException or ProcessFailedException)
             {
@@ -56,8 +59,8 @@ public static class TerminalPage
             using var end = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, app.Lifetime.ApplicationStopping);
             var id = RandomNumberGenerator.GetHexString(32, lowercase: true);
             open[id] = terminal;
-            logger.LogInformation("The terminal was opened");
-            foreach (var announcer in announcers) announcer.Announce($"🟠 {Environment.MachineName.ToLowerInvariant()}: The terminal was opened on the dashboard, for the account {settings.Account}. If that was not you, change the token of the dashboard.");
+            logger.LogInformation("The terminal was opened by {Name}", by);
+            foreach (var announcer in announcers) announcer.Announce($"🟠 {Environment.MachineName.ToLowerInvariant()}: The terminal was opened on the dashboard, for the account {settings.Account}, {(by == Dashboard.By ? "with the token. If that was not you, change the token of the dashboard" : $"by {by}. If that was not {by}, remove their account under People")}.");
             try
             {
                 context.Response.ContentType = "application/octet-stream";
@@ -80,7 +83,7 @@ public static class TerminalPage
             {
                 open.TryRemove(id, out ITerminal? _);
             }
-        });
+        }).Needs(Role.Administrator);
 
         api.MapPost("/terminal/{id}", async Task<IResult> (string id, Typed typed, CancellationToken cancellation) =>
         {
@@ -95,6 +98,7 @@ public static class TerminalPage
             {
                 return TypedResults.NotFound();
             }
-        });
+            // Every key that is pressed comes here.
+        }).Needs(Role.Administrator, isRecorded: false);
     }
 }
