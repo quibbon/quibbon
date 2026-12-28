@@ -1,4 +1,4 @@
-<p align="center"><img src="src/Quibbon/wwwroot/icon.svg" alt="" width="112"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/resources/logo-light.svg"><img src="docs/resources/logo-dark.svg" alt="" width="170"></picture></p>
 
 <h1 align="center">Quibbon</h1>
 
