@@ -122,6 +122,45 @@ public class ActionTests
         Assert.That(File.Exists(target), Is.True);
     }
 
+    [Test]
+    public void Cleanup_does_not_follow_a_link_that_comes_while_it_runs()
+    {
+        var precious = _folder.File("precious/x.gz", ageDays: 100);
+        var mine = _folder.File("logs/app/x.gz", ageDays: 100);
+        _folder.File("logs/first.gz", ageDays: 100);
+        var app = Path.GetDirectoryName(mine)!;
+        var swapped = false;
+
+        // The owner of the folder waits until its file was found, and puts a link in the place of the folder.
+        var result = OldFiles.Delete(Path.Combine(_folder.Path, "logs"), recursive: true, f => f.Name.EndsWith(".gz", StringComparison.Ordinal), default, name =>
+        {
+            if (name != "x.gz" || swapped) return;
+            swapped = true;
+            Directory.Move(app, $"{app}.old");
+            LinkFolder(app, Path.GetDirectoryName(precious)!);
+        });
+
+        // Only the link, which would get in the way of removing the test folder.
+        if (swapped) Directory.Delete(app);
+        Assert.That(swapped, Is.True);
+        Assert.That(File.Exists(precious), Is.True, $"{result}");
+        Assert.That(result.Count, Is.GreaterThanOrEqualTo(1), "the others are deleted");
+    }
+
+    /// <summary>On Windows a junction, which needs no rights.</summary>
+    private static void LinkFolder(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        using var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target]) { RedirectStandardOutput = true })!;
+        made.WaitForExit();
+        Assert.That(made.ExitCode, Is.Zero);
+    }
+
     // ---- Application settings ----
 
     private static AppSetting Workers(string file) => new() { Name = "workers", File = file, Match = @"^\s*workers\s+(?<value>\d+);", Allowed = "[0-9]+", Min = 1, Max = 64 };

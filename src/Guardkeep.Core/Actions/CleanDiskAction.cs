@@ -1,4 +1,5 @@
 using System.IO.Enumeration;
+using Guardkeep.Platform;
 
 namespace Guardkeep.Actions;
 
@@ -33,36 +34,29 @@ public sealed class CleanDiskAction(HarnessSettings settings, TimeProvider clock
 
     private string Delete(CleanupTarget target, CancellationToken cancellation)
     {
-        var (count, bytes, failed) = (0, 0L, 0);
-        foreach (var file in Find(target).ToList())
-        {
-            cancellation.ThrowIfCancellationRequested();
-            try
-            {
-                var size = file.Length;
-                file.Delete();
-                count++;
-                bytes += size;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                failed++;
-            }
-        }
-
+        // The folder can have become a link since the plan.
+        Check(target);
+        var (count, bytes, failed) = OldFiles.Delete(target.Path, target.Recursive, IsOld(target), cancellation);
         var message = $"Deleted {count} files and freed {Text.Size(bytes)}.{(failed > 0 ? $" {failed} files are in use or protected and were left." : "")}";
         return count == 0 ? throw new ActionFailedException(message) : message;
     }
 
     private IEnumerable<FileInfo> Find(CleanupTarget target)
     {
+        Check(target);
         var root = new DirectoryInfo(target.Path);
-        if (!root.Exists) return [];
-        // The directory itself could have been swapped for a link to somewhere else.
-        if (root.LinkTarget is not null) throw new RejectedException($"{target.Path} is a link, so it is not cleaned.");
+        return root.Exists ? root.EnumerateFiles("*", OldFiles.Options(target.Recursive)).Where(IsOld(target)) : [];
+    }
 
-        var options = new EnumerationOptions { RecurseSubdirectories = target.Recursive, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System };
+    /// <exception cref="RejectedException">The directory itself was swapped for a link to somewhere else.</exception>
+    private static void Check(CleanupTarget target)
+    {
+        if (new DirectoryInfo(target.Path) is { Exists: true, LinkTarget: not null }) throw new RejectedException($"{target.Path} is a link, so it is not cleaned.");
+    }
+
+    private Func<FileInfo, bool> IsOld(CleanupTarget target)
+    {
         var before = clock.GetUtcNow().UtcDateTime - TimeSpan.FromDays(target.OlderThanDays);
-        return root.EnumerateFiles("*", options).Where(f => FileSystemName.MatchesSimpleExpression(target.Pattern, f.Name) && f.LastWriteTimeUtc < before);
+        return f => FileSystemName.MatchesSimpleExpression(target.Pattern, f.Name) && f.LastWriteTimeUtc < before;
     }
 }
