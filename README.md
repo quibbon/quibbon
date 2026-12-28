@@ -69,7 +69,7 @@ flowchart LR
   harness --> check["Rules measure again<br>did it help?"]
 ```
 
-[docs/design.md](docs/design.md) has the design, the safety model and the roadmap.
+[What Guardkeep can and can't do on your server](docs/what-it-can-do.md) says it in plain words. [docs/design.md](docs/design.md) has the design, the safety model and the roadmap.
 
 ## How far it is
 
