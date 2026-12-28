@@ -124,7 +124,7 @@ public class SecurityTests
         using var changes = new ServerChanges(new FakeRunner((_, arguments) => new ProcessResult(arguments.Contains("-I") || arguments.Contains("-C") ? 1 : 0, "", "no")), new FreeRunner(_runner), new DockerClient(new HttpClient()), _audit, _clock, Path.Combine(_folder.Path, "c.json"));
         Assert.That(() => changes.MakeAsync(ChangeKind.ClosedPort, "8080", "x", [], default), Throws.TypeOf<ActionFailedException>());
         Assert.That(changes.All, Is.Empty);
-        Assert.That(await changes.UndoAsync("x", default), Is.False);
+        Assert.That(await changes.UndoAsync("x", "ale", default), Is.False);
     }
 
     [Test]

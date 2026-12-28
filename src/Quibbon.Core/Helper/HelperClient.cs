@@ -136,8 +136,8 @@ public sealed class RemoteChanges(HelperClient helper) : IChanges
     public async Task<IReadOnlyList<ServerChange>> ListAsync(CancellationToken cancellation) =>
         (await helper.SendAsync(new HelperRequest(HelperOperation.Changes, ""), cancellation)).Changes;
 
-    public async Task<bool> UndoAsync(string id, CancellationToken cancellation) =>
-        (await helper.SendAsync(new HelperRequest(HelperOperation.Undo, "", id), cancellation)).Succeeded;
+    public async Task<bool> UndoAsync(string id, string by, CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.Undo, "", id) { By = by }, cancellation)).Succeeded;
 }
 
 /// <summary>The helper decides whether there is a terminal, and for whom.</summary>

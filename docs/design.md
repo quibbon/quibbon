@@ -57,7 +57,9 @@ Known limits:
   dashboard token or the account of an administrator, can run every action that is not `off` and read what the checks show. The helper refuses anything else.
 - **Whoever can edit the settings file has full rights**, because it can define any command. The same goes for
   the kits next to it. Only root or administrators may write to them.
-- **The helper reads the listed logs with full rights.** Do not list a log in a folder where an application you do not trust can put a link.
+- **The helper reads the listed logs with full rights.** It follows a link only when root made it, or when it leads to a file of the account that made it (`TrustedFile`). The same goes for
+  settings files that it changes. On Windows it follows all links.
+- **The audit log names who approved or took back something as the service says it.** Whoever takes over the service can give another name there.
 - **An attacker can write to your logs.** In `auto` mode, a crafted access log could get an innocent address blocked for a while. Keep
   `block_address` on `ask`, or fill `neverBlock` well. The switch for clear attackers (`AutoBlock`) has the same risk, kept small: it is off by default,
   needs repeated hostile requests or logins, leaves out who signed in lately, and ends after a day.
@@ -243,12 +245,13 @@ a route that changes something and does not say what it needs. A test tries ever
   anyway. See [Two processes](#two-processes).
 - **The role is looked up for each request.** A cookie holds the id of the account and a stamp that changes with the password. So a new role, a new password and a
   removed account count at once. A removed id is never used again.
-- **The token stays,** as an administrator. Only root and the service can read it. Its cookies carry a mark of the token, so a new token ends them. A cookie from
-  before 0.43.0 has none, and is replaced.
+- **The token stays,** as an administrator. Only root and the service can read it. Its cookies carry a mark of the token, so a new token ends them.
 - **Passwords** are hashed by .NET (PBKDF2 with 210,000 rounds), one at a time, so that many sign-ins cannot use up the processor. Callers all come from 127.0.0.1, so after wrong ones the account waits and
   not the address. An unknown name takes as long as a known one. An administrator never knows the password of somebody else, only a code that works once.
 - **Every way in has the same check.** Phones and the Telegram chat name an account in the files that only root can change, and their role is looked up each time.
 - **A hub checks the role before it forwards something.** A server only sees that the hub asks, and limits it with `fleet.access`. It could not check a role that the hub claims.
+- **Other websites** in the same browser cannot use the dashboard (`OwnPagesOnly`). It answers only to addresses, names without a dot, and the names in `dashboard.hosts`. A request that changes
+  something must come from its own page, which the browser says in `Sec-Fetch-Site` or `Origin`.
 - **Every change is told** on all channels and written to the audit log, because somebody who got in could give themselves an account.
 
 ## Phones

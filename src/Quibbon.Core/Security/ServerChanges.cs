@@ -25,7 +25,7 @@ public interface IChanges
 
     /// <returns>False when there is no such change any more.</returns>
     /// <exception cref="ActionFailedException">It did not work, and the change is still there.</exception>
-    Task<bool> UndoAsync(string id, CancellationToken cancellation);
+    Task<bool> UndoAsync(string id, string by, CancellationToken cancellation);
 }
 
 /// <summary>Makes the changes that keep somebody out, remembers them, and takes them back. Each kind has both directions here, side by side.</summary>
@@ -95,7 +95,7 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
         }
     }
 
-    public async Task<bool> UndoAsync(string id, CancellationToken cancellation)
+    public async Task<bool> UndoAsync(string id, string by, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation);
         try
@@ -103,7 +103,7 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
             if (_all.FirstOrDefault(c => c.Id == id) is not { } change) return false;
             await RevertAsync(change, cancellation);
             Save([.. _all.Where(c => c.Id != id)]);
-            audit.Write("change_undone", new { change.Kind, change.Subject, change.Title });
+            audit.Write("change_undone", new { change.Kind, change.Subject, change.Title, by });
         }
         finally
         {

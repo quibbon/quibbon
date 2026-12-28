@@ -188,7 +188,7 @@ public class ImageTests
         await File.WriteAllTextAsync(path, $$$"""[{"Id":"one","Kind":4,"Subject":"shop","Title":"t","At":"{{{_clock.Now:O}}}","Data":{"old":"another","image":"shop/web:2","oldImage":"sha256:old","body":"{}","networks":"{}","restart":"{}","digest":"x"}}]""");
         using var changes = new ServerChanges(null!, null!, _docker, new AuditLog(Path.Combine(_folder.Path, "audit.jsonl"), _clock), _clock, path);
 
-        Assert.That(() => changes.UndoAsync("one", default), Throws.TypeOf<ActionFailedException>().With.Message.Contains("Somebody has replaced"));
+        Assert.That(() => changes.UndoAsync("one", "ale", default), Throws.TypeOf<ActionFailedException>().With.Message.Contains("Somebody has replaced"));
         await changes.RestoreAsync(default);
         Assert.That(_requests.Where(r => !r.StartsWith("GET", StringComparison.Ordinal)), Is.Empty);
         Assert.That(changes.All, Has.Count.EqualTo(1));

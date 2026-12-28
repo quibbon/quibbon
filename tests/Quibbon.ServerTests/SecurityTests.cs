@@ -42,6 +42,7 @@ public class SecurityTests
         Assert.That(await SignsInAsync(), Is.EqualTo("no"));
         Assert.That(await ShellAsync("stat -c '%U %a' /home/intruder/.ssh/authorized_keys"), Is.EqualTo("intruder 600"));
         await UndoAsync();
+        Assert.That(await ShellAsync("grep change_undone /var/lib/quibbon-helper/audit.jsonl"), Does.Contain("\"by\":\"dashboard\""));
         Assert.That(await SignsInAsync(), Is.EqualTo("yes"));
 
         await ActAsync("RUN lock_account {\"account\":\"intruder\"}");

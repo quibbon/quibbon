@@ -180,18 +180,13 @@ public partial class FleetTests
         }
 
         // As versions without accounts made it: only the name.
-        var old = await TryAsync(Cookie(new Claim(ClaimTypes.Name, "dashboard")));
-        Assert.That(old.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        var renewed = old.Headers.GetValues("Set-Cookie").Single().Split(';')[0].Split('=', 2)[1];
-        var after = await TryAsync(renewed);
-        Assert.That((after.StatusCode, after.Headers.Contains("Set-Cookie")), Is.EqualTo((HttpStatusCode.OK, false)), "the new one has the mark of the token");
+        Assert.That((await TryAsync(Cookie(new Claim(ClaimTypes.Name, "dashboard")))).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "from a version without a mark of the token");
 
-        // Older versions would let an account do everything, so they must not be able to read its sign-in.
+        // Older versions would let an account do everything, so they must not be able to read its sign-in, and theirs do not count here.
         var before = new TicketDataFormat(_running.OfType<WebApplication>().Single().Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationMiddleware", CookieAuthenticationDefaults.AuthenticationScheme, "v2"));
-        Assert.That(before.Unprotect(renewed), Is.Null);
-        string Older(params Claim[] claims) => before.Protect(format.Unprotect(Cookie(claims))!);
-        Assert.That((await TryAsync(Older(new Claim(ClaimTypes.Name, "dashboard")))).StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That((await TryAsync(Older(new Claim(ClaimTypes.Name, "phone x")))).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        var older = format.Unprotect(Cookie(new Claim(ClaimTypes.Name, "dashboard")))!;
+        Assert.That(before.Unprotect(Cookie(new Claim(ClaimTypes.Name, "dashboard"))), Is.Null);
+        Assert.That((await TryAsync(before.Protect(older))).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
 
         Assert.That((await TryAsync(Cookie(new Claim(ClaimTypes.Name, "dashboard"), new Claim("token", "0123456789abcdef")))).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "of another token");
         Assert.That((await TryAsync(Cookie(new Claim(ClaimTypes.Name, "anna"), new Claim(ClaimTypes.Role, "Administrator")))).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "of nobody");

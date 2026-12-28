@@ -319,7 +319,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                 case ServerOperation.Unblock:
                     return await blocks.UnblockAsync(request.Name, cancellation) ? ServerResponse.Done : ServerResponse.NotFound;
                 case ServerOperation.Undo:
-                    return changes is not null && await changes.UndoAsync(request.Name, cancellation) ? ServerResponse.Done : ServerResponse.NotFound;
+                    return changes is not null && await changes.UndoAsync(request.Name, request.By, cancellation) ? ServerResponse.Done : ServerResponse.NotFound;
                 case ServerOperation.NextQuestion or ServerOperation.Answer when hubModel is null:
                     return ServerResponse.BadRequest with { Message = "This server does not use the LLM of the hub." };
                 case ServerOperation.NextQuestion:

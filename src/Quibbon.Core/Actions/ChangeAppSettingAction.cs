@@ -20,7 +20,8 @@ public sealed class ChangeAppSettingAction(Settings settings, IServiceManager se
     {
         var setting = All.First(s => s.Name == arguments["setting"]);
         var value = arguments["value"];
-        var text = await File.ReadAllTextAsync(setting.File, cancellation);
+        using var content = new StreamReader(TrustedFile.Open(setting.File, FileAccess.Read));
+        var text = await content.ReadToEndAsync(cancellation);
         var old = ConfigEditor.Read(setting, text);
         _ = ConfigEditor.Replace(setting, text, value);
         if (old == value) throw new RejectedException($"{setting.Name} is already {value}.");
@@ -34,7 +35,7 @@ public sealed class ChangeAppSettingAction(Settings settings, IServiceManager se
 
     private async Task<string> ExecuteAsync(AppSetting setting, string value, CancellationToken cancellation)
     {
-        var original = await File.ReadAllBytesAsync(setting.File, cancellation);
+        var original = await TrustedFile.ReadAsync(setting.File, cancellation);
         Directory.CreateDirectory(backupPath);
         var backup = Path.Combine(backupPath, $"{clock.GetUtcNow():yyyyMMdd-HHmmssfff}-{Path.GetFileName(setting.File)}");
         await File.WriteAllBytesAsync(backup, original, cancellation);
@@ -49,7 +50,7 @@ public sealed class ChangeAppSettingAction(Settings settings, IServiceManager se
                 // Written in place, not swapped, so the file keeps its owner, its permissions and any link that points to it.
                 var preamble = reader.CurrentEncoding.GetPreamble();
                 var hadPreamble = preamble.Length > 0 && original.AsSpan().StartsWith(preamble);
-                await File.WriteAllBytesAsync(setting.File, [.. hadPreamble ? preamble : [], .. reader.CurrentEncoding.GetBytes(changed)], CancellationToken.None);
+                await TrustedFile.WriteAsync(setting.File, [.. hadPreamble ? preamble : [], .. reader.CurrentEncoding.GetBytes(changed)]);
             }
 
             if (setting.Validate.Count > 0)
@@ -67,8 +68,16 @@ public sealed class ChangeAppSettingAction(Settings settings, IServiceManager se
         catch (Exception e)
         {
             // Whatever went wrong, cancellation included, the server must not be left with a half-applied change.
-            await File.WriteAllBytesAsync(setting.File, original, CancellationToken.None);
             var note = "The old file was put back.";
+            try
+            {
+                await TrustedFile.WriteAsync(setting.File, original);
+            }
+            catch (Exception second) when (second is IOException or UnauthorizedAccessException)
+            {
+                throw new ActionFailedException($"{setting.Name} may be changed. {e.Message} The old file could not be put back: {second.Message} It is saved as {backup}.");
+            }
+
             if (restarting)
             {
                 try

@@ -429,7 +429,7 @@ public sealed class LogReader(DockerClient docker)
     /// <summary>The lines in the last part of a file that may still be written to.</summary>
     internal static string[] ReadTail(string path)
     {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var file = TrustedFile.Open(path, FileAccess.Read);
         var skip = Math.Max(0, file.Length - TailBytes);
         file.Seek(skip, SeekOrigin.Begin);
         using var reader = new StreamReader(file);

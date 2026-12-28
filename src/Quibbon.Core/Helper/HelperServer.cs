@@ -147,7 +147,7 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
                 case HelperOperation.Changes:
                     return new HelperResponse { Succeeded = true, Changes = [.. (await changes.ListAsync(cancellation)).Select(c => c with { Data = [] })] };
                 case HelperOperation.Undo:
-                    return new HelperResponse { Succeeded = await changes.UndoAsync(request.Name, cancellation) };
+                    return new HelperResponse { Succeeded = await changes.UndoAsync(request.Name, request.By, cancellation) };
                 case HelperOperation.Watched:
                     return new HelperResponse { Succeeded = true, Watched = ForService(new WatchedAnswer(watched.Choices, [], [])) };
                 case HelperOperation.ChangeWatched when request.Change is { } change:

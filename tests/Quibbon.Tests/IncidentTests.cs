@@ -367,6 +367,13 @@ public class IncidentTests
         Assert.That(new[] { notifier.Messages.TryRead(out var fits) ? fits.Buttons.Count : -1, notifier.Messages.TryRead(out var cut) ? cut.Buttons.Count : -1 }, Is.EqualTo(new[] { 2, 0 }));
         Assert.That(cut!.Html, Does.Contain("too long to show here"));
 
+        // Also not under a proposal for which the message has no more room.
+        var long3 = _store.Find(id)! with { Diagnosis = new Diagnosis(new string('d', 1400), "", "low"), Proposals = [.. Enumerable.Range(1, 3).Select(i => new Proposal($"p{i}", "kit_action", Args.Of(), "r", new string((char)('0' + i), 900), ""))] };
+        notifier.Notify(long3, "Waiting for your approval", askApproval: true);
+        Assert.That(notifier.Messages.TryRead(out var full), Is.True);
+        Assert.That(full!.Buttons, Has.Count.EqualTo(4));
+        Assert.That(full.Html, Does.Contain("1 more on the dashboard").And.Not.Contain("333"));
+
         Assert.That(html, Does.Contain("&lt;b&gt;x&lt;/b&gt;").And.Contain("Restart the service nginx"));
     }
 }

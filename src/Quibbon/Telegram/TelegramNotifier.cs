@@ -25,12 +25,16 @@ public sealed partial class TelegramNotifier : INotifier, IAnnouncer
     public ChannelReader<Outgoing> Messages => _queue.Reader;
 
     public void Notify(Incident incident, string headline, bool askApproval) =>
-        _queue.Writer.TryWrite(new Outgoing(Format(incident, headline, askApproval), askApproval ? Buttons(incident) : [], incident.Id, incident.IsQuiet));
+        _queue.Writer.TryWrite(new Outgoing(Format(incident, headline, askApproval, out var shown), askApproval ? Buttons(incident, shown) : [], incident.Id, incident.IsQuiet));
 
     public void Announce(string text, bool quiet = false) => _queue.Writer.TryWrite(new Outgoing(Escape(text, MaxText), [], "", quiet));
 
-    internal static string Format(Incident incident, string headline, bool askApproval)
+    internal static string Format(Incident incident, string headline, bool askApproval) => Format(incident, headline, askApproval, out _);
+
+    /// <param name="shown">The proposals that are in the text. Only these may have buttons.</param>
+    private static string Format(Incident incident, string headline, bool askApproval, out List<Proposal> shown)
     {
+        shown = [];
         var icon = incident.State == IncidentState.Resolved || incident.IsQuiet ? "🟢" : incident.Diagnosis?.Severity == "high" ? "🔴" : "🟠";
         var text = new StringBuilder($"{icon} <b>{Escape(incident.Title, 200)}</b>\n{Escape(headline, 800)}\n");
         if (headline.StartsWith("New problem", StringComparison.Ordinal)) text.Append($"\n{Escape(incident.Entries[0].Text, 800)}");
@@ -46,23 +50,23 @@ public sealed partial class TelegramNotifier : INotifier, IAnnouncer
             }
 
             if (incident.State == IncidentState.NeedsYou && incident.Diagnosis is null) text.Append($"\n{Escape(incident.Entries[^1].Text, 600)}\n");
-            var number = 0;
             foreach (var proposal in Pending(incident))
             {
-                var entry = $"\n<b>{++number}.</b> {Escape(proposal.Preview, MaxPreview)}\n<i>{Escape(proposal.Reason, 250)}</i>\n";
+                var entry = $"\n<b>{shown.Count + 1}.</b> {Escape(proposal.Preview, MaxPreview)}\n<i>{Escape(proposal.Reason, 250)}</i>\n";
                 if (text.Length + entry.Length > MaxText) break;
                 text.Append(entry);
+                shown.Add(proposal);
             }
 
-            var more = incident.Proposals.Count(p => p.State == ProposalState.Pending) - number;
+            var more = incident.Proposals.Count(p => p.State == ProposalState.Pending) - shown.Count;
             if (more > 0) text.Append(CultureInfo.InvariantCulture, $"\n{more} more on the dashboard.");
-            if (incident.Proposals.Any(p => p.State == ProposalState.Pending && !FitsIn(p))) text.Append("\nA command is too long to show here completely, so it can only be approved on the dashboard.");
+            if (incident.Proposals.Any(p => p.State == ProposalState.Pending && !FitsIn(p))) text.Append("\nOne is too long to show here completely, so it can only be approved on the dashboard.");
         }
 
         return text.ToString();
     }
 
-    private static List<Button> Buttons(Incident incident) => Pending(incident).SelectMany((p, i) => new[]
+    private static List<Button> Buttons(Incident incident, List<Proposal> shown) => shown.SelectMany((p, i) => new[]
     {
         new Button($"✅ Run {i + 1}", $"a:{incident.Id}:{p.Id}"),
         new Button($"🚫 Decline {i + 1}", $"d:{incident.Id}:{p.Id}"),
@@ -71,8 +75,8 @@ public sealed partial class TelegramNotifier : INotifier, IAnnouncer
     // Only as many as fit in one message: a button without its full description would ask for a blind approval.
     private static IEnumerable<Proposal> Pending(Incident incident) => incident.Proposals.Where(p => p.State == ProposalState.Pending && FitsIn(p)).Take(3);
 
-    /// <summary>What a listed action does is known, also when its list of files is cut. Of a command, every character counts.</summary>
-    private static bool FitsIn(Proposal proposal) => proposal.Action != AnyCommandAction.ActionName || proposal.Preview.Length <= MaxPreview;
+    /// <summary>Of a command and of its values, every character counts. For the security updates, only the end of the list of packages is cut.</summary>
+    private static bool FitsIn(Proposal proposal) => proposal.Action == InstallSecurityUpdatesAction.ActionName || proposal.Preview.Length <= MaxPreview;
 
     /// <summary>With the names between backticks as code. The pieces cannot be nested, because Telegram refuses a message with mistakes in its HTML.</summary>
     private static string Marked(string text, int max) => Code().Replace(Escape(text, max), "<code>$1</code>");

@@ -154,6 +154,9 @@ public sealed class DashboardSettings
 
     /// <summary>Set when a reverse proxy in front of a non-loopback address provides HTTPS. Without it such an address is refused.</summary>
     public bool AllowInsecureHttp { get; set; }
+
+    /// <summary>The names under which a reverse proxy passes requests on, such as <c>care.example.com</c>. It refuses other names with a dot.</summary>
+    public List<string> Hosts { get; set; } = [];
 }
 
 public sealed class MonitorSettings

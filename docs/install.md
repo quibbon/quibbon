@@ -34,29 +34,6 @@ curl -fsSL https://github.com/quibbon/quibbon/releases/latest/download/get.sh | 
 & ([scriptblock]::Create((irm https://github.com/quibbon/quibbon/releases/latest/download/get.ps1))) -Hub ID
 ```
 
-**While the repository is private,** the server needs a GitHub token to download. Make a
-[fine-grained token](https://github.com/settings/personal-access-tokens/new) with `quibbon` as its resource owner, for this repository only, with the permission "Contents: Read-only". Whoever has
-it can read the source code. On Linux, enter the token, and then run the second command:
-
-```
-read -rs QUIBBON_TOKEN && export QUIBBON_TOKEN
-```
-```
-curl -fsSL -H "Authorization: Bearer $QUIBBON_TOKEN" -H "Accept: application/vnd.github.raw+json" https://api.github.com/repos/quibbon/quibbon/contents/deploy/get.sh | sudo --preserve-env=QUIBBON_TOKEN sh
-```
-
-On Windows:
-
-```
-$env:QUIBBON_TOKEN = Read-Host 'GitHub token'
-```
-```
-irm https://api.github.com/repos/quibbon/quibbon/contents/deploy/get.ps1 -Headers @{ Authorization = "Bearer $env:QUIBBON_TOKEN"; Accept = 'application/vnd.github.raw+json' } | iex
-```
-
-The token stays on the server for the next update, in `/etc/quibbon/download-token` or `C:\ProgramData\quibbon\download-token`, where only
-administrators can read it. `sudo quibbon update` then needs nothing more. Delete the file if you do not want that.
-
 **From a server of your own:** put the packages with their `.sha256` and `.sha256.sig` files and `latest.txt` there, and set `QUIBBON_FROM` to the address of that folder.
 
 **With a package,** which you download from the [releases](https://github.com/quibbon/quibbon/releases):
@@ -113,7 +90,7 @@ Then [open the dashboard from your PC](#open-the-dashboard-from-your-pc).
 
 ## Windows
 
-**Nobody has tried this installer on a real Windows server yet.** It starts in dry run like on Linux, but it does create two services, an account for one of
+**The installer for Windows is experimental: nobody has tried it on a real Windows server yet.** It starts in dry run like on Linux, but it does create two services, an account for one of
 them, a source in the event log and two folders. Try it on a server that you can do without, and please report what goes wrong.
 
 Unpack the zip file. In an administrator PowerShell, in that folder:
@@ -156,7 +133,8 @@ Afterwards, starting the viewer is enough. Every server has a name of its own th
 **If a PC is lost,** run `sudo quibbon remove-device <name of the PC>` on every server that knows it. That also ends its open connections.
 Whoever uses your account on the PC can use the viewer, so lock the screen.
 
-**Without the viewer,** run `ssh -L 5088:127.0.0.1:5088 my-server` on your computer, with the name you use for the server with ssh, and open
+**Without the viewer,** you can use an SSH tunnel, but the viewer is safer. Browsers send the sign-in for 127.0.0.1 to every port, so with two tunnels at the same time, somebody who took over one
+server could get your sign-in for the other. In the viewer, each server has a name of its own, and that cannot happen. For a tunnel, run `ssh -L 5088:127.0.0.1:5088 my-server` on your computer, with the name you use for the server with ssh, and open
 http://127.0.0.1:5088. For a second server at the same time, use another port of your computer: `ssh -L 5090:127.0.0.1:5088 other-server`
 and http://127.0.0.1:5090.
 
@@ -170,6 +148,8 @@ them also needs a way to the dashboard, such as [the viewer](#open-the-dashboard
 - **After five wrong passwords,** the account has to wait, at first for a minute and at most for 15. You get an alert. The token never has to wait.
 - **When nobody can sign in any more,** `sudo quibbon token` shows the token, which always works.
 - **A new token,** for example when somebody who knew it has left: delete `/var/lib/quibbon/dashboard-token` and run `sudo quibbon restart`. Whoever signed in with the old one is out.
+
+Wrong passwords make an account wait, so somebody who can open the sign-in page can keep a person out for a while. The token still works then.
 
 ## Choose the AI
 
@@ -348,6 +328,13 @@ had an older Quibbon than the hub for an hour.
 
 ## Update
 
+**From a version before 0.49.0:** three things can need a change:
+
+- If a reverse proxy of your own passes the dashboard on under your domain, add the domain to the settings: `"dashboard": { "hosts": ["care.example.com"] }`. The dashboard now refuses
+  names that it does not know, because a hostile website could use one. The viewer, SSH tunnels and status pages work as before.
+- A listed log or settings file is not read any more through a link that another account made to a file that is not its own. `sudo quibbon check` names such a link. Put the real file into the settings.
+- Telegram shows no button for an action whose description does not fit into the message. Approve it on the dashboard.
+
 **From a version before 0.48.0:** nothing to do. `sudo quibbon set-ai` is new, see [Choose the AI](#choose-the-ai).
 
 **From a version before 0.47.0:** nothing to do. `sudo quibbon set-claude` and `sudo quibbon set-telegram` are new. When the viewer opens a server on your hub, the
@@ -373,7 +360,7 @@ connections, phones, firewall blocks and the account of the service. Guardkeep s
 not answer, choose the hub in the list "Your servers". From now on, `sudo quibbon update` only takes signed releases. This one is not checked yet, because the installed
 version has no key.
 
-**From a version before 0.44.0:** nothing to do. From now on, `sudo quibbon update` installs the newest version. It needs a [token](#install-quibbon-on-a-server) while the repository is private.
+**From a version before 0.44.0:** nothing to do. From now on, `sudo quibbon update` installs the newest version.
 
 **From a version before 0.43.0:** nothing to do. You stay signed in, and the token, your phones and Telegram work as before. "People" can now give the people of a team accounts
 with roles. If you ever go back to an older version, accounts do not work there, and you sign in with the token again.

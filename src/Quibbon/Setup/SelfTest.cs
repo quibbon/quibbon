@@ -47,6 +47,7 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
 
         await WatchesAsync(cancellation);
         if (settings.Harness.AnyCommand.Enabled) Note($"The LLM may propose any command here (harness.anyCommand). A person has to approve each one{(settings.Harness.AnyCommand.AllowFromHub ? ", also on the hub" : " on this server, not on a hub")}.");
+        if (settings.Terminal is { Enabled: true, AskPassword: false }) Note($"The terminal does not ask for the password of {settings.Terminal.Account} (terminal.askPassword). So whoever takes over the service of Quibbon has that account, and all rights if it may use sudo without a password.");
         var probes = services.GetRequiredService<ProbeCatalog>();
         foreach (var log in settings.Diagnostics.Logs) await ProbeAsync(probes, $"Log {log.Name}", "read_log", new() { ["log"] = log.Name, ["lines"] = "1" }, cancellation);
         foreach (var setting in settings.Harness.AppSettings) await ProbeAsync(probes, $"Setting {setting.Name}", "read_setting", new() { ["setting"] = setting.Name }, cancellation);

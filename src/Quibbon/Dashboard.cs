@@ -50,7 +50,7 @@ public static class DashboardAuth
             // Browsers share cookies between the ports of one address, and with SSH tunnels every server is 127.0.0.1.
             options.Cookie.Name = $"quibbon-{id[..8]}";
             options.Cookie.HttpOnly = true;
-            // Strict, together with JSON-only requests, keeps other websites from pressing buttons here.
+            // Strict, together with OwnPagesOnly, keeps other websites from pressing buttons here.
             options.Cookie.SameSite = SameSiteMode.Strict;
             options.ExpireTimeSpan = TimeSpan.FromDays(7);
             options.Events.OnRedirectToLogin = context =>
@@ -62,41 +62,19 @@ public static class DashboardAuth
             {
                 // From the account as it is now: a role that changed counts at once, and who was removed is out.
                 if (Current(context.Principal!, keys) is not { } current) context.RejectPrincipal();
-                else
-                {
-                    if (IsFromBefore(context.Principal!)) context.ShouldRenew = true;
-                    context.ReplacePrincipal(current);
-                }
+                else context.ReplacePrincipal(current);
 
                 return Task.CompletedTask;
             };
         });
-        services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme).Configure<IDataProtectionProvider>((options, keeper) => options.TicketDataFormat = new Tickets(keeper));
+        // Versions without roles let everybody do everything. So they cannot read these sign-ins, should somebody go back to one.
+        services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme).Configure<IDataProtectionProvider>((options, keeper) => options.TicketDataFormat = new TicketDataFormat(keeper.CreateProtector("Quibbon.SignIn.WithRole")));
         services.AddAuthorization();
     }
 
-    /// <summary>Versions without roles let everybody do everything. So they cannot read these sign-ins, should somebody go back to one.</summary>
-    private sealed class Tickets(IDataProtectionProvider keeper) : ISecureDataFormat<AuthenticationTicket>
-    {
-        private readonly TicketDataFormat _now = new(keeper.CreateProtector("Quibbon.SignIn.WithRole"));
-        private readonly TicketDataFormat _before = new(keeper.CreateProtector("Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationMiddleware", CookieAuthenticationDefaults.AuthenticationScheme, "v2"));
-
-        public string Protect(AuthenticationTicket data) => _now.Protect(data);
-
-        public string Protect(AuthenticationTicket data, string? purpose) => _now.Protect(data, purpose);
-
-        public AuthenticationTicket? Unprotect(string? protectedText) => Unprotect(protectedText, null);
-
-        public AuthenticationTicket? Unprotect(string? protectedText, string? purpose) =>
-            _now.Unprotect(protectedText, purpose) ?? (_before.Unprotect(protectedText, purpose) is { } old && IsFromBefore(old.Principal) ? old : null);
-    }
-
-    /// <summary>A sign-in from a version without accounts, when there was only the token. It goes on, so an update signs nobody out.</summary>
-    private static bool IsFromBefore(ClaimsPrincipal user) => user.Identity?.Name == Dashboard.By && !user.HasClaim(c => c.Type is TokenMark or AccountId);
-
     private static ClaimsPrincipal? Current(ClaimsPrincipal user, Keys keys) =>
         user.FindFirstValue(AccountId) is { } id ? keys.Accounts?.Find(id) is { } account && account.Stamp == user.FindFirstValue(AccountStamp) ? PrincipalOf(account) : null
-        : user.FindFirstValue(TokenMark) == keys.Mark || IsFromBefore(user) ? OfToken(keys) : null;
+        : user.FindFirstValue(TokenMark) == keys.Mark ? OfToken(keys) : null;
 
     private static ClaimsPrincipal PrincipalOf(Account account) => New(account.Name, account.Role, new Claim(AccountId, account.Id), new Claim(AccountStamp, account.Stamp));
 
@@ -161,6 +139,7 @@ public static class Dashboard
             AddSafetyHeaders(context.Response);
             await next();
         });
+        OwnPagesOnly.Use(app, app.Services.GetService<Settings>()?.Dashboard ?? new DashboardSettings());
         app.UseAuthentication();
         app.UseAuthorization();
 

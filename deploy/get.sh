@@ -107,6 +107,8 @@ ask_github() {
 }
 
 find_release() {
+    # A token from when the repository was private may have ended, and is not needed any more.
+    if [ -n "$token" ] && ! ask_github "$api/releases/latest" application/vnd.github+json "$folder/release" 2>/dev/null; then token=; fi
     while ! ask_github "$api/releases/latest" application/vnd.github+json "$folder/release" 2>"$folder/problem"; do
         cat "$folder/problem" >&2
         # GitHub gives the same answer when the repository is private and when it has no release.

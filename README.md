@@ -80,7 +80,7 @@ run until you have seen what it suggests.
 |---|---|
 | Linux on Intel or AMD | runs on real servers with Debian and Ubuntu. Every version is tried on test servers |
 | Linux on ARM | the program starts in an emulator, and was **not tried on a real server** |
-| Windows | the program and its tests run on Windows. **The installer was never tried on a real Windows server**, and some checks and actions exist only on Linux |
+| Windows | the program and its tests run on Windows. **experimental: the installer was never tried on a real Windows server**, and some checks and actions exist only on Linux |
 | Other Linux systems | with systemd and glibc it should work, but nobody has tried it. Alpine does not work |
 
 ## Install
@@ -91,7 +91,7 @@ On a Linux server:
 curl -fsSL https://github.com/quibbon/quibbon/releases/latest/download/get.sh | sudo sh
 ```
 
-On a Windows server, in a PowerShell that was started as administrator:
+On a Windows server (experimental), in a PowerShell that was started as administrator:
 
 ```
 irm https://github.com/quibbon/quibbon/releases/latest/download/get.ps1 | iex
@@ -108,7 +108,7 @@ It installs two services. `quibbon`, with the dashboard and the LLM, runs under 
 is not reachable over the network, and can only do what the settings file lists.
 
 The dashboard listens on the server itself only. [Open it from your PC](docs/install.md#open-the-dashboard-from-your-pc) with the viewer, or
-through an SSH tunnel or an HTTPS reverse proxy.
+through an SSH tunnel or an HTTPS reverse proxy, whose name belongs into `dashboard.hosts`.
 
 For a local LLM, install [Ollama](https://ollama.com) with a model first, for example `ollama pull qwen3:8b`. The installer finds it.
 
@@ -357,7 +357,8 @@ For what no action covers, the dashboard of a Linux server can open a terminal. 
 
 After a restart of Quibbon, "Terminal" stands beside the name of the server. It is for [administrators](#people-and-roles), asks for your password or the token of the dashboard again, and then for the
 password of that account, so somebody who gets into the dashboard still has no shell. An account without a password, as with many cloud servers, needs
-one first (`sudo passwd anna`), or `"askPassword": false`: then the first of the two is enough. Root is not possible; use `sudo` in the terminal.
+one first (`sudo passwd anna`), or `"askPassword": false`: then the first of the two is enough. But then somebody who takes over the service of Quibbon has this account too, and all rights if it may use
+`sudo` without a password. Root is not possible; use `sudo` in the terminal.
 
 Each time it is opened, the alerts tell it, and the audit log keeps when and by whom. What you type is not written down. It closes with the page, or after 30 minutes
 without typing (`idleMinutes`). It works on the server's own dashboard only, also through the viewer, but not through a hub or on the phone, and the AI cannot use

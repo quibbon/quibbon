@@ -139,5 +139,5 @@ internal sealed class FakeChanges : Security.IChanges
 {
     public Task<IReadOnlyList<Security.ServerChange>> ListAsync(CancellationToken cancellation) => Task.FromResult<IReadOnlyList<Security.ServerChange>>([]);
 
-    public Task<bool> UndoAsync(string id, CancellationToken cancellation) => Task.FromResult(false);
+    public Task<bool> UndoAsync(string id, string by, CancellationToken cancellation) => Task.FromResult(false);
 }

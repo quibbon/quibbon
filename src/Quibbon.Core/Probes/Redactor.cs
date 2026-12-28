@@ -13,6 +13,7 @@ public static partial class Redactor
         text = Assignment().Replace(text, m => m.Groups["key"].Value + Mask);
         text = Header().Replace(text, m => m.Groups["key"].Value + Mask);
         text = UrlPassword().Replace(text, m => m.Groups["before"].Value + Mask + "@");
+        text = PasswordHash().Replace(text, Mask);
         return KnownToken().Replace(text, Mask);
     }
 
@@ -27,6 +28,10 @@ public static partial class Redactor
 
     [GeneratedRegex("""(?<before>\b[a-z][a-z0-9+.-]*://[^\s:/@]+:)[^\s@/]+@""", RegexOptions.IgnoreCase)]
     private static partial Regex UrlPassword();
+
+    /// <summary>As in /etc/shadow, and as many applications keep them.</summary>
+    [GeneratedRegex("""\$(1|2[abxy]?|5|6|7|y|gy|argon2(id|i|d))\$[A-Za-z0-9./+=,$-]{16,}""")]
+    private static partial Regex PasswordHash();
 
     [GeneratedRegex("""\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*)""")]
     private static partial Regex KnownToken();
