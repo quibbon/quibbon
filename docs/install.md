@@ -14,11 +14,13 @@ On Windows, in a PowerShell that was started as administrator:
 irm https://github.com/algiro/guardkeep/releases/latest/download/get.ps1 | iex
 ```
 
-It downloads the newest package for this server, compares it with its checksum, and starts the installer for [Linux](#linux) or [Windows](#windows). The
+It downloads the newest package for this server, checks it, and starts the installer for [Linux](#linux) or [Windows](#windows). The
 first time, it also shows how to [add the server to your hub](#connect-a-server-to-a-hub). On a server that already has Guardkeep, the same command
 updates it and keeps the settings and data. Nothing changes when the newest version is already there, or a newer one.
 
-The checksum comes from the same place as the package, so it finds a broken download, and not a release that somebody has tampered with. To read the
+An update must be signed with a key that the installed Guardkeep already knows. `sudo guardkeep update` uses the script that is on the server, so not
+even somebody who takes over the GitHub account can give out a false update there. The first installation has only the checksum, which comes from the
+same place as the package: it finds a broken download, and not a release that somebody has tampered with. The same goes for a script that you download again for an update. To read the
 script first, download it, look at it, and run it with `sudo sh get.sh` or `./get.ps1`.
 
 | Option on Linux | On Windows | What it does |
@@ -55,7 +57,7 @@ irm https://api.github.com/repos/algiro/guardkeep/contents/deploy/get.ps1 -Heade
 The token stays on the server for the next update, in `/etc/guardkeep/download-token` or `C:\ProgramData\guardkeep\download-token`, where only
 administrators can read it. `sudo guardkeep update` then needs nothing more. Delete the file if you do not want that.
 
-**From a server of your own:** put the packages with their `.sha256` files and `latest.txt` there, and set `GUARDKEEP_FROM` to the address of that folder.
+**From a server of your own:** put the packages with their `.sha256` and `.sha256.sig` files and `latest.txt` there, and set `GUARDKEEP_FROM` to the address of that folder.
 
 **With a package,** which you download from the [releases](https://github.com/algiro/guardkeep/releases):
 
@@ -66,7 +68,8 @@ administrators can read it. `sudo guardkeep update` then needs nothing more. Del
 | Windows Server or Windows, 64 bit (the installer was not tried on a real server) | `guardkeep-<version>-win-x64.zip` |
 
 To compare one with its checksum, download the `.sha256` file too and run `sha256sum -c guardkeep-<version>-linux-x64.tar.gz.sha256`. On Windows,
-`Get-FileHash` shows the checksum.
+`Get-FileHash` shows the checksum. An installed Guardkeep also checks the signature, when the file with the ending `.sha256.sig` is there too:
+`/opt/guardkeep/guardkeep --verify-release=guardkeep-<version>-linux-x64.tar.gz`
 
 **From the source code,** with the .NET 10 SDK and [Node.js](https://nodejs.org) 22.18 or newer. The package appears in `publish/`:
 

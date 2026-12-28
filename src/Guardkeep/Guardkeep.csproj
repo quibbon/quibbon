@@ -17,6 +17,7 @@
     <!-- The dashboard is compiled in, so a published Guardkeep is one file that works from any directory. -->
     <Content Remove="wwwroot\**" />
     <EmbeddedResource Include="wwwroot\**" LogicalName="wwwroot/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\deploy\release-key.pem" LogicalName="release-key.pem" />
     <InternalsVisibleTo Include="Guardkeep.Tests" />
     <ProjectReference Include="..\Guardkeep.Core\Guardkeep.Core.csproj" />
   </ItemGroup>
@@ -135,7 +136,7 @@
       <Output TaskParameter="Hash" PropertyName="PackageHash" />
     </GetFileHash>
     <WriteForLinux File="$(PackageFolder)$(PackageFile).sha256" Text="$(PackageHash.ToLowerInvariant())  $(PackageFile)" />
-    <!-- These belong into the release next to the packages. The scripts install the newest release; latest.txt tells them which one that is
+    <!-- These belong into the release next to the packages, with the signatures that sign-release.ps1 makes. The scripts install the newest release; latest.txt tells them which one that is
          when the files lie somewhere else than on GitHub. -->
     <WriteForLinux File="$(PackageFolder)get.sh" CopyOf="$(MSBuildThisFileDirectory)../../deploy/get.sh" />
     <WriteForLinux File="$(PackageFolder)get.ps1" CopyOf="$(MSBuildThisFileDirectory)../../deploy/get.ps1" />

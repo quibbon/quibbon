@@ -44,7 +44,7 @@ The LLM gets one prompt and returns one JSON object. No provider gets tools. Thi
 | `anyCommand` is on | Off by default. A person approves the full text each time, never through the hub unless allowed. Text with invisible or look-alike characters is refused, and Telegram shows no button when a command does not fit. |
 | The terminal on the dashboard is on | Off by default, and only the settings file switches it on. It is for people: the LLM, the harness, a hub and a phone have no way to it. Only administrators can open it. It asks for their password or the token again and for the password of an account that is not root, tells everybody who gets alerts, writes to the audit log who opened it but not what was typed, and closes when nobody types. The account comes from the settings file of the helper, not from the request. Somebody who broke into the part with the dashboard could still read a password that is typed there. |
 | The wrong address gets blocked | It must be public, not on the never-block list, and must appear in a check of that incident. Every block ends. |
-| Cleanup deletes too much | Only the configured folder, pattern and age. Links are not followed. |
+| Cleanup deletes too much | Only the configured folder, pattern and age. Links are not followed, also when somebody exchanges a folder for one while it runs (`OldFiles`). |
 | A bad configuration change | One value per setting, a backup, your check command, and the old file returns if a step fails. |
 | A container update breaks an application or loses data | Always asks. The old container is only removed when the new one runs and passes its health check. Data outside volumes is a reason to refuse. The old image is kept for 14 days. |
 | The server changes after approval | The action is planned again, and does not run if it would now do something else. |
@@ -195,6 +195,10 @@ of a kit, runs through `systemd-run` as a unit of its own (`FreeRunner`).
 
 An approved action runs to its end even when the service stops. Without options, `guardkeep` does everything in one process with the rights of
 whoever starts it, which is meant for trying it out.
+
+**Updates are signed** (`ReleaseSignature`). `guardkeep update` runs the script and the program that are on the server, and that program has the public keys of the
+releases. It takes only a package whose checksum file was signed with one of them. The file names the version too, so an old package cannot pass as a new one. The private key is
+not on GitHub, so somebody who takes over the account there cannot update a server. The first installation has nothing on the server to check with, and relies on https.
 
 ## Several servers
 

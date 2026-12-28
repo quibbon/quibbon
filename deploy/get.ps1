@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Downloads the newest Guardkeep for this server, compares it with its checksum, and installs it, or updates the one that is there.
+Downloads the newest Guardkeep for this server, checks it, and installs it, or updates the one that is there.
 .DESCRIPTION
 In an administrator PowerShell:
     irm https://github.com/algiro/guardkeep/releases/latest/download/get.ps1 | iex
@@ -95,6 +95,7 @@ param([switch] $Yes, [string] $Hub, [switch] $Manage)
         if ($version -notmatch '\A\d+\.\d+\.\d+\z') { throw "The newest version could not be read. $nothing" }
 
         $exe = Join-Path $program 'guardkeep.exe'
+        $installed = ''
         if (Test-Path $exe) {
             $installed = "$(& $exe --version)".Trim()
             if ($installed -match '\A\d+\.\d+\.\d+\z') {
@@ -109,9 +110,21 @@ param([switch] $Yes, [string] $Hub, [switch] $Manage)
         Write-Host "Downloading $package"
         Get-ReleaseFile "$package.zip"
         Get-ReleaseFile "$package.zip.sha256"
-        # From the same place, so this finds a broken download. That the place is the right one is what https is for.
+        # From the same place, so this finds a broken download. For the first installation, that the place is the right one is what https is for.
         $wanted = ([IO.File]::ReadAllText((Join-Path $folder "$package.zip.sha256")).Trim() -split '\s+')[0]
         if ((Get-FileHash (Join-Path $folder "$package.zip") -Algorithm SHA256).Hash -ne $wanted) { throw "The download is damaged. $nothing" }
+        # An update has to be signed with a key that the installed program knows, so that nobody else can give one out, also not on GitHub.
+        if (Test-Path $exe) {
+            try { Get-ReleaseFile "$package.zip.sha256.sig" } catch { Remove-Item (Join-Path $folder "$package.zip.sha256.sig") -ErrorAction SilentlyContinue }
+            # Windows PowerShell makes an error of what a program writes there.
+            $ErrorActionPreference = 'Continue'
+            $problem = (& $exe "--verify-release=$(Join-Path $folder "$package.zip")" 2>&1 | ForEach-Object { "$_" }) -join ' '
+            $signed = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            if ($signed -eq 0) { Write-Host 'The signature is right.' }
+            elseif ($signed -in 2, 3) { Write-Host "The installed Guardkeep $installed has no key to check the signature with, so this update is not checked." }
+            else { throw "$problem $nothing Whoever made this release does not have the key. If it was announced that the key changed, install the package by hand." }
+        }
         $unpacked = Join-Path $folder $package
         Expand-Archive (Join-Path $folder "$package.zip") $unpacked
 

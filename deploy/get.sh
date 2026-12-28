@@ -1,5 +1,5 @@
 #!/bin/sh
-# Downloads the newest Guardkeep for this server, compares it with its checksum, and installs it, or updates the one that is there.
+# Downloads the newest Guardkeep for this server, checks it, and installs it, or updates the one that is there.
 #   curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh
 # Options go behind "sudo sh -s --":
 #   --yes            asks nothing and sets no LLM
@@ -56,8 +56,19 @@ main() {
     package=guardkeep-$version-$kind
     echo "Downloading $package"
     for file in "$package.tar.gz" "$package.tar.gz.sha256"; do get_file "$file" || fail "$file could not be downloaded. $nothing"; done
-    # From the same place, so this finds a broken download. That the place is the right one is what https is for.
+    # From the same place, so this finds a broken download. For the first installation, that the place is the right one is what https is for.
     (cd "$folder" && sha256sum -c "$package.tar.gz.sha256" >/dev/null) || fail "The download is damaged. $nothing"
+    # An update has to be signed with a key that the installed program knows, so that nobody else can give one out, also not on GitHub.
+    if [ -n "$installed" ]; then
+        get_file "$package.tar.gz.sha256.sig" 2>/dev/null || rm -f "$folder/$package.tar.gz.sha256.sig"
+        signed=0
+        /opt/guardkeep/guardkeep --verify-release="$folder/$package.tar.gz" 2>"$folder/problem" || signed=$?
+        case $signed in
+            0) echo "The signature is right." ;;
+            2|3) echo "The installed Guardkeep $installed has no key to check the signature with, so this update is not checked." ;;
+            *) cat "$folder/problem" >&2; fail "$nothing Whoever made this release does not have the key. If it was announced that the key changed, install the package by hand." ;;
+        esac
+    fi
     tar -xzf "$folder/$package.tar.gz" -C "$folder"
 
     # The input of this script is the script itself, so the questions go to the terminal, if there is one.

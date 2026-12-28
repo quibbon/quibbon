@@ -119,7 +119,8 @@ Guardkeep does not update itself. `sudo guardkeep update` and the installation d
   change what is watched. The helper refuses anything else.
 - **Other people with an account on the server** can write to some logs, and so mislead Guardkeep. Be careful with `auto` and with automatic blocking on a
   server that you share with people or applications you do not trust.
-- **A download from GitHub** is compared with a checksum from the same place. That finds a broken download, not a release that somebody has tampered with.
+- **The first download from GitHub** is only compared with a checksum from the same place. That finds a broken download, not a release that somebody has
+  tampered with. Later, `sudo guardkeep update` takes only packages that are signed with the key of this project.
 
 Nobody independent has reviewed Guardkeep yet. Windows has had much less testing than Linux.
 

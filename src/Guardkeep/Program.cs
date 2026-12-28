@@ -23,8 +23,8 @@ using Guardkeep.Watches;
 using Microsoft.AspNetCore.DataProtection;
 
 const string EnvironmentPrefix = "GUARDKEEP_";
-const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", View = "--view", ViewPort = "--view=";
-string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, ViewPort];
+const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", View = "--view", ViewPort = "--view=";
+string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, ViewPort];
 string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", View, "--no-browser", .. withValue];
 if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !options.Contains(a) && !withValue.Any(o => a.StartsWith(o, StringComparison.Ordinal))) is { } unknown)
 {
@@ -46,6 +46,7 @@ var path = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal
 if (args.Contains("--setup")) return await SetupCommand.RunAsync(path, ask: !args.Contains("--yes") && !Console.IsInputRedirected, CancellationToken.None);
 
 string? Value(string option) => args.FirstOrDefault(a => a.StartsWith(option, StringComparison.Ordinal))?[option.Length..];
+if (Value(VerifyRelease) is { } package) return ReleaseSignature.Run(package);
 if (Value(JoinHub) is { } hubLine) return TrustCommand.Join(path, hubLine, args.Contains("--manage"));
 if (Value(AddDevice) is { } added) return TrustCommand.AddDevice(path, added);
 if (Value(RemoveDevice) is { } removed) return TrustCommand.RemoveDevice(path, removed);

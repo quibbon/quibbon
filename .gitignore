@@ -6,6 +6,8 @@ publish/
 *.user
 # Local settings and state can hold tokens and API keys.
 guardkeep.json
+# The private key of the releases, should it ever lie here.
+*signing-key.pem
 # The names of your own servers, for update.ps1.
 /update.json
 data/
