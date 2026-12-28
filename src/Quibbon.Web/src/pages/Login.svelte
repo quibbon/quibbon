@@ -14,6 +14,8 @@
   let field = $state<HTMLInputElement>();
   // In the viewer, the address begins with the name that the person gave the server.
   const server = location.hostname.endsWith('.localhost') ? location.hostname.slice(0, -'.localhost'.length) : '';
+  // The viewer opened this hub in place of a server that does not answer the PC.
+  const opened = server && /^\?for=([a-z0-9-]{1,41})$/.exec(location.search)?.[1] || '';
   onMount(() => { field?.focus(); if (code && !isPhone) look(); });
   async function choose(to: Way) {
     way = to;
@@ -41,6 +43,7 @@
       if (!response.ok) { problem = await message(response, way === 'token' ? 'That is not the token.' : undefined); return; }
       localStorage.setItem(key, way === 'token' ? 'token' : 'account');
       if (codeIn(location.hash)) history.replaceState(null, '', location.pathname);
+      else if (opened) history.replaceState(null, '', location.pathname + location.hash);
       token = password = again = '';
       await refresh();
     } catch { problem = noAnswer; } finally { isBusy = false; }
@@ -56,6 +59,7 @@
       {#if phone.problem || !canSign}<p class="bad" role="alert">{canSign ? phone.problem : 'This browser is too old for passkeys. Update it, or use another one.'}</p>{/if}
     {:else}
       <h1>{way === 'code' ? invited ? `Hello ${invited.name}` : 'Use your code' : server || 'Sign in'}</h1>
+      {#if opened && way !== 'code'}<p>This PC cannot reach <b>{opened}</b> itself, so it opens on your hub. {#if way === 'token'}Use the token of <b>{server}</b> here, not the one of {opened}.{:else}Sign in to <b>{server}</b> here.{/if}</p>{/if}
       {#if way === 'token'}
         <label for="token">Dashboard token</label>
         <input id="token" type="password" autocomplete="current-password" required bind:value={token} bind:this={field}>

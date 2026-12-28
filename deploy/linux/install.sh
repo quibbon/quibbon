@@ -93,7 +93,10 @@ Next:
      If that shows another server, port 5088 of your computer is taken. Use 5090:127.0.0.1:5088 and http://127.0.0.1:5090
      The token: sudo quibbon token
   2. Look through the settings: sudo quibbon edit
-  3. When what Quibbon proposes looks right, set "dryRun" to false there.
+  3. Let Claude look for the cause of problems: sudo quibbon set-claude
+     Get the alerts in Telegram: sudo quibbon set-telegram
+     On a server that joins a hub you need neither: it uses the LLM of the hub, and the hub reports its problems.
+  4. When what Quibbon proposes looks right, set "dryRun" to false there.
 EOF
 [ -n "$joined" ] || cat <<EOF
 

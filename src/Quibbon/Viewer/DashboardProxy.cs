@@ -10,7 +10,8 @@ namespace Quibbon.Viewer;
 /// <param name="Name">What the hub calls the server.</param>
 public sealed record OnHub(string Hub, string Name)
 {
-    public string Url(int? port) => $"http://{Hub}.localhost{(port is null ? "" : $":{port}")}/#{Uri.EscapeDataString(Name)}/overview";
+    /// <param name="opened">What this PC calls the server that the person opened, so that the hub's page can say why it asks for its own token.</param>
+    public string Url(int? port, string opened) => $"http://{Hub}.localhost{(port is null ? "" : $":{port}")}/?for={opened}#{Uri.EscapeDataString(Name)}/overview";
 }
 
 /// <summary>Passes requests of the browser on to the dashboard of a server, over a connection on which both sides proved their keys.</summary>
@@ -122,7 +123,7 @@ public sealed class DashboardProxy(Identity me) : IDisposable
                 await given.CancelAsync();
                 _ = sending.ContinueWith(s => { if (s.IsCompletedSuccessfully) s.Result.Dispose(); else _ = s.Exception; }, TaskScheduler.Default);
                 context.Response.Headers.CacheControl = "no-store";
-                context.Response.Redirect(instead.Url(context.Request.Host.Port));
+                context.Response.Redirect(instead.Url(context.Request.Host.Port, name));
                 return;
             }
 

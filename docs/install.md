@@ -134,7 +134,7 @@ That is what the command for Windows above does by itself. The installer does th
    Remove what Quibbon should not watch or restart.
 2. **Add your own address** to `harness.firewall.neverBlock`. The setup adds the one you are connected from over SSH.
 3. **Set keys outside the settings file**, in `/etc/quibbon/quibbon.env` on Linux or as system environment variables on Windows:
-   `QUIBBON_LLM__APIKEY`, `QUIBBON_TELEGRAM__TOKEN`.
+   `QUIBBON_LLM__APIKEY`, `QUIBBON_TELEGRAM__TOKEN`. On Linux, `sudo quibbon set-claude` and `sudo quibbon set-telegram` do it for you.
 4. **Watch it for some days.** When its proposals make sense, set `harness.dryRun` to `false`. Each action still asks you first.
 
 ## Open the dashboard from your PC
@@ -171,10 +171,29 @@ them also needs a way to the dashboard, such as [the viewer](#open-the-dashboard
 - **When nobody can sign in any more,** `sudo quibbon token` shows the token, which always works.
 - **A new token,** for example when somebody who knew it has left: delete `/var/lib/quibbon/dashboard-token` and run `sudo quibbon restart`. Whoever signed in with the old one is out.
 
+## Set up Claude
+
+On Linux, `sudo quibbon set-claude` asks for one of these without showing it, sets the provider and the model, restarts Quibbon and asks Claude a question to try it:
+
+- **A token for your subscription.** Quibbon then uses Claude Code, which has to be installed on the server for all accounts, for example in `/usr/bin`. Run
+  `claude setup-token` on any computer to get the token. It is valid for a year and belongs to the person who made it.
+- **An API key** of the [Claude Console](https://platform.claude.com), which is paid by use. This is the better one for a team. It needs no Claude Code.
+
+The key is kept in `/etc/quibbon/quibbon.env`, which only root can read. Run the command again to change it. When something does not fit, the settings stay as they were.
+[Choose the LLM](../README.md#choose-the-llm) lists the other ways, such as a local LLM.
+
 ## Set up Telegram
 
 Every server with Telegram needs a bot of its own, because two programs cannot share one. A server that has joined a hub can go without: its reports and
 problems then come from the hub.
+
+On Linux, run this and follow it. It asks for the token of the bot without showing it, finds your chat, sends a test message and restarts Quibbon:
+
+```
+sudo quibbon set-telegram
+```
+
+**By hand, and on Windows:**
 
 1. In Telegram, write `/newbot` to @BotFather. It gives you the token of the bot. Whoever has it can write as the bot, so keep it to yourself.
 2. Open the new bot and press Start. A bot cannot write to you before that.
@@ -319,6 +338,9 @@ misses some. It sends nothing about the server. To turn that off, set `"updates"
 had an older Quibbon than the hub for an hour.
 
 ## Update
+
+**From a version before 0.47.0:** nothing to do. `sudo quibbon set-claude` and `sudo quibbon set-telegram` are new. When the viewer opens a server on your hub, the
+page now says that it needs the token of the hub.
 
 **From a version before 0.46.0:** Quibbon was called Guardkeep. On Linux, the installer takes an existing Guardkeep over: settings, keys, history, accounts,
 connections, phones, firewall blocks and the account of the service. Guardkeep stays until Quibbon runs, and comes back by itself if something goes wrong.

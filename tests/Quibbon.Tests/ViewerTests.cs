@@ -180,7 +180,7 @@ public class ViewerTests
         foreach (var (hub, from, expected) in new[] { ("home", "http://home.localhost", HttpStatusCode.Forbidden), ("nobody", own, HttpStatusCode.NotFound), ("shop", own, HttpStatusCode.NotFound), ("home", own, HttpStatusCode.NoContent) })
             Assert.That((await AskAsync("localhost", "/api/servers/shop/hub", HttpMethod.Post, JsonContent.Create(new { hub }), from)).Status, Is.EqualTo(expected), $"{hub} {from}");
         var (status, _, response) = await AskAsync("shop.localhost", "/");
-        Assert.That((status, response.Headers.Location!.OriginalString), Is.EqualTo((HttpStatusCode.Redirect, $"http://home.localhost:{_viewerPort}/#shop%201/overview")));
+        Assert.That((status, response.Headers.Location!.OriginalString), Is.EqualTo((HttpStatusCode.Redirect, $"http://home.localhost:{_viewerPort}/?for=shop#shop%201/overview")));
         Assert.That((await AskAsync("localhost", "/api/servers/shop/check")).Text, Is.EqualTo("""{"problem":"","hub":"home","offers":[]}"""));
         Assert.That((await AskAsync("localhost", "/api/servers/home/check")).Text, Is.EqualTo("""{"problem":"","hub":"","offers":[]}"""));
         Assert.That(new ViewerServers(Path.Combine(_folder.Path, "viewer.json")).HubOf("shop")?.Key, Is.EqualTo("home"), "after a restart");

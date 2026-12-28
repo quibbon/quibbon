@@ -11,6 +11,8 @@ usage() {
 quibbon check                tries the settings: services, websites, logs, helper, LLM, Telegram
 quibbon edit                 opens the settings, checks them and restarts Quibbon
 quibbon kits                 lists the kits, checks those in /etc/quibbon/kits, and proposes those that fit
+quibbon set-claude           asks for your Claude token or API key, and uses Claude to look for the cause of problems
+quibbon set-telegram         asks for the token of a Telegram bot, and finds your chat
 quibbon restart              checks the settings and restarts Quibbon
 quibbon status               shows whether Quibbon runs
 quibbon logs                 follows the log
@@ -49,6 +51,29 @@ restart() {
     systemctl restart quibbon-helper.socket quibbon.service || fail "Quibbon did not start. Look at: quibbon logs"
 }
 
+# $1: what asks for a token and writes it down. If the service cannot run with that, everything is as before.
+set_up() {
+    [ -t 0 ] || fail "This asks for a token, so it needs a terminal. With ssh, add -t."
+    umask 077
+    env=/etc/quibbon/quibbon.env
+    kept=$(mktemp -d /etc/quibbon/.before.XXXXXX)
+    trap 'stty echo 2>/dev/null || true; rm -rf "$kept"' EXIT
+    trap 'exit 1' HUP INT TERM
+    [ -f "$env" ] || : >"$env"
+    cp -p "$settings" "$env" "$kept/"
+    # Not with systemd, because it asks in this terminal.
+    /opt/quibbon/quibbon "$settings" "$1" || exit 1
+    chown root:root "$env" && chmod 0600 "$env" && chown root:quibbon "$settings" && chmod 0640 "$settings"
+    if ! run root --check; then
+        cp -p "$kept/quibbon.json" "$settings"
+        cp -p "$kept/quibbon.env" "$env"
+        fail "The settings do not fit together, so everything is as it was before."
+    fi
+    restart
+    echo "Quibbon runs with it. Trying everything, which can take a minute:"
+    run quibbon --use-helper --test
+}
+
 # Only root may say whom this server trusts. The service may read it.
 prepare_fleet() {
     [ -f "$fleet" ] || { echo '{}' >"$fleet"; chown root:quibbon "$fleet"; chmod 0640 "$fleet"; }
@@ -57,7 +82,7 @@ prepare_fleet() {
 command=${1:-help}
 case $command in
     help|-h|--help) usage; exit 0 ;;
-    check|edit|kits|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|update|back-to-guardkeep|uninstall) ;;
+    check|edit|kits|set-claude|set-telegram|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|update|back-to-guardkeep|uninstall) ;;
     *) usage >&2; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || fail "Run this as root: sudo quibbon $command"
@@ -74,6 +99,7 @@ case $command in
         ;;
     # As root, because it looks into Docker for applications that need a kit.
     kits) own_kits; run root --kits ;;
+    set-claude|set-telegram) set_up "--$command" ;;
     restart) restart; echo "Quibbon is running." ;;
     status) systemctl --no-pager --lines=0 status quibbon.service quibbon-helper.service ;;
     logs) exec journalctl -u quibbon -u quibbon-helper -n 100 -f ;;

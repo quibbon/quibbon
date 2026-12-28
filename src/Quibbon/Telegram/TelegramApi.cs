@@ -31,6 +31,28 @@ public sealed class TelegramApi(HttpClient http, string token) : ITelegramApi
         return ParseUpdates(result);
     }
 
+    /// <returns>The name of the bot, without the @.</returns>
+    /// <exception cref="TelegramException">The token is wrong.</exception>
+    public async Task<string> NameAsync(CancellationToken cancellation) =>
+        (await CallAsync("getMe", [], cancellation))?["username"]?.GetValue<string>() ?? throw new TelegramException("Telegram did not return the name of the bot.");
+
+    /// <summary>Who wrote to the bot in a chat of its own, not in a group.</summary>
+    /// <returns>Also where the next call goes on.</returns>
+    public async Task<(long Next, IReadOnlyList<(long Id, string Name)> Chats)> PrivateChatsAsync(long offset, int timeoutSeconds, CancellationToken cancellation)
+    {
+        var result = await CallAsync("getUpdates", new JsonObject { ["offset"] = offset, ["timeout"] = timeoutSeconds, ["allowed_updates"] = new JsonArray("message") }, cancellation);
+        var chats = new List<(long, string)>();
+        foreach (var update in result as JsonArray ?? [])
+        {
+            offset = Math.Max(offset, (update?["update_id"]?.GetValue<long>() ?? 0) + 1);
+            if (update?["message"]?["chat"] is not { } chat || chat["type"]?.GetValue<string>() != "private" || chat["id"]?.GetValue<long>() is not { } id) continue;
+            var user = chat["username"]?.GetValue<string>();
+            chats.Add((id, string.Join(' ', new[] { chat["first_name"]?.GetValue<string>(), chat["last_name"]?.GetValue<string>(), user is null ? null : $"@{user}" }.OfType<string>())));
+        }
+
+        return (offset, chats);
+    }
+
     /// <summary>Sends nothing.</summary>
     /// <exception cref="TelegramException">The token is wrong, or the person has not written to the bot yet.</exception>
     public Task CheckChatAsync(long chatId, CancellationToken cancellation) => CallAsync("getChat", new JsonObject { ["chat_id"] = chatId }, cancellation);

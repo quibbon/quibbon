@@ -117,8 +117,8 @@ For a local LLM, install [Ollama](https://ollama.com) with a model first, for ex
 | `llm.provider` | What it uses | Also set |
 |---|---|---|
 | `openai` | any OpenAI-compatible URL | `baseUrl`, `model`, and `apiKey` if the server wants one |
-| `claude` | the Claude API with an API key | `model`, `apiKey` |
-| `claude-cli` | your installed Claude Code and its own sign-in | `model` (optional), `cliPath` if it is not on the PATH |
+| `claude` | the Claude API with an API key | `model`, `apiKey`; `sudo quibbon set-claude` asks for them |
+| `claude-cli` | your installed Claude Code and its own sign-in | `model` (optional), `cliPath` if it is not on the PATH; `sudo quibbon set-claude` asks for a token |
 | `codex-cli` | your installed Codex and its own sign-in | `model` (optional), `cliPath` if it is not on the PATH |
 | `hub` | the LLM of the hub, see [Several servers](#several-servers) | |
 | `none` | nothing; monitoring and alerts still work | |
