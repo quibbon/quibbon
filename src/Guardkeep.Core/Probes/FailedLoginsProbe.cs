@@ -34,8 +34,9 @@ public sealed class FailedLoginsProbe(IProcessRunner runner) : IProbe
         var timeout = TimeSpan.FromSeconds(30);
         if (!OperatingSystem.IsWindows())
         {
-            // The newest come first, so the oldest are lost when there are too many.
-            var journal = await runner.RunAsync("journalctl", ["--no-pager", "--output=short-unix", "--reverse", "--since=24 hours ago", "--lines=9000", "--identifier=sshd", "--identifier=sshd-session"], timeout, cancellation);
+            // The newest come first, so the oldest are lost when there are too many. Every account can write to the journal under the name of sshd,
+            // but the system notes who wrote a line, and sshd runs as root.
+            var journal = await runner.RunAsync("journalctl", ["--no-pager", "--output=short-unix", "--reverse", "--since=24 hours ago", "--lines=9000", "--identifier=sshd", "--identifier=sshd-session", "_UID=0"], timeout, cancellation);
             return journal.ExitCode == 0 ? SshLog.ReadJournal(journal.Output) : throw new ProcessFailedException($"The journal cannot be read: {journal.Combined}");
         }
 
