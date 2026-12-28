@@ -166,13 +166,24 @@ public class ViewerTests
     }
 
     [Test]
-    public async Task A_server_with_a_closed_port_opens_on_its_hub()
+    public async Task A_server_with_a_closed_port_opens_on_the_hub_that_the_person_chose()
     {
-        await AskAsync("localhost", "/api/servers", HttpMethod.Post, JsonContent.Create(new { name = "shop", line = $"127.0.0.1:{LinkTests.FreePort()}/{_other.Id}" }), $"http://localhost:{_viewerPort}");
+        var own = $"http://localhost:{_viewerPort}";
+        await AskAsync("localhost", "/api/servers", HttpMethod.Post, JsonContent.Create(new { name = "shop", line = $"127.0.0.1:{LinkTests.FreePort()}/{_other.Id}" }), own);
+
+        // Any server could say that it is the hub, also one that somebody took over. So that alone leads nowhere.
+        var (unknown, page, _) = await AskAsync("shop.localhost", "/");
+        Assert.That((unknown, page), Is.EqualTo((HttpStatusCode.BadGateway, page)));
+        Assert.That(page, Does.Contain($"href=\"{own}/\""));
+        Assert.That((await AskAsync("localhost", "/api/servers/shop/check")).Text, Is.EqualTo("""{"problem":"It does not answer this PC.","hub":"","offers":["home"]}"""));
+
+        foreach (var (hub, from, expected) in new[] { ("home", "http://home.localhost", HttpStatusCode.Forbidden), ("nobody", own, HttpStatusCode.NotFound), ("shop", own, HttpStatusCode.NotFound), ("home", own, HttpStatusCode.NoContent) })
+            Assert.That((await AskAsync("localhost", "/api/servers/shop/hub", HttpMethod.Post, JsonContent.Create(new { hub }), from)).Status, Is.EqualTo(expected), $"{hub} {from}");
         var (status, _, response) = await AskAsync("shop.localhost", "/");
         Assert.That((status, response.Headers.Location!.OriginalString), Is.EqualTo((HttpStatusCode.Redirect, $"http://home.localhost:{_viewerPort}/#shop%201/overview")));
-        Assert.That((await AskAsync("localhost", "/api/servers/shop/check")).Text, Is.EqualTo("""{"problem":"","hub":"home"}"""));
-        Assert.That((await AskAsync("localhost", "/api/servers/home/check")).Text, Is.EqualTo("""{"problem":"","hub":""}"""));
+        Assert.That((await AskAsync("localhost", "/api/servers/shop/check")).Text, Is.EqualTo("""{"problem":"","hub":"home","offers":[]}"""));
+        Assert.That((await AskAsync("localhost", "/api/servers/home/check")).Text, Is.EqualTo("""{"problem":"","hub":"","offers":[]}"""));
+        Assert.That(new ViewerServers(Path.Combine(_folder.Path, "viewer.json")).HubOf("shop")?.Key, Is.EqualTo("home"), "after a restart");
         Assert.That((await AskAsync("home.localhost", "/")).Status, Is.EqualTo(HttpStatusCode.OK));
 
         await StopPortAsync();
@@ -246,7 +257,7 @@ public class ViewerTests
         Assert.That((await AskAsync("localhost", "/api/servers", HttpMethod.Post, JsonContent.Create(new { name = "vps", line = $"192.0.2.1:99/{_other.Id}" }), own)).Status, Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That((await AskAsync("localhost", "/api/servers", HttpMethod.Post, JsonContent.Create(new { name = "vps2", line = _other.Id }), own)).Text, Does.Contain("not the line"));
         Assert.That((await AskAsync("localhost", "/api/servers")).Text, Does.Contain(_pc.Id).And.Contain($"http://vps.localhost:{_viewerPort}/"));
-        Assert.That((await AskAsync("localhost", "/api/servers/home/check")).Text, Is.EqualTo("""{"problem":"","hub":""}"""));
+        Assert.That((await AskAsync("localhost", "/api/servers/home/check")).Text, Is.EqualTo("""{"problem":"","hub":"","offers":[]}"""));
         Assert.That(new ViewerServers(Path.Combine(_folder.Path, "viewer.json")).All.Select(s => s.Key), Is.EqualTo(new[] { "home", "vps" }), "after a restart");
         Assert.That((await AskAsync("localhost", "/api/servers/vps/remove", HttpMethod.Post, JsonContent.Create(new { }), own)).Status, Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That((await AskAsync("vps.localhost", "/")).Status, Is.EqualTo(HttpStatusCode.MisdirectedRequest));

@@ -25,9 +25,17 @@ function show(server) {
     await post(`/api/servers/${server.name}/remove`, {});
     refresh();
   });
-  fetch(`/api/servers/${server.name}/check`).then(r => r.json()).then(({ problem, hub }) => {
+  fetch(`/api/servers/${server.name}/check`).then(r => r.json()).then(({ problem, hub, offers }) => {
     state.className = problem ? 'bad' : 'good';
     state.textContent = problem || (hub ? `ready, opens through ${hub}` : 'ready');
+    for (const name of offers) {
+      const through = el('button', { type: 'button' }, `Always open through ${name}`);
+      through.addEventListener('click', async () => {
+        await post(`/api/servers/${server.name}/hub`, { hub: name });
+        refresh();
+      });
+      state.after(el('div', {}, el('span', { class: 'quiet' }, `${name} says that it is the hub of this server. Choose it only if you set it up like that. `), through));
+    }
   });
   return el('div', { class: 'known' }, el('div', {}, el('a', { href: server.url }, server.name), el('span', { class: 'quiet' }, ` ${server.address}`), el('br', {}), state), remove);
 }

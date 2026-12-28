@@ -21,7 +21,10 @@ public static partial class ViewerApp
     private sealed record NewServer(string Name, string Line);
 
     /// <param name="Hub">The hub through which it opens, because it cannot be reached itself.</param>
-    private sealed record Check(string Problem, string Hub);
+    /// <param name="Offers">Servers that say they are its hub. The person decides whether that is true.</param>
+    private sealed record Check(string Problem, string Hub, IReadOnlyList<string> Offers);
+
+    private sealed record ChosenHub(string Hub);
 
     /// <param name="folder">Where the key of this PC and the list of servers are. Null: in the person's own folder.</param>
     public static async Task<int> RunAsync(string? folder, string? portText, bool openBrowser)
@@ -86,7 +89,7 @@ public static partial class ViewerApp
             else if (host.Host == "localhost") await next();
             else if (host.Host == "127.0.0.1" && HttpMethods.IsGet(context.Request.Method)) context.Response.Redirect($"http://localhost:{port}/");
             else if (host.Host.EndsWith(Ending, StringComparison.Ordinal) && host.Host[..^Ending.Length] is var name && servers.Find(name) is { } peer)
-                await context.RequestServices.GetRequiredService<DashboardProxy>().PassOnAsync(context, name, peer, servers.All);
+                await context.RequestServices.GetRequiredService<DashboardProxy>().PassOnAsync(context, name, peer, servers.HubOf(name));
             else Refuse();
 
             void Refuse() => context.Response.StatusCode = StatusCodes.Status421MisdirectedRequest;
@@ -118,20 +121,19 @@ public static partial class ViewerApp
         {
             if (servers.Find(name) is not { } peer) return TypedResults.NotFound();
             var direct = CallAsync();
-            if (await proxy.InsteadOfAsync(direct, peer, servers.All, cancellation) is { } instead)
-            {
-                _ = direct.ContinueWith(d => _ = d.Exception, TaskScheduler.Default);
-                return TypedResults.Ok(new Check("", instead.Hub));
-            }
+            // Nobody waits for it when a hub has the answer.
+            _ = direct.ContinueWith(d => _ = d.Exception, TaskScheduler.Default);
+            if (await proxy.InsteadOfAsync(direct, peer, servers.HubOf(name), cancellation) is { } instead) return TypedResults.Ok(new Check("", instead.Hub, []));
+            if (await proxy.OffersAsync(direct, peer, servers.All, cancellation) is { Count: > 0 } offers) return TypedResults.Ok(new Check("It does not answer this PC.", "", offers));
 
             try
             {
                 await direct;
-                return TypedResults.Ok(new Check("", ""));
+                return TypedResults.Ok(new Check("", "", []));
             }
             catch (IOException e)
             {
-                return TypedResults.Ok(new Check(e.Message, ""));
+                return TypedResults.Ok(new Check(e.Message, "", []));
             }
 
             async Task CallAsync()
@@ -140,6 +142,7 @@ public static partial class ViewerApp
             }
         });
         app.MapPost("/api/servers", IResult (NewServer added) => servers.Add(added.Name, added.Line) is { } message ? TypedResults.Conflict(new { message }) : TypedResults.NoContent());
+        app.MapPost("/api/servers/{name}/hub", IResult (string name, ChosenHub chosen) => servers.SetHub(name, chosen.Hub ?? "") ? TypedResults.NoContent() : TypedResults.NotFound());
         app.MapPost("/api/servers/{name}/remove", IResult (string name) => servers.Remove(name) ? TypedResults.NoContent() : TypedResults.NotFound());
         return app;
     }

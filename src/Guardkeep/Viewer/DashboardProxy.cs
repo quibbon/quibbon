@@ -59,16 +59,26 @@ public sealed class DashboardProxy(Identity me) : IDisposable
 
     private static readonly TimeSpan HubPatience = TimeSpan.FromSeconds(5);
 
-    /// <summary>The dashboard of a server on one of the hubs among the others, or null.</summary>
+    /// <summary>The dashboard of a server on its hub, or null.</summary>
     /// <param name="direct">Reaches the server itself. The hub only counts when this fails or takes long.</param>
-    public async Task<OnHub?> InsteadOfAsync(Task direct, Peer peer, IReadOnlyList<KeyValuePair<string, Peer>> others, CancellationToken cancellation)
+    /// <param name="hub">The one that the person chose. Null: there is none.</param>
+    public async Task<OnHub?> InsteadOfAsync(Task direct, Peer peer, KeyValuePair<string, Peer>? hub, CancellationToken cancellation)
+    {
+        if (hub is not { } chosen) return null;
+        var asked = AskAsync(chosen.Key, chosen.Value, peer.Id, cancellation);
+        await Task.WhenAny(direct, Task.Delay(Patience, cancellation));
+        return direct.IsCompletedSuccessfully ? null : await asked;
+    }
+
+    /// <summary>
+    /// Which of the others say that they are the hub of a server that does not answer. Each of them could say so, also one that somebody took over
+    /// and that wants to show a false page to sign in. So this is only for asking the person.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> OffersAsync(Task direct, Peer peer, IReadOnlyList<KeyValuePair<string, Peer>> others, CancellationToken cancellation)
     {
         var asked = others.Where(o => o.Value.Id != peer.Id).Select(o => AskAsync(o.Key, o.Value, peer.Id, cancellation)).ToList();
         await Task.WhenAny(direct, Task.Delay(Patience, cancellation));
-        if (direct.IsCompletedSuccessfully) return null;
-        await foreach (var answer in Task.WhenEach(asked))
-            if (await answer is { } found) return found;
-        return null;
+        return direct.IsCompletedSuccessfully ? [] : [.. (await Task.WhenAll(asked)).OfType<OnHub>().Select(h => h.Hub)];
     }
 
     private async Task<OnHub?> AskAsync(string hub, Peer peer, string id, CancellationToken cancellation)
@@ -87,8 +97,8 @@ public sealed class DashboardProxy(Identity me) : IDisposable
         }
     }
 
-    /// <param name="others">All servers of this PC.</param>
-    public async Task PassOnAsync(HttpContext context, string name, Peer peer, IReadOnlyList<KeyValuePair<string, Peer>> others)
+    /// <param name="hub">The hub that the person chose for this server.</param>
+    public async Task PassOnAsync(HttpContext context, string name, Peer peer, KeyValuePair<string, Peer>? hub)
     {
         var target = context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget;
         if (!target.StartsWith('/'))
@@ -107,7 +117,7 @@ public sealed class DashboardProxy(Identity me) : IDisposable
         {
             using var given = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
             var sending = _ways.GetOrAdd(peer, NewWay).SendAsync(request, given.Token);
-            if (target == "/" && HttpMethods.IsGet(context.Request.Method) && await InsteadOfAsync(sending, peer, others, context.RequestAborted) is { } instead)
+            if (target == "/" && HttpMethods.IsGet(context.Request.Method) && await InsteadOfAsync(sending, peer, hub, context.RequestAborted) is { } instead)
             {
                 await given.CancelAsync();
                 _ = sending.ContinueWith(s => { if (s.IsCompletedSuccessfully) s.Result.Dispose(); else _ = s.Exception; }, TaskScheduler.Default);
@@ -142,7 +152,7 @@ public sealed class DashboardProxy(Identity me) : IDisposable
         context.Response.Headers.ContentSecurityPolicy = "default-src 'none'";
         await context.Response.WriteAsync($"""
             <!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="10">
-            <title>{name} · Guardkeep</title><h1>{name} cannot be reached</h1><p>{HtmlEncoder.Default.Encode(problem)}</p><p>If one of your hubs looks after this server, open it there.</p><p>This page tries again every 10 seconds.</p></html>
+            <title>{name} · Guardkeep</title><h1>{name} cannot be reached</h1><p>{HtmlEncoder.Default.Encode(problem)}</p><p>If one of your hubs looks after this server, choose it once in the list of <a href="http://localhost{(context.Request.Host.Port is { } port ? $":{port}" : "")}/">your servers</a>.</p><p>This page tries again every 10 seconds.</p></html>
             """);
     }
 }
