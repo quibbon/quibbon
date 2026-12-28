@@ -1,0 +1,96 @@
+{
+  "name": "postgres",
+  "title": "PostgreSQL",
+  "find": { "images": ["postgres", "postgis", "timescaledb", "pgvector"], "services": ["postgresql"] },
+  // On a server itself, PostgreSQL trusts the account with its own name. In a container, any account may connect from inside.
+  "runAs": "postgres",
+  "options": [
+    { "name": "user", "default": "postgres", "allowed": "[A-Za-z0-9_][A-Za-z0-9_-]{0,62}", "fromEnvironment": "POSTGRES_USER" },
+    { "name": "database", "default": "postgres", "allowed": "[A-Za-z0-9_][A-Za-z0-9_-]{0,62}" }
+  ],
+  "monitors": [
+    {
+      "name": "connections", "title": "Connections in use", "unit": "%", "above": 85, "minutes": 5,
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select round(100.0 * count(*) / current_setting('max_connections')::int, 1) from pg_stat_activity where backend_type = 'client backend'"]
+    },
+    {
+      "name": "longest_query", "title": "Longest running query", "unit": "minutes", "above": 30, "minutes": 1,
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select coalesce(round(extract(epoch from max(clock_timestamp() - query_start)) / 60, 1), 0) from pg_stat_activity where backend_type = 'client backend' and state = 'active' and pid <> pg_backend_pid()"]
+    },
+    {
+      "name": "forgotten", "title": "Longest transaction that does nothing", "unit": "minutes", "above": 60, "minutes": 1,
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select coalesce(round(extract(epoch from max(clock_timestamp() - state_change)) / 60, 1), 0) from pg_stat_activity where backend_type = 'client backend' and state like 'idle in transaction%'"]
+    },
+    {
+      "name": "waiting", "title": "Queries that wait for a lock", "above": 5, "minutes": 2,
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select count(*) from pg_stat_activity where wait_event_type = 'Lock'"]
+    },
+    {
+      "name": "replica_delay", "title": "Delay of this replica", "unit": "minutes", "above": 15, "minutes": 5,
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select case when pg_is_in_recovery() and pg_last_wal_receive_lsn() is distinct from pg_last_wal_replay_lsn() then coalesce(round(extract(epoch from clock_timestamp() - pg_last_xact_replay_timestamp())::numeric / 60, 1), 0) else 0 end"]
+    },
+    {
+      // A replica that does not come back makes the main server keep its log until the disk is full.
+      "name": "kept_log", "title": "Log kept for replicas", "unit": "GB", "above": 10, "minutes": 10, "everyMinutes": 5,
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select coalesce(round(max(pg_wal_lsn_diff(case when pg_is_in_recovery() then pg_last_wal_replay_lsn() else pg_current_wal_lsn() end, restart_lsn)) / 1073741824, 2), 0) from pg_replication_slots"]
+    },
+    {
+      // At 100 %, PostgreSQL stops accepting changes. Its own cleanup normally starts at 10 %.
+      "name": "transaction_ids", "title": "Transaction numbers used up", "unit": "%", "above": 40, "everyMinutes": 60,
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select round(max(age(datfrozenxid)) / 20000000.0, 1) from pg_database"]
+    }
+  ],
+  "checks": [
+    {
+      "name": "queries",
+      "description": "the connections that do something, the longest first: process id, database, user, state, minutes, process ids that block it, and the start of the query",
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select pid, datname, usename, state, round(extract(epoch from clock_timestamp() - query_start) / 60, 1), 'blocked by ' || array_to_string(pg_blocking_pids(pid), ','), left(regexp_replace(query, '\\s+', ' ', 'g'), 200) from pg_stat_activity where backend_type = 'client backend' and state <> 'idle' and pid <> pg_backend_pid() order by query_start limit 30"]
+    },
+    {
+      "name": "sizes",
+      "description": "the size of each database, and its connections",
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select datname, pg_size_pretty(pg_database_size(datname)), numbackends || ' connections' from pg_stat_database where datname is not null order by pg_database_size(datname) desc limit 30"]
+    }
+  ],
+  "actions": [
+    {
+      "name": "end_query",
+      "description": "Ends one connection to the database and rolls back what it was doing",
+      "risk": "high",
+      "parameters": [{ "name": "pid", "description": "The process id of the connection", "allowed": "[1-9][0-9]{0,8}", "seenIn": "queries" }],
+      "run": ["psql", "-XAtw", "-U", "{user}", "-d", "{database}", "-c", "select pg_terminate_backend({pid})"],
+      "expect": "^t$",
+      "verify": "waiting"
+    }
+  ],
+  // Accounts that the dump names and that are not there are no reason to fail: 42704, 42710. The same for what every database has.
+  "restore": {
+    "environment": {"POSTGRES_HOST_AUTH_METHOD": "trust"},
+    "arguments": ["-c", "fsync=off", "-c", "full_page_writes=off"],
+    "ready": ["psql", "-X", "-q", "-h", "127.0.0.1", "-U", "postgres", "-c", "select 1"],
+    "load": [
+      "d=/quibbon/dump",
+      "{unpack} $d >/dev/null 2>&1 || exit 20",
+      "psql -X -q -h 127.0.0.1 -U postgres -c 'create database restored template template0' >/dev/null 2>&1 || exit 30",
+      "case \"$({unpack} $d 2>/dev/null | head -c 7 | tr -d '\\000')\" in",
+      "PGDMP*|toc.dat)",
+      "  {unpack} $d | pg_restore -h 127.0.0.1 -U postgres --no-owner --no-acl -d restored >/dev/null 2>/tmp/errors",
+      "  test $? -eq 0 && exit 0",
+      "  grep 'error: ' /tmp/errors | grep -v 'could not execute query: ERROR:  role \"' >/tmp/other && exit 22",
+      "  grep -q 'ERROR:  role \"' /tmp/errors || exit 22 ;;",
+      "*)",
+      "  {unpack} $d | tail -c 4096 | tr -d '\\000' | grep -q 'PostgreSQL database.* dump complete' || exit 21",
+      "  ( {unpack} $d | psql -X -q -h 127.0.0.1 -U postgres -v VERBOSITY=sqlstate -d restored -f - ; echo $? >/tmp/code ) 2>&1 >/dev/null |",
+      "    sed -n 's/^psql:<stdin>:\\([0-9]*\\): ERROR:  *\\([0-9A-Z]*\\)$/\\1 \\2/p' | grep -v -E ' (42704|42710|42P04|42P06)$' | head -n 1 >/tmp/first",
+      "  if test -s /tmp/first; then cat /tmp/first; exit 22; fi",
+      "  test \"$(cat /tmp/code)\" = 0 || exit 22 ;;",
+      "esac"
+    ],
+    "count": [
+      "psql -X -A -t -h 127.0.0.1 -U postgres -c 'select datname from pg_database where not datistemplate' | while read -r b; do",
+      "  psql -X -A -t -h 127.0.0.1 -U postgres -d \"$b\" -c \"select format('select count(*) from %I.%I;', schemaname, relname) from pg_stat_user_tables t where not exists (select 1 from pg_depend d where d.objid = t.relid and d.deptype = 'e')\" |",
+      "    psql -X -A -t -h 127.0.0.1 -U postgres -d \"$b\" -f - || exit 1",
+      "done"
+    ]
+  }
+}

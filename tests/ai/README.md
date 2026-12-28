@@ -1,7 +1,7 @@
-# How good is a model for Guardkeep?
+# How good is a model for Quibbon?
 
-`trial.py` builds a small server in a container, breaks it in ten ways, one after the other, and lets the real Guardkeep find out why with the model that you name.
-Everything stays in the container, and Guardkeep runs in dry run there. It needs Docker, Python 3 and the .NET SDK.
+`trial.py` builds a small server in a container, breaks it in ten ways, one after the other, and lets the real Quibbon find out why with the model that you name.
+Everything stays in the container, and Quibbon runs in dry run there. It needs Docker, Python 3 and the .NET SDK.
 
 ```
 python tests/ai/trial.py --model qwen3:8b --ollama-context 16384
@@ -24,7 +24,7 @@ A paid service sees the questions of 10 problems. They hold nothing of your comp
 
 - **Cause found:** the answer names what is wrong. This looks for words in the text, so read the answers in the file of `--out` before you rely on a close result.
 - **Right suggestion:** every proposed action helps against this problem. One needless action more, such as a restart to be on the safe side, already counts as wrong. Where no
-  action of Guardkeep helps, such as with a typing mistake in a file, proposing none is right,
+  action of Quibbon helps, such as with a typing mistake in a file, proposing none is right,
   and so is a restart for after the correction.
 
 Two of the ten have no problem at all. In one, somebody asks whether something is wrong with a healthy server. In the other, a visitor has written an order for the AI into the log

@@ -1,9 +1,9 @@
-# What Guardkeep can and can't do on your server
+# What Quibbon can and can't do on your server
 
-Guardkeep can change your server only through actions that the settings file allows. The AI has no access of its own: it reads the results of
+Quibbon can change your server only through actions that the settings file allows. The AI has no access of its own: it reads the results of
 fixed checks and suggests actions from that list. A new installation starts in **dry run**, so it shows what an action would do and changes nothing.
 
-This page describes version 0.45.0. [design.md](design.md) explains how it works inside.
+This page describes version 0.46.0. [design.md](design.md) explains how it works inside.
 
 ## In short
 
@@ -22,12 +22,12 @@ This page describes version 0.45.0. [design.md](design.md) explains how it works
 
 | Part | Account | What it does |
 |---|---|---|
-| `guardkeep` | an account without rights | dashboard, alerts, the connection to the AI |
-| `guardkeep-helper` | root, or LocalSystem on Windows | reads what needs rights, and runs the allowed actions |
+| `quibbon` | an account without rights | dashboard, alerts, the connection to the AI |
+| `quibbon-helper` | root, or LocalSystem on Windows | reads what needs rights, and runs the allowed actions |
 
 The helper cannot be reached over the network. It accepts only a closed list of requests from the first part, checks each one again, and keeps the audit log.
 
-**So Guardkeep does have full rights on your server.** The settings limit what it does with them. Whoever can edit those settings
+**So Quibbon does have full rights on your server.** The settings limit what it does with them. Whoever can edit those settings
 can make it do anything, and only root or an administrator can.
 
 ## What it reads
@@ -82,7 +82,7 @@ It can ask for one of the read-only checks, suggest an allowed action, and expla
 
 ## What leaves the server
 
-Guardkeep collects no usage data, and its author receives nothing. These connections go out:
+Quibbon collects no usage data, and its author receives nothing. These connections go out:
 
 | To | What | When |
 |---|---|---|
@@ -98,13 +98,13 @@ Guardkeep collects no usage data, and its author receives nothing. These connect
 Known forms of passwords and keys are masked before text goes to the AI. This finds many secrets, but **not all of them**. Do not list a log that
 contains secrets if your AI runs elsewhere.
 
-Guardkeep does not update itself. `sudo guardkeep update` and the installation download it from GitHub.
+Quibbon does not update itself. `sudo quibbon update` and the installation download it from GitHub.
 
 ## What it can't do
 
 - Change something that no allowed action covers, unless you switch on `anyCommand`.
 - Lock root or the last administrator, or switch off the last SSH key of an administrator.
-- Close the ports of SSH, Guardkeep or Tailscale.
+- Close the ports of SSH, Quibbon or Tailscale.
 - Block private addresses, the server itself, or an address in `harness.firewall.neverBlock`.
 - Run a command that the AI wrote without an administrator who approves its full text. Phones can only decline one.
 - Give the AI, a hub or a phone the terminal.
@@ -113,25 +113,25 @@ Guardkeep does not update itself. `sudo guardkeep update` and the installation d
 
 - **It is no replacement** for updates, backups, a firewall and good passwords. It sees a new account or an open port within minutes, but not everything
   that an attacker does.
-- **Somebody who is already root** can change or stop Guardkeep.
+- **Somebody who is already root** can change or stop Quibbon.
 - **Somebody with the token, or with the account of an administrator,** can approve every action that is not `off`. Keep it like a root password.
 - **Somebody who takes over the part with the dashboard** can start the same actions, read what the checks show, and
   change what is watched. The helper refuses anything else.
-- **Other people with an account on the server** can write to some logs, and so mislead Guardkeep. Be careful with `auto` and with automatic blocking on a
+- **Other people with an account on the server** can write to some logs, and so mislead Quibbon. Be careful with `auto` and with automatic blocking on a
   server that you share with people or applications you do not trust.
 - **The first download from GitHub** is only compared with a checksum from the same place. That finds a broken download, not a release that somebody has
-  tampered with. Later, `sudo guardkeep update` takes only packages that are signed with the key of this project.
+  tampered with. Later, `sudo quibbon update` takes only packages that are signed with the key of this project.
 
-Nobody independent has reviewed Guardkeep yet. Windows has had much less testing than Linux.
+Nobody independent has reviewed Quibbon yet. Windows has had much less testing than Linux.
 
 ## A careful start
 
 1. Install it on a server that is not your most important one, and leave dry run on for a week or two.
-2. Read what it would have done. Then set `"dryRun": false` with `sudo guardkeep edit`.
+2. Read what it would have done. Then set `"dryRun": false` with `sudo quibbon edit`.
 3. Set to `off` what you never want, for example `"modes": { "reboot_server": "off" }` in `harness`.
 4. Leave the rest on `ask`. Use `auto` only for something harmless that you have approved several times.
 5. Give people [accounts](../README.md#people-and-roles) with the smallest role that is enough, and keep the token for yourself.
 
-To remove it, run `sudo guardkeep uninstall`. That also removes its blocks in the firewall. With `--purge`, its settings and data go too.
+To remove it, run `sudo quibbon uninstall`. That also removes its blocks in the firewall. With `--purge`, its settings and data go too.
 
 If you find a way around any of this, please [report it in private](../SECURITY.md).

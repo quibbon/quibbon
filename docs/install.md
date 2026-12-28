@@ -1,24 +1,24 @@
-# Install Guardkeep on a server
+# Install Quibbon on a server
 
 You need administrator rights on the server. It needs neither .NET nor the source code.
 
 **With one command, on the server itself.** On Linux:
 
 ```
-curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh
+curl -fsSL https://github.com/quibbon/quibbon/releases/latest/download/get.sh | sudo sh
 ```
 
 On Windows, in a PowerShell that was started as administrator:
 
 ```
-irm https://github.com/algiro/guardkeep/releases/latest/download/get.ps1 | iex
+irm https://github.com/quibbon/quibbon/releases/latest/download/get.ps1 | iex
 ```
 
 It downloads the newest package for this server, checks it, and starts the installer for [Linux](#linux) or [Windows](#windows). The
-first time, it also shows how to [add the server to your hub](#connect-a-server-to-a-hub). On a server that already has Guardkeep, the same command
+first time, it also shows how to [add the server to your hub](#connect-a-server-to-a-hub). On a server that already has Quibbon, the same command
 updates it and keeps the settings and data. Nothing changes when the newest version is already there, or a newer one.
 
-An update must be signed with a key that the installed Guardkeep already knows. `sudo guardkeep update` uses the script that is on the server, so not
+An update must be signed with a key that the installed Quibbon already knows. `sudo quibbon update` uses the script that is on the server, so not
 even somebody who takes over the GitHub account can give out a false update there. The first installation has only the checksum, which comes from the
 same place as the package: it finds a broken download, and not a release that somebody has tampered with. The same goes for a script that you download again for an update. To read the
 script first, download it, look at it, and run it with `sudo sh get.sh` or `./get.ps1`.
@@ -30,84 +30,84 @@ script first, download it, look at it, and run it with `sudo sh get.sh` or `./ge
 | `--manage` | `-Manage` | together with the hub: it may also approve actions |
 
 ```
-curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh -s -- --hub ID
-& ([scriptblock]::Create((irm https://github.com/algiro/guardkeep/releases/latest/download/get.ps1))) -Hub ID
+curl -fsSL https://github.com/quibbon/quibbon/releases/latest/download/get.sh | sudo sh -s -- --hub ID
+& ([scriptblock]::Create((irm https://github.com/quibbon/quibbon/releases/latest/download/get.ps1))) -Hub ID
 ```
 
 **While the repository is private,** the server needs a GitHub token to download. Make a
-[fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with the permission "Contents: Read-only". Whoever has
+[fine-grained token](https://github.com/settings/personal-access-tokens/new) with `quibbon` as its resource owner, for this repository only, with the permission "Contents: Read-only". Whoever has
 it can read the source code. On Linux, enter the token, and then run the second command:
 
 ```
-read -rs GUARDKEEP_TOKEN && export GUARDKEEP_TOKEN
+read -rs QUIBBON_TOKEN && export QUIBBON_TOKEN
 ```
 ```
-curl -fsSL -H "Authorization: Bearer $GUARDKEEP_TOKEN" -H "Accept: application/vnd.github.raw+json" https://api.github.com/repos/algiro/guardkeep/contents/deploy/get.sh | sudo --preserve-env=GUARDKEEP_TOKEN sh
+curl -fsSL -H "Authorization: Bearer $QUIBBON_TOKEN" -H "Accept: application/vnd.github.raw+json" https://api.github.com/repos/quibbon/quibbon/contents/deploy/get.sh | sudo --preserve-env=QUIBBON_TOKEN sh
 ```
 
 On Windows:
 
 ```
-$env:GUARDKEEP_TOKEN = Read-Host 'GitHub token'
+$env:QUIBBON_TOKEN = Read-Host 'GitHub token'
 ```
 ```
-irm https://api.github.com/repos/algiro/guardkeep/contents/deploy/get.ps1 -Headers @{ Authorization = "Bearer $env:GUARDKEEP_TOKEN"; Accept = 'application/vnd.github.raw+json' } | iex
+irm https://api.github.com/repos/quibbon/quibbon/contents/deploy/get.ps1 -Headers @{ Authorization = "Bearer $env:QUIBBON_TOKEN"; Accept = 'application/vnd.github.raw+json' } | iex
 ```
 
-The token stays on the server for the next update, in `/etc/guardkeep/download-token` or `C:\ProgramData\guardkeep\download-token`, where only
-administrators can read it. `sudo guardkeep update` then needs nothing more. Delete the file if you do not want that.
+The token stays on the server for the next update, in `/etc/quibbon/download-token` or `C:\ProgramData\quibbon\download-token`, where only
+administrators can read it. `sudo quibbon update` then needs nothing more. Delete the file if you do not want that.
 
-**From a server of your own:** put the packages with their `.sha256` and `.sha256.sig` files and `latest.txt` there, and set `GUARDKEEP_FROM` to the address of that folder.
+**From a server of your own:** put the packages with their `.sha256` and `.sha256.sig` files and `latest.txt` there, and set `QUIBBON_FROM` to the address of that folder.
 
-**With a package,** which you download from the [releases](https://github.com/algiro/guardkeep/releases):
+**With a package,** which you download from the [releases](https://github.com/quibbon/quibbon/releases):
 
 | Server | Package |
 |---|---|
-| Linux with systemd, on Intel or AMD | `guardkeep-<version>-linux-x64.tar.gz` |
-| Linux with systemd, on ARM (not tried on a real server) | `guardkeep-<version>-linux-arm64.tar.gz` |
-| Windows Server or Windows, 64 bit (the installer was not tried on a real server) | `guardkeep-<version>-win-x64.zip` |
+| Linux with systemd, on Intel or AMD | `quibbon-<version>-linux-x64.tar.gz` |
+| Linux with systemd, on ARM (not tried on a real server) | `quibbon-<version>-linux-arm64.tar.gz` |
+| Windows Server or Windows, 64 bit (the installer was not tried on a real server) | `quibbon-<version>-win-x64.zip` |
 
-To compare one with its checksum, download the `.sha256` file too and run `sha256sum -c guardkeep-<version>-linux-x64.tar.gz.sha256`. On Windows,
-`Get-FileHash` shows the checksum. An installed Guardkeep also checks the signature, when the file with the ending `.sha256.sig` is there too:
-`/opt/guardkeep/guardkeep --verify-release=guardkeep-<version>-linux-x64.tar.gz`
+To compare one with its checksum, download the `.sha256` file too and run `sha256sum -c quibbon-<version>-linux-x64.tar.gz.sha256`. On Windows,
+`Get-FileHash` shows the checksum. An installed Quibbon also checks the signature, when the file with the ending `.sha256.sig` is there too:
+`/opt/quibbon/quibbon --verify-release=quibbon-<version>-linux-x64.tar.gz`
 
 **From the source code,** with the .NET 10 SDK and [Node.js](https://nodejs.org) 22.18 or newer. The package appears in `publish/`:
 
 ```
-dotnet publish src/Guardkeep -r linux-x64
+dotnet publish src/Quibbon -r linux-x64
 ```
 
 ## Linux
 
 ```
-scp guardkeep-0.40.0-linux-x64.tar.gz my-server:
+scp quibbon-0.40.0-linux-x64.tar.gz my-server:
 ssh my-server
-tar xzf guardkeep-0.40.0-linux-x64.tar.gz
-sudo sh guardkeep-0.40.0-linux-x64/install.sh
+tar xzf quibbon-0.40.0-linux-x64.tar.gz
+sudo sh quibbon-0.40.0-linux-x64/install.sh
 ```
 
 The installer
 
 1. looks at the server: services, Docker containers, websites, logs, a local Ollama;
 2. asks which LLM to use, if any (`--yes` asks nothing and sets none);
-3. writes the settings to `/etc/guardkeep/guardkeep.json`, **in dry run**: Guardkeep shows what it would do and changes nothing;
-4. starts two services: `guardkeep`, with an account that has no rights, and `guardkeep-helper`, which carries out the configured actions;
+3. writes the settings to `/etc/quibbon/quibbon.json`, **in dry run**: Quibbon shows what it would do and changes nothing;
+4. starts two services: `quibbon`, with an account that has no rights, and `quibbon-helper`, which carries out the configured actions;
 5. tries everything and shows what does not work.
 
 Afterwards there is one command:
 
 | Command | What it does |
 |---|---|
-| `sudo guardkeep check` | tries services, websites, logs, helper, LLM, Telegram, e-mail and webhooks. The last two get a test message |
-| `sudo guardkeep kits` | lists the [kits](kits.md) for applications, checks your own, and proposes those that fit this server |
-| `sudo guardkeep edit` | opens the settings, checks them and restarts Guardkeep |
-| `sudo guardkeep token` | shows the token for the dashboard |
-| `sudo guardkeep status`, `sudo guardkeep logs` | show how Guardkeep itself is doing |
-| `sudo guardkeep join-hub`, `sudo guardkeep leave-hub` | connect the server to a hub, see [below](#connect-a-server-to-a-hub) |
-| `sudo guardkeep add-phone NAME`, with `--for ACCOUNT` | lets a phone open the dashboard, see [below](#add-the-phone) |
-| `sudo guardkeep add-device`, `sudo guardkeep remove-device` | let a PC open the dashboard, see [below](#open-the-dashboard-from-your-pc) |
-| `sudo guardkeep update` | downloads and installs the newest version, if this is not it |
-| `sudo guardkeep uninstall` | removes Guardkeep and its firewall blocks; with `--purge` also its settings and data |
+| `sudo quibbon check` | tries services, websites, logs, helper, LLM, Telegram, e-mail and webhooks. The last two get a test message |
+| `sudo quibbon kits` | lists the [kits](kits.md) for applications, checks your own, and proposes those that fit this server |
+| `sudo quibbon edit` | opens the settings, checks them and restarts Quibbon |
+| `sudo quibbon token` | shows the token for the dashboard |
+| `sudo quibbon status`, `sudo quibbon logs` | show how Quibbon itself is doing |
+| `sudo quibbon join-hub`, `sudo quibbon leave-hub` | connect the server to a hub, see [below](#connect-a-server-to-a-hub) |
+| `sudo quibbon add-phone NAME`, with `--for ACCOUNT` | lets a phone open the dashboard, see [below](#add-the-phone) |
+| `sudo quibbon add-device`, `sudo quibbon remove-device` | let a PC open the dashboard, see [below](#open-the-dashboard-from-your-pc) |
+| `sudo quibbon update` | downloads and installs the newest version, if this is not it |
+| `sudo quibbon uninstall` | removes Quibbon and its firewall blocks; with `--purge` also its settings and data |
 
 Then [open the dashboard from your PC](#open-the-dashboard-from-your-pc).
 
@@ -123,37 +123,37 @@ Unblock-File *.ps1
 ./install.ps1
 ```
 
-That is what the command for Windows above does by itself. The installer does the same as on Linux. The settings are in `C:\ProgramData\guardkeep\guardkeep.json`. After a change, run
-`& "$env:ProgramFiles\guardkeep\guardkeep.ps1" restart`. The same script knows `check`, `kits`, `id`, `join-hub`, `leave-hub`,
+That is what the command for Windows above does by itself. The installer does the same as on Linux. The settings are in `C:\ProgramData\quibbon\quibbon.json`. After a change, run
+`& "$env:ProgramFiles\quibbon\quibbon.ps1" restart`. The same script knows `check`, `kits`, `id`, `join-hub`, `leave-hub`,
 `add-device`, `add-phone`, `remove-device` and `update`.
-`uninstall.ps1` removes Guardkeep, and with `-Purge` also its settings and data.
+`uninstall.ps1` removes Quibbon, and with `-Purge` also its settings and data.
 
 ## After the installation
 
 1. **Look through what is watched**, under "Watched" on the dashboard, and through the settings. The setup adds what it finds, not what matters to you.
-   Remove what Guardkeep should not watch or restart.
+   Remove what Quibbon should not watch or restart.
 2. **Add your own address** to `harness.firewall.neverBlock`. The setup adds the one you are connected from over SSH.
-3. **Set keys outside the settings file**, in `/etc/guardkeep/guardkeep.env` on Linux or as system environment variables on Windows:
-   `GUARDKEEP_LLM__APIKEY`, `GUARDKEEP_TELEGRAM__TOKEN`.
+3. **Set keys outside the settings file**, in `/etc/quibbon/quibbon.env` on Linux or as system environment variables on Windows:
+   `QUIBBON_LLM__APIKEY`, `QUIBBON_TELEGRAM__TOKEN`.
 4. **Watch it for some days.** When its proposals make sense, set `harness.dryRun` to `false`. Each action still asks you first.
 
 ## Open the dashboard from your PC
 
 The dashboard is not on the network. The viewer on your PC reaches it over a connection on which both sides prove their keys, and opens it
-in your browser. The viewer is the same program as Guardkeep, and needs no installation and no administrator rights.
+in your browser. The viewer is the same program as Quibbon, and needs no installation and no administrator rights.
 
-1. Unpack the package on your PC. On Windows, double-click `view.cmd`. On Linux, run `./guardkeep --view`. The browser opens and shows a
+1. Unpack the package on your PC. On Windows, double-click `view.cmd`. On Linux, run `./quibbon --view`. The browser opens and shows a
    command.
-2. Run that command on the server: `sudo guardkeep add-device <name of the PC> <id>`. On Windows:
-   `& "$env:ProgramFiles\guardkeep\guardkeep.ps1" add-device <name of the PC> <id>`.
+2. Run that command on the server: `sudo quibbon add-device <name of the PC> <id>`. On Windows:
+   `& "$env:ProgramFiles\quibbon\quibbon.ps1" add-device <name of the PC> <id>`.
 3. Open TCP port 5089 in the firewall of the server, if it is not open yet. At home, open it for your home network only, such as
    `sudo ufw allow from 192.168.1.0/24 to any port 5089 proto tcp`.
 4. Paste the line that the command showed into the viewer, and select the server. The dashboard asks for its token once
-   (`sudo guardkeep token`).
+   (`sudo quibbon token`).
 
 Afterwards, starting the viewer is enough. Every server has a name of its own there, such as `http://home.localhost:5087`.
 
-**If a PC is lost,** run `sudo guardkeep remove-device <name of the PC>` on every server that knows it. That also ends its open connections.
+**If a PC is lost,** run `sudo quibbon remove-device <name of the PC>` on every server that knows it. That also ends its open connections.
 Whoever uses your account on the PC can use the viewer, so lock the screen.
 
 **Without the viewer,** run `ssh -L 5088:127.0.0.1:5088 my-server` on your computer, with the name you use for the server with ssh, and open
@@ -168,8 +168,8 @@ them also needs a way to the dashboard, such as [the viewer](#open-the-dashboard
 
 - **A forgotten password:** in the menu beside the person, choose "Forgotten password". The old one ends at once, and you get a new code.
 - **After five wrong passwords,** the account has to wait, at first for a minute and at most for 15. You get an alert. The token never has to wait.
-- **When nobody can sign in any more,** `sudo guardkeep token` shows the token, which always works.
-- **A new token,** for example when somebody who knew it has left: delete `/var/lib/guardkeep/dashboard-token` and run `sudo guardkeep restart`. Whoever signed in with the old one is out.
+- **When nobody can sign in any more,** `sudo quibbon token` shows the token, which always works.
+- **A new token,** for example when somebody who knew it has left: delete `/var/lib/quibbon/dashboard-token` and run `sudo quibbon restart`. Whoever signed in with the old one is out.
 
 ## Set up Telegram
 
@@ -178,17 +178,17 @@ problems then come from the hub.
 
 1. In Telegram, write `/newbot` to @BotFather. It gives you the token of the bot. Whoever has it can write as the bot, so keep it to yourself.
 2. Open the new bot and press Start. A bot cannot write to you before that.
-3. On the server, put the token as a line into `/etc/guardkeep/guardkeep.env`, with `sudo nano /etc/guardkeep/guardkeep.env`:
+3. On the server, put the token as a line into `/etc/quibbon/quibbon.env`, with `sudo nano /etc/quibbon/quibbon.env`:
    ```
-   GUARDKEEP_TELEGRAM__TOKEN=<the token>
+   QUIBBON_TELEGRAM__TOKEN=<the token>
    ```
    On Windows, set it as a system environment variable.
 4. Find your chat id. This shows the message from step 2, and the number after `"chat":{"id":` is yours. It is the same for every bot:
    ```
-   sudo sh -c '. /etc/guardkeep/guardkeep.env; curl -s "https://api.telegram.org/bot$GUARDKEEP_TELEGRAM__TOKEN/getUpdates"'
+   sudo sh -c '. /etc/quibbon/quibbon.env; curl -s "https://api.telegram.org/bot$QUIBBON_TELEGRAM__TOKEN/getUpdates"'
    ```
-5. Run `sudo guardkeep edit` and set `chatId` in `telegram` to that number.
-6. `sudo guardkeep check` tells whether the bot can write to you. Then send `/status` to the bot.
+5. Run `sudo quibbon edit` and set `chatId` in `telegram` to that number.
+6. `sudo quibbon check` tells whether the bot can write to you. Then send `/status` to the bot.
 
 If the chat belongs to somebody with an [account](#add-the-people-of-your-team), set `account` in `telegram` to its name. Then the chat may do what the role of
 that person allows, and nothing once the account is removed. It still receives the messages.
@@ -205,17 +205,17 @@ The app then works from everywhere.
 
 1. **DNS.** Add an A record for `sre.example.com` with the public address of the server. Add an AAAA record only if IPv6 works there too.
 2. **Firewall.** Open TCP port 5443 for the app, and port 80 for the certificate, also in the firewall of the provider if there is one. Use a port above
-   1023 for the app, because Guardkeep has no rights for the lower ones.
-3. **Certificate.** certbot gets it, and renews it by itself. After each time it copies the files to where Guardkeep may read them:
+   1023 for the app, because Quibbon has no rights for the lower ones.
+3. **Certificate.** certbot gets it, and renews it by itself. After each time it copies the files to where Quibbon may read them:
    ```
    sudo apt install certbot
-   sudo certbot certonly --standalone -d sre.example.com --deploy-hook 'install -m 0640 -o root -g guardkeep "$RENEWED_LINEAGE/fullchain.pem" /etc/guardkeep/phone.crt && install -m 0640 -o root -g guardkeep "$RENEWED_LINEAGE/privkey.pem" /etc/guardkeep/phone.key'
+   sudo certbot certonly --standalone -d sre.example.com --deploy-hook 'install -m 0640 -o root -g quibbon "$RENEWED_LINEAGE/fullchain.pem" /etc/quibbon/phone.crt && install -m 0640 -o root -g quibbon "$RENEWED_LINEAGE/privkey.pem" /etc/quibbon/phone.key'
    ```
-   If a web server already uses port 80, use `--nginx`, `--apache` or `--webroot` in place of `--standalone`. Guardkeep reads a renewed certificate by
+   If a web server already uses port 80, use `--nginx`, `--apache` or `--webroot` in place of `--standalone`. Quibbon reads a renewed certificate by
    itself, and tells you if one is about to end.
-4. **Settings.** Run `sudo guardkeep edit` and add this above `"telegram"`. `public` lets callers from the internet in:
+4. **Settings.** Run `sudo quibbon edit` and add this above `"telegram"`. `public` lets callers from the internet in:
    ```json
-   "phone": { "url": "https://sre.example.com:5443", "certificate": "/etc/guardkeep/phone.crt", "key": "/etc/guardkeep/phone.key", "public": true },
+   "phone": { "url": "https://sre.example.com:5443", "certificate": "/etc/quibbon/phone.crt", "key": "/etc/quibbon/phone.key", "public": true },
    ```
 
 Go on with [adding the phone](#add-the-phone).
@@ -231,23 +231,23 @@ the examples, the hub has the address 192.168.1.10.
 2. **Certificate.** The hub cannot be reached from the internet, so the certificate comes through a DNS record. A tool such as
    [acme.sh](https://github.com/acmesh-official/acme.sh) gets and renews it, if it knows your DNS provider. If it does not, its
    [DNS alias mode](https://github.com/acmesh-official/acme.sh/wiki/DNS-alias-mode) needs only one more record there, made once by hand.
-   Prepare the files so that only root and Guardkeep can read them, and let the tool copy into them, as root:
+   Prepare the files so that only root and Quibbon can read them, and let the tool copy into them, as root:
    ```
-   sudo install -m 0640 -o root -g guardkeep /dev/null /etc/guardkeep/phone.crt
-   sudo install -m 0640 -o root -g guardkeep /dev/null /etc/guardkeep/phone.key
-   acme.sh --install-cert -d sre.example.com --fullchain-file /etc/guardkeep/phone.crt --key-file /etc/guardkeep/phone.key
+   sudo install -m 0640 -o root -g quibbon /dev/null /etc/quibbon/phone.crt
+   sudo install -m 0640 -o root -g quibbon /dev/null /etc/quibbon/phone.key
+   acme.sh --install-cert -d sre.example.com --fullchain-file /etc/quibbon/phone.crt --key-file /etc/quibbon/phone.key
    ```
-   Guardkeep reads a renewed certificate by itself, without a restart.
-3. **Settings.** Run `sudo guardkeep edit` and add this above `"telegram"`:
+   Quibbon reads a renewed certificate by itself, without a restart.
+3. **Settings.** Run `sudo quibbon edit` and add this above `"telegram"`:
    ```json
-   "phone": { "url": "https://sre.example.com:5443", "certificate": "/etc/guardkeep/phone.crt", "key": "/etc/guardkeep/phone.key" },
+   "phone": { "url": "https://sre.example.com:5443", "certificate": "/etc/quibbon/phone.crt", "key": "/etc/quibbon/phone.key" },
    ```
 4. **Firewall.** Open the port for your home network only, such as `sudo ufw allow from 192.168.1.0/24 to any port 5443 proto tcp`.
 
 ### Add the phone
 
-1. **Check.** `sudo guardkeep check` tells whether the certificate fits.
-2. **Add the phone:** `sudo guardkeep add-phone my-phone`. Scan the QR code with the camera of the phone, open the page and create the passkey. The code
+1. **Check.** `sudo quibbon check` tells whether the certificate fits.
+2. **Add the phone:** `sudo quibbon add-phone my-phone`. Scan the QR code with the camera of the phone, open the page and create the passkey. The code
    works once, for ten minutes. In a team, add `--for anna`: the phone then has the role of the account `anna`, and stops working when the account is removed.
    On Windows it is `-For anna`.
 3. **Install the app.** In Chrome on Android, choose "Add to home screen" in the menu. On an iPhone, "Add to Home Screen" is in the share menu, and
@@ -257,7 +257,7 @@ A PC works in the same way: open the link in its browser, and use Windows Hello 
 
 You sign in again once a week. An alert tells you when a phone was added, and when one signs in from the internet.
 
-**If a phone is lost,** run `sudo guardkeep remove-device my-phone`. Without your face, finger or screen lock it could not approve anything, but whoever
+**If a phone is lost,** run `sudo quibbon remove-device my-phone`. Without your face, finger or screen lock it could not approve anything, but whoever
 holds it unlocked can read the dashboard until you do.
 
 A passkey belongs to the name in `url`. If you change the name, add your phones again. Your browser may keep the passkey in your Google or Apple
@@ -284,47 +284,63 @@ Your customers then also learn the address of your app for phones. They cannot s
 
 ## Connect a server to a hub
 
-The hub is the Guardkeep whose dashboard shows all servers. It has `"hub": { "enabled": true }` in its settings.
+The hub is the Quibbon whose dashboard shows all servers. It has `"hub": { "enabled": true }` in its settings.
 
 **The hub calls the server.** Use this when the server has a public address, or both are in the same network. The hub needs no open port.
 
 1. On the hub's dashboard, open "All servers" and copy the command under "Add a server".
-2. Run it on the server: `sudo guardkeep join-hub <id of the hub>`. With `--manage` at the end, the hub may also approve actions, and not only
-   look. On Windows: `& "$env:ProgramFiles\guardkeep\guardkeep.ps1" join-hub <id of the hub>`, with `-Manage`.
-3. Open the port on the server, TCP 5089, in its own firewall and in the one of its provider. Guardkeep changes no firewall for this. If the
+2. Run it on the server: `sudo quibbon join-hub <id of the hub>`. With `--manage` at the end, the hub may also approve actions, and not only
+   look. On Windows: `& "$env:ProgramFiles\quibbon\quibbon.ps1" join-hub <id of the hub>`, with `-Manage`.
+3. Open the port on the server, TCP 5089, in its own firewall and in the one of its provider. Quibbon changes no firewall for this. If the
    hub has a fixed address, open the port for that address only. Examples:
    ```
    sudo ufw allow 5089/tcp
-   New-NetFirewallRule -DisplayName guardkeep -Direction Inbound -Protocol TCP -LocalPort 5089 -Action Allow
+   New-NetFirewallRule -DisplayName quibbon -Direction Inbound -Protocol TCP -LocalPort 5089 -Action Allow
    ```
 4. Paste the line that the command showed into the hub's dashboard and give the server a name. With `--manage`, the page then shows what runs on the
-   server, and you tick what Guardkeep should watch.
+   server, and you tick what Quibbon should watch.
 
 **The server calls the hub.** Use this when the server is behind a router and the hub has a public address. Set
 `"hub": { "enabled": true, "acceptCalls": true }` on the hub and open TCP port 5089 there. The command then has the address of the hub in front:
-`sudo guardkeep join-hub hub.example.com:5089/<id of the hub>`.
+`sudo quibbon join-hub hub.example.com:5089/<id of the hub>`.
 
 **The LLM.** From then on, a server without an LLM of its own uses the one of the hub, and parts of its logs go there. The command says so. A
-server whose settings name a provider keeps it, also `none`. To change that, set `llm.provider` to `hub` with `sudo guardkeep edit`.
+server whose settings name a provider keeps it, also `none`. To change that, set `llm.provider` to `hub` with `sudo quibbon edit`.
 
 The ids are fingerprints of public keys. They are not secret, but each must arrive unchanged, so copy them over a connection you trust, such
 as SSH.
 
-**Remove a server** on the hub's dashboard, and run `sudo guardkeep leave-hub` on the server. If the hub was broken into or stolen, run that on
+**Remove a server** on the hub's dashboard, and run `sudo quibbon leave-hub` on the server. If the hub was broken into or stolen, run that on
 every server.
 
-**Keep Guardkeep up to date**, above all on a server with an open port. The system updates bring fixes for the TLS library, but not for .NET,
-which is part of the Guardkeep package. So Guardkeep asks Microsoft once a day which .NET releases have security fixes, and tells you when its own
+**Keep Quibbon up to date**, above all on a server with an open port. The system updates bring fixes for the TLS library, but not for .NET,
+which is part of the Quibbon package. So Quibbon asks Microsoft once a day which .NET releases have security fixes, and tells you when its own
 misses some. It sends nothing about the server. To turn that off, set `"updates": { "check": false }`. A hub also tells you when a server has
-had an older Guardkeep than the hub for an hour.
+had an older Quibbon than the hub for an hour.
 
 ## Update
 
+**From a version before 0.46.0:** Quibbon was called Guardkeep. On Linux, the installer takes an existing Guardkeep over: settings, keys, history, accounts,
+connections, phones, firewall blocks and the account of the service. Guardkeep stays until Quibbon runs, and comes back by itself if something goes wrong.
+**Update the hub first:** a hub that is still called Guardkeep refuses the questions that a Quibbon server has for its LLM. This is different afterwards:
+
+- The command is `sudo quibbon`. `sudo guardkeep` still works. The folders are `/etc/quibbon` and `/var/lib/quibbon`, and the variables in
+  `/etc/quibbon/quibbon.env` begin with `QUIBBON_`.
+- Sign in once more, on the dashboards and on the phone with its passkey. The phone may ask whether the app may change its name.
+- When certbot copies the certificate for phones, the installer corrects its command. If another tool copies it, change the folder and the group there
+  to `quibbon`. The installer names the files in which it finds the old name.
+- On your PC, close the window of the old viewer, then start the new one. It copies the key and the list of your servers.
+- **To go back,** run `sudo quibbon back-to-guardkeep`. It keeps the settings and everything that was recorded since. If there is a hub, go back on its servers
+  first. The command first names what Guardkeep could not undo, such as containers that Quibbon updated. Guardkeep is kept for this in
+  `/opt/quibbon/guardkeep`, where only root can look. Delete that folder when you do not want to go back any more.
+- A server that still has mySRE, from before version 0.17.0, needs Guardkeep 0.45.0 first.
+- On Windows, remove Guardkeep with its `uninstall.ps1` first. Its settings are not taken over.
+
 **From a version before 0.45.0:** the viewer on your PC asks once per server before it opens one through its hub, because any server could say that it is the hub. When a server does
-not answer, choose the hub in the list "Your servers". From now on, `sudo guardkeep update` only takes signed releases. This one is not checked yet, because the installed
+not answer, choose the hub in the list "Your servers". From now on, `sudo quibbon update` only takes signed releases. This one is not checked yet, because the installed
 version has no key.
 
-**From a version before 0.44.0:** nothing to do. From now on, `sudo guardkeep update` installs the newest version. It needs a [token](#install-guardkeep-on-a-server) while the repository is private.
+**From a version before 0.44.0:** nothing to do. From now on, `sudo quibbon update` installs the newest version. It needs a [token](#install-quibbon-on-a-server) while the repository is private.
 
 **From a version before 0.43.0:** nothing to do. You stay signed in, and the token, your phones and Telegram work as before. "People" can now give the people of a team accounts
 with roles. If you ever go back to an older version, accounts do not work there, and you sign in with the token again.
@@ -347,34 +363,34 @@ under "Messages" of the server.
 **From a version before 0.36.0:** nothing to do. "Problems" can now ignore open problems and clear the list of finished ones, and an alert about an attack can also block
 the range of the attacker.
 
-**From a version before 0.35.0:** look at "Watched" on each server. It now says whether Guardkeep looks for attacks there, and can switch it on. A server that was set up
+**From a version before 0.35.0:** look at "Watched" on each server. It now says whether Quibbon looks for attacks there, and can switch it on. A server that was set up
 beside fail2ban, CrowdSec or Homunculus.Sec, or before version 0.6.0, does not look for them. An alert about an attack also has a button to block the address.
 
 **From 0.34.0 or older:** reload the dashboard once in the browser after the update. From 0.34.1 on, an open page does that by itself.
 
 **From a version before 0.33.0:** nothing to do. The page "All servers" can now show the servers in groups, and make status pages for customers.
 
-**From a version before 0.32.0:** when a container could have a newer image for 7 days, Guardkeep now proposes the update. It never updates one without your approval. If
+**From a version before 0.32.0:** when a container could have a newer image for 7 days, Quibbon now proposes the update. It never updates one without your approval. If
 something else keeps your containers up to date, set `"imageDays": 0` in `monitor.containers`.
 
 **From a version before 0.31.0:** a summary of all servers now comes every Monday at 08:00. Switch it off, or choose another time, on the page "All servers", or with a
 single server on the page "Messages". A server with an older version is named in it, but nothing more is told about it.
 
-**From a version before 0.30.0:** nothing to do. The measurements of the last 30 days are kept from now on, and after 5 days Guardkeep tells when a disk will be
+**From a version before 0.30.0:** nothing to do. The measurements of the last 30 days are kept from now on, and after 5 days Quibbon tells when a disk will be
 full. If a week before is too early or too late for a message, set `monitor.history.diskFullDays`. Update the hub and the server for the charts.
 
 **From a version before 0.29.0:** nothing to do. The page "Changes" shows what changed on a server before a problem. Update the hub and the server for it.
 
-**From a version before 0.25.0:** nothing to do. Guardkeep can now test whether the dump of a database can be restored. That starts only when you choose it for a
+**From a version before 0.25.0:** nothing to do. Quibbon can now test whether the dump of a database can be restored. That starts only when you choose it for a
 backup. Update the hub and the server for it.
 
 **From a version before 0.22.0:** nothing to do. The page "Watched" now also covers disks, databases, certificates and backup folders. Update the hub and
-the server for it. Every 15 minutes, Guardkeep looks whether something new runs on the server, and asks once whether to watch it (`monitor.tellNew`).
+the server for it. Every 15 minutes, Quibbon looks whether something new runs on the server, and asks once whether to watch it (`monitor.tellNew`).
 
 **From a version before 0.20.0:** nothing to do. The dashboard can now also change which services, containers and websites are watched, and so can a hub
 with `--manage`. If only the settings file should decide that, add `"changeOnDashboard": false` to `monitor`. Update the hub and the server for this page.
 
-**From a version before 0.18.0:** nothing to do. A server with alerts of its own now also tells you when its hub is away. `guardkeep check` says whether
+**From a version before 0.18.0:** nothing to do. A server with alerts of its own now also tells you when its hub is away. `quibbon check` says whether
 addresses can be blocked in the firewall, and counts it as a problem when the settings switch blocking on but `iptables` is not installed.
 
 **Several Linux servers from a Windows PC:** put their names, as you use them with ssh, into `update.json` next to `update.ps1` in the source
@@ -389,21 +405,10 @@ server fails, the ones after it stay as they are, and the same command goes on f
 
 **One server:**
 
-Run `sudo guardkeep update`, on Windows `& "$env:ProgramFiles\guardkeep\guardkeep.ps1" update`. An older Guardkeep does not know that yet: run the command from the
+Run `sudo quibbon update`, on Windows `& "$env:ProgramFiles\quibbon\quibbon.ps1" update`. An older Quibbon does not know that yet: run the command from the
 beginning of this page again. Or copy, unpack and install the new package. The settings and data stay. If the new version does not accept the settings, nothing is changed.
 
-**From a version before 0.17.0:** Guardkeep was called mySRE. The installer takes an existing mySRE over: settings, keys, history, connections, phones,
-firewall blocks and the account of the service. mySRE stays until Guardkeep runs, and comes back by itself if something goes wrong. Update the hub
-first. This is different afterwards:
-
-- The command is `sudo guardkeep`. `sudo mysre` still works. The folders are `/etc/guardkeep` and `/var/lib/guardkeep`, and the variables in
-  `/etc/guardkeep/guardkeep.env` begin with `GUARDKEEP_`.
-- Sign in once more, on the dashboards with the token and on the phone with its passkey.
-- When certbot copies the certificate for phones, the installer corrects its command. If another tool copies it, change the folder and the group there
-  to `guardkeep`. The installer names the files in which it finds the old name.
-- On your PC, close the window of the old viewer, then start the new one. It keeps its key and your servers.
-
-**From a version before 0.7.0:** the nightly security review and the weekly cleanup are off until you add them. Run `sudo guardkeep edit` and put
+**From a version before 0.7.0:** the nightly security review and the weekly cleanup are off until you add them. Run `sudo quibbon edit` and put
 this above `"telegram"`:
 
 ```json
@@ -415,30 +420,30 @@ this above `"telegram"`:
 
 To see one at once, press "Run now" under "Tasks" on the dashboard.
 
-**From a version before 0.10.0:** Guardkeep now watches for new accounts, administrators, SSH keys, sudo rules and open ports. What is there at the first
+**From a version before 0.10.0:** Quibbon now watches for new accounts, administrators, SSH keys, sudo rules and open ports. What is there at the first
 start counts as known. See [New ways into the server](../README.md#new-ways-into-the-server).
 
-**From a version before 0.9.0:** Guardkeep now also reads the access logs in `diagnostics.logs` for failed requests, and tests the configuration of your
-web servers. New kits are not added by themselves: `sudo guardkeep kits` shows the lines for the databases on this server. A needed reboot now counts
+**From a version before 0.9.0:** Quibbon now also reads the access logs in `diagnostics.logs` for failed requests, and tests the configuration of your
+web servers. New kits are not added by themselves: `sudo quibbon kits` shows the lines for the databases on this server. A needed reboot now counts
 from the first update that asked for it, so a server that waits for long is reported at once.
 
-**From a version before 0.8.0:** on Linux, Guardkeep now also watches USB disks and disks formatted with FAT or NTFS. If one of them is meant to be
+**From a version before 0.8.0:** on Linux, Quibbon now also watches USB disks and disks formatted with FAT or NTFS. If one of them is meant to be
 full, give it a limit of its own, or `"enabled": false`, in `monitor.disks`.
 
-Guardkeep also reports more: failed services and jobs of systemd, security updates that wait, a needed reboot, certificates that run out, disks
+Quibbon also reports more: failed services and jobs of systemd, security updates that wait, a needed reboot, certificates that run out, disks
 that warn. Expect some incidents right after the update. Put units that do not matter into `monitor.system.ignoreUnits`.
 
-The update keeps your settings, so two things are for you to add with `sudo guardkeep edit`: your [backups](../README.md#backups-updates-certificates-and-applications)
+The update keeps your settings, so two things are for you to add with `sudo quibbon edit`: your [backups](../README.md#backups-updates-certificates-and-applications)
 in `monitor.backups`, and [kits](kits.md) for your databases.
 
 ## Build a package with the newest .NET
 
-When Guardkeep says that its .NET misses security fixes, raise `PackagedDotNet` in `src/Guardkeep/Guardkeep.csproj` to the version it names, and `Version`
+When Quibbon says that its .NET misses security fixes, raise `PackagedDotNet` in `src/Quibbon/Quibbon.csproj` to the version it names, and `Version`
 in `Directory.Build.props`. Then build the package again. A newer .NET SDK is not needed.
 
 ## Containers
 
-Guardkeep watches Docker containers like services: `docker:shop` in `monitor.services` is the container `shop`. It reports one that is
+Quibbon watches Docker containers like services: `docker:shop` in `monitor.services` is the container `shop`. It reports one that is
 stopped, missing, or fails its own health check, and can restart it. `docker:shop` as a path in `diagnostics.logs` is its output.
 
 Access to Docker means full rights on the server, so only the helper has it. It can look at containers, read their output,

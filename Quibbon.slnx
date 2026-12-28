@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Quibbon.Core/Quibbon.Core.csproj" />
+    <Project Path="src/Quibbon/Quibbon.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Quibbon.ServerTests/Quibbon.ServerTests.csproj" />
+    <Project Path="tests/Quibbon.Tests/Quibbon.Tests.csproj" />
+  </Folder>
+</Solution>

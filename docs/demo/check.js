@@ -14,7 +14,7 @@ const choose = async (page, menu, item) => { await button(page, menu).click(); a
 /** What opens each dialog, and its title. */
 const dialogs = [
   ['fleet', 'Change groups', 'Groups of servers'], ['fleet', 'Look for updates', 'Install security updates'], ['fleet/pages', 'Add a page', 'Add a status page'], ['fleet/pages', 'Change', 'Change the status page'],
-  ['shop/problems', 'Add a note', 'Add a note for the AI'], ['shop/problems', 'Manage', 'What Guardkeep remembers'], ['shop/problems', 'Forget', 'Delete this note?'], ['shop/tasks', 'New task', 'New scheduled task'],
+  ['shop/problems', 'Add a note', 'Add a note for the AI'], ['shop/problems', 'Manage', 'What Quibbon remembers'], ['shop/problems', 'Forget', 'Delete this note?'], ['shop/tasks', 'New task', 'New scheduled task'],
   ['shop/tasks', p => choose(p, 'More for Morning look at the orders', 'Change'), 'Change the task'], ['shop/watched', 'Add by name', 'Watch something else'], ['shop/watched', 'Expect a job', 'Expect a job'],
   ['shop/watched', p => choose(p, 'More for Nightly import of prices', 'Change'), 'Change the job'], ['shop/watched', p => choose(p, 'More for /', 'Limit'), 'Limit of the disk /'], ['shop/watched', 'Switch off', 'Stop looking for attacks?'],
   ['shop/safety', 'Remove from the hub', 'Remove shop from the hub?'], ['shop/problems/shop/demo-shop', p => choose(p, 'More', 'Add a note for the AI'), 'Add a note for the AI'],

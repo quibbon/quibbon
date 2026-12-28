@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Updates Guardkeep on your Linux servers, one after the other.
+    Updates Quibbon on your Linux servers, one after the other.
 .DESCRIPTION
     Copies the package to every server first, then installs it on one server after the other. Each installation asks for your sudo
-    password there and ends with "guardkeep check". When a server fails, the ones after it stay as they are. Run the same command again
+    password there and ends with "quibbon check". When a server fails, the ones after it stay as they are. Run the same command again
     afterwards: servers that already have this version are skipped.
 
     The names of your servers belong into update.json next to this script. That file stays out of git:
@@ -38,9 +38,9 @@ function Stop-Update([string]$Text) {
 
 if (-not $Version) { $Version = ([xml](Get-Content (Join-Path $PSScriptRoot 'Directory.Build.props') -Raw)).SelectSingleNode('//Version').InnerText }
 $folder = Join-Path $PSScriptRoot 'publish'
-$name = "guardkeep-$Version-linux-x64"
+$name = "quibbon-$Version-linux-x64"
 $package = Join-Path $folder "$name.tar.gz"
-if (-not (Test-Path $package)) { Stop-Update "There is no $package. Build it with: dotnet publish src/Guardkeep -r linux-x64 -c Release" }
+if (-not (Test-Path $package)) { Stop-Update "There is no $package. Build it with: dotnet publish src/Quibbon -r linux-x64 -c Release" }
 
 $options = @()
 $useWsl = $false
@@ -60,8 +60,8 @@ function Invoke-Ssh([string]$Program, [string[]]$Arguments) {
     finally { Pop-Location }
 }
 
-# Before version 0.17.0, Guardkeep was called mySRE. Its installer renames an old installation.
-$InstalledCommand = 'if [ -x /opt/guardkeep/guardkeep ]; then /opt/guardkeep/guardkeep --version && systemctl is-active guardkeep; else /opt/mysre/mysre --version && systemctl is-active mysre; fi'
+# Before version 0.46.0, Quibbon was called Guardkeep. Its installer renames an old installation.
+$InstalledCommand = 'if [ -x /opt/quibbon/quibbon ]; then /opt/quibbon/quibbon --version && systemctl is-active quibbon; else /opt/guardkeep/guardkeep --version && systemctl is-active guardkeep; fi'
 
 function Get-Installed([string]$Server) {
     $answer = Invoke-Ssh ssh @('-n', $Server, $InstalledCommand)
@@ -90,9 +90,9 @@ for ($i = 0; $i -lt $waiting.Count; $i++) {
     Write-Host "`nInstalling $Version on $server" -ForegroundColor Cyan
     Invoke-Ssh ssh @('-t', $server, "echo '$hash  $name.tar.gz' | sha256sum --check --quiet && tar xzf $name.tar.gz && sudo sh $name/install.sh")
     $result = $LASTEXITCODE
-    # 3: it is installed, but "guardkeep check" found something.
+    # 3: it is installed, but "quibbon check" found something.
     if ($result -notin 0, 3) { Stop-Update "`nThe installation on $server failed.$untouched Correct what it says above, then run this again." }
-    if ((Get-Installed $server) -ne $wanted) { Stop-Update "`n$Version does not run on $server.$untouched Look there at: sudo journalctl -u guardkeep -u guardkeep-helper" }
+    if ((Get-Installed $server) -ne $wanted) { Stop-Update "`n$Version does not run on $server.$untouched Look there at: sudo journalctl -u quibbon -u quibbon-helper" }
     if ($result -eq 3 -and $rest) {
         if ((Read-Host "`n$server runs $Version, but the check above found something. Go on with $($rest -join ', ')? [y/N]") -notin 'y', 'yes') { Stop-Update "Stopped.$untouched" }
     }

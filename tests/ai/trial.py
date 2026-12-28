@@ -5,7 +5,7 @@
     python tests/ai/trial.py --url https://api.example.com/v1 --model some-model --repeat 3
 
 It needs Docker and the .NET SDK. The key of a paid model comes from the environment variable TRIAL_API_KEY. The test server is a privileged
-container without a port to the outside; the questions of Guardkeep go through this program to the model. See README.md in this folder.
+container without a port to the outside; the questions of Quibbon go through this program to the model. See README.md in this folder.
 """
 import argparse, datetime, json, os, pathlib, re, subprocess, sys, threading, time, urllib.error, urllib.request
 
@@ -34,7 +34,7 @@ class Model:
         o = self.options
         body['model'] = o.model
         if o.ollama_context:
-            # The OpenAI interface of Ollama cannot set the size of the context, and its default is too small for Guardkeep.
+            # The OpenAI interface of Ollama cannot set the size of the context, and its default is too small for Quibbon.
             schema = body.get('response_format', {}).get('json_schema', {}).get('schema')
             address = o.url.removesuffix('/').removesuffix('/v1') + '/api/chat'
             body = {'model': o.model, 'messages': body['messages'], 'stream': False, 'options': {'num_ctx': o.ollama_context, 'num_predict': 4096}, **({'format': schema} if schema else {}), **({} if o.think is None else {'think': o.think})}
@@ -106,15 +106,15 @@ def main():
     if not scenarios:
         sys.exit('There is no such scenario.')
 
-    name = f'guardkeep-ai-{os.getpid()}'
+    name = f'quibbon-ai-{os.getpid()}'
     package = options.package
     if not package:
         print('Building the package', flush=True)
-        run('dotnet', 'publish', str(ROOT / 'src/Guardkeep'), '-r', 'linux-x64', '-v', 'q', f'-p:PackageFolder={(HERE / "obj").as_posix()}/', '-p:PackageName=guardkeep')
-        package = str(HERE / 'obj/guardkeep')
+        run('dotnet', 'publish', str(ROOT / 'src/Quibbon'), '-r', 'linux-x64', '-v', 'q', f'-p:PackageFolder={(HERE / "obj").as_posix()}/', '-p:PackageName=quibbon')
+        package = str(HERE / 'obj/quibbon')
     print('Starting the test server', flush=True)
-    run('docker', 'build', '-q', '-t', 'guardkeep-test-server', str(ROOT / 'tests/Guardkeep.ServerTests/server'))
-    run('docker', 'run', '-d', '--name', name, '--privileged', '--cgroupns', 'private', '--tmpfs', '/run', '--tmpfs', '/tmp', '--tmpfs', '/var/lib/docker', '--tmpfs', '/var/lib/containerd', 'guardkeep-test-server')
+    run('docker', 'build', '-q', '-t', 'quibbon-test-server', str(ROOT / 'tests/Quibbon.ServerTests/server'))
+    run('docker', 'run', '-d', '--name', name, '--privileged', '--cgroupns', 'private', '--tmpfs', '/run', '--tmpfs', '/tmp', '--tmpfs', '/var/lib/docker', '--tmpfs', '/var/lib/containerd', 'quibbon-test-server')
     results = []
     try:
         shell = lambda command, check=True: run('docker', 'exec', name, 'sh', '-c', command, check=check)
@@ -126,8 +126,8 @@ def main():
             run('docker', 'pull', '-q', DATABASE)
         save_image = subprocess.Popen(['docker', 'save', DATABASE], stdout=subprocess.PIPE)
         subprocess.run(['docker', 'exec', '-i', name, 'docker', 'load', '-q'], stdin=save_image.stdout, stdout=subprocess.DEVNULL, check=True)
-        shell('mkdir -p /root/guardkeep')
-        run('docker', 'cp', package + '/.', name + ':/root/guardkeep/')
+        shell('mkdir -p /root/quibbon')
+        run('docker', 'cp', package + '/.', name + ':/root/quibbon/')
         for file in ('server.sh', 'inside.py'):
             text = (HERE / file).read_text(encoding='utf-8').replace('CONTEXT', str(options.ollama_context or options.context))
             run('docker', 'exec', '-i', name, 'sh', '-c', f'cat >/root/{file}', text=text.replace('\r', ''))

@@ -1,4 +1,4 @@
-# Runs in the test server. "bridge" passes the questions of Guardkeep to trial.py over this program's input and output, so no port has to be opened.
+# Runs in the test server. "bridge" passes the questions of Quibbon to trial.py over this program's input and output, so no port has to be opened.
 # Otherwise it uses the dashboard: "fresh" forgets everything, "wait RULE" waits for a problem, "ask TEXT" asks.
 import glob, http.cookiejar, http.server, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 
@@ -12,7 +12,7 @@ def call(path, body=None):
 
 
 def login():
-    call('/login', {'token': open('/var/lib/guardkeep/dashboard-token').read().strip()})
+    call('/login', {'token': open('/var/lib/quibbon/dashboard-token').read().strip()})
 
 
 def until(seen, seconds, what):
@@ -46,7 +46,7 @@ def bridge():
                 self.end_headers()
                 self.wfile.write(text)
             except OSError:
-                pass  # Guardkeep was restarted meanwhile.
+                pass  # Quibbon was restarted meanwhile.
 
         def log_message(self, *arguments):
             pass
@@ -59,9 +59,9 @@ def bridge():
 
 
 def fresh():
-    services = ['guardkeep.service', 'guardkeep-helper.service', 'guardkeep-helper.socket']
+    services = ['quibbon.service', 'quibbon-helper.service', 'quibbon-helper.socket']
     subprocess.run(['systemctl', 'stop', *services], check=True)
-    for folder in ('/var/lib/guardkeep', '/var/lib/guardkeep-helper'):
+    for folder in ('/var/lib/quibbon', '/var/lib/quibbon-helper'):
         for name in ('incidents.json', 'memory.json', 'timeline', 'audit.jsonl'):
             path = os.path.join(folder, name)
             shutil.rmtree(path) if os.path.isdir(path) else os.path.exists(path) and os.remove(path)
@@ -72,7 +72,7 @@ def fresh():
         open(log, 'w').close()
     subprocess.run(['journalctl', '--rotate', '-q'], check=True)
     subprocess.run(['journalctl', '--vacuum-time=1s', '-q'], check=True)
-    subprocess.run(['systemctl', 'start', 'guardkeep-helper.socket', 'guardkeep.service'], check=True)
+    subprocess.run(['systemctl', 'start', 'quibbon-helper.socket', 'quibbon.service'], check=True)
 
     def is_healthy():
         login()
@@ -80,7 +80,7 @@ def fresh():
         return now and all(w['up'] for w in now['websites']) and now['websites'] and all(s['state'] == 'running' for s in now['services']) and all(w['isKnown'] for w in now['watches'])
     until(is_healthy, 120, 'the server is healthy')
     # The timeline has to know how it was before.
-    until(lambda: any(os.path.exists(f'{f}/timeline/timeline-files.json') for f in ('/var/lib/guardkeep-helper', '/var/lib/guardkeep')), 90, 'the timeline is there')
+    until(lambda: any(os.path.exists(f'{f}/timeline/timeline-files.json') for f in ('/var/lib/quibbon-helper', '/var/lib/quibbon')), 90, 'the timeline is there')
 
 
 def result(id):

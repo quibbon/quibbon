@@ -1,0 +1,146 @@
+#!/bin/sh
+# The Quibbon command for administrators. The program itself is /opt/quibbon/quibbon.
+set -eu
+
+settings=/etc/quibbon/quibbon.json
+fleet=/etc/quibbon/quibbon.fleet.json
+fail() { echo "$1" >&2; exit 1; }
+
+usage() {
+    cat <<EOF
+quibbon check                tries the settings: services, websites, logs, helper, LLM, Telegram
+quibbon edit                 opens the settings, checks them and restarts Quibbon
+quibbon kits                 lists the kits, checks those in /etc/quibbon/kits, and proposes those that fit
+quibbon restart              checks the settings and restarts Quibbon
+quibbon status               shows whether Quibbon runs
+quibbon logs                 follows the log
+quibbon token                shows the token for the dashboard
+quibbon id                   shows the line for the dashboard of a hub or for the viewer
+quibbon join-hub ID [--manage]
+                         trusts the hub with this ID, which may then look; with --manage it may also approve actions
+quibbon leave-hub            trusts no hub any more
+quibbon add-device NAME ID   lets the viewer on the PC with this ID open the dashboard
+quibbon add-phone NAME [--for ACCOUNT]
+                         shows a QR code, with which a phone may open the dashboard; with --for, the role of that account counts
+quibbon remove-device NAME   takes that back, from a PC or a phone
+quibbon update               downloads and installs the newest version, if this is not it
+quibbon back-to-guardkeep    goes back to Guardkeep, as it was called before 0.46.0, and keeps settings and data
+quibbon uninstall [--purge]  removes Quibbon; --purge also removes its settings and data
+EOF
+}
+
+# With the environment of the service, and for the check also its account, so that the result is true for the service.
+run() {
+    account=$1
+    shift
+    systemd-run --quiet --pipe --wait --collect --uid="$account" --property=EnvironmentFile=-/etc/quibbon/quibbon.env \
+        --setenv=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/quibbon/bundle /opt/quibbon/quibbon "$settings" "$@"
+}
+
+# What a kit names runs with full rights, so only root may write it. The service may read it.
+own_kits() {
+    install -d -o root -g quibbon -m 0750 /etc/quibbon/kits
+    find /etc/quibbon/kits -maxdepth 1 -type f -name '*.json' -exec chown root:quibbon {} + -exec chmod 0640 {} +
+}
+
+restart() {
+    own_kits
+    run root --check || fail "Quibbon was not restarted. Correct $settings first."
+    systemctl restart quibbon-helper.socket quibbon.service || fail "Quibbon did not start. Look at: quibbon logs"
+}
+
+# Only root may say whom this server trusts. The service may read it.
+prepare_fleet() {
+    [ -f "$fleet" ] || { echo '{}' >"$fleet"; chown root:quibbon "$fleet"; chmod 0640 "$fleet"; }
+}
+
+command=${1:-help}
+case $command in
+    help|-h|--help) usage; exit 0 ;;
+    check|edit|kits|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|update|back-to-guardkeep|uninstall) ;;
+    *) usage >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || fail "Run this as root: sudo quibbon $command"
+
+case $command in
+    check) run quibbon --use-helper --test ;;
+    edit)
+        if [ -z "${EDITOR:-}" ]; then
+            if command -v nano >/dev/null; then EDITOR=nano; else EDITOR=vi; fi
+        fi
+        $EDITOR "$settings"
+        restart
+        echo "Quibbon runs with the new settings."
+        ;;
+    # As root, because it looks into Docker for applications that need a kit.
+    kits) own_kits; run root --kits ;;
+    restart) restart; echo "Quibbon is running." ;;
+    status) systemctl --no-pager --lines=0 status quibbon.service quibbon-helper.service ;;
+    logs) exec journalctl -u quibbon -u quibbon-helper -n 100 -f ;;
+    token) cat /var/lib/quibbon/dashboard-token; echo ;;
+    id) run quibbon --id ;;
+    join-hub)
+        [ $# -ge 2 ] || { usage >&2; exit 2; }
+        case "${3:-}" in ''|--manage) ;; *) usage >&2; exit 2 ;; esac
+        prepare_fleet
+        run root "--join-hub=$2" ${3:+"$3"}
+        restart
+        echo
+        run quibbon --id
+        ;;
+    leave-hub)
+        if [ -f "$fleet" ]; then run root --leave-hub; fi
+        restart
+        ;;
+    add-device)
+        [ $# = 3 ] || { usage >&2; exit 2; }
+        prepare_fleet
+        run root "--add-device=$2=$3"
+        restart
+        echo
+        run quibbon --id
+        ;;
+    add-phone)
+        case "$#:${3:-}" in
+            2:) set -- "--add-phone=$2" ;;
+            4:--for) set -- "--add-phone=$2" "--for=$4" ;;
+            *) usage >&2; exit 2 ;;
+        esac
+        prepare_fleet
+        run root "$@"
+        restart
+        ;;
+    remove-device)
+        [ $# = 2 ] || { usage >&2; exit 2; }
+        # The restart also ends its open connections.
+        run root "--remove-device=$2"
+        restart
+        ;;
+    update) exec sh /opt/quibbon/get.sh ;;
+    back-to-guardkeep)
+        case "${2:-}" in ''|--anyway) ;; *) usage >&2; exit 2 ;; esac
+        . /opt/quibbon/from-guardkeep.sh
+        go_back "${2:-}"
+        ;;
+    uninstall)
+        case "${2:-}" in ''|--purge) ;; *) usage >&2; exit 2 ;; esac
+        # Without Quibbon nothing would end the blocks, so they are removed while it still runs.
+        run root --unblock-all || fail "Quibbon stays installed, because its firewall blocks could not be removed. See: quibbon status"
+        systemctl disable --quiet --now quibbon.service quibbon-helper.socket
+        systemctl stop quibbon-helper.service
+        rm -f /etc/systemd/system/quibbon.service /etc/systemd/system/quibbon-helper.service /etc/systemd/system/quibbon-helper.socket
+        systemctl daemon-reload
+        rm -rf /opt/quibbon/quibbon /opt/quibbon/get.sh /opt/quibbon/from-guardkeep.sh /opt/quibbon/licenses /opt/quibbon/guardkeep
+        rmdir /opt/quibbon 2>/dev/null || true
+        if [ "${2:-}" = --purge ]; then
+            rm -rf /etc/quibbon /var/lib/quibbon /var/lib/quibbon-helper
+            userdel quibbon
+            echo "Quibbon, its settings and its data are gone."
+        else
+            echo "Quibbon is gone. Its settings are still in /etc/quibbon, and its data in /var/lib/quibbon and /var/lib/quibbon-helper."
+        fi
+        # The command had other names before.
+        for name in guardkeep mysre; do [ ! -L "/usr/local/bin/$name" ] || rm -f "/usr/local/bin/$name"; done
+        rm -f /usr/local/bin/quibbon
+        ;;
+esac

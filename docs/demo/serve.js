@@ -8,7 +8,7 @@
 // Approve the fix, and it recovers. "Reset" is http://127.0.0.1:5099/demo/reset, and /demo/quiet has no problem at all.
 
 const http = require('http'), fs = require('fs'), path = require('path'), { execSync } = require('child_process');
-const root = path.join(__dirname, '../../src/Guardkeep/wwwroot'), web = path.join(__dirname, '../../src/Guardkeep.Web'), built = path.join(web, 'dist');
+const root = path.join(__dirname, '../../src/Quibbon/wwwroot'), web = path.join(__dirname, '../../src/Quibbon.Web'), built = path.join(web, 'dist');
 if (!fs.existsSync(path.join(web, 'node_modules'))) execSync('npm ci', { cwd: web, stdio: 'ignore' });
 execSync('npm run build', { cwd: web, stdio: ['ignore', 'ignore', 'inherit'] });
 // The same rules for the browser as from the real server, so that nothing works here that would not work there.
@@ -197,7 +197,7 @@ const lastWeek = () => {
   const line = (kind, text) => ({ kind, text }), entry = (name, lines) => ({ name, lines, problem: '', isFine: lines.every(l => l.kind === 'change') });
   return [
     entry('watchtower', [line('change', '6 packages updated or installed')]),
-    entry('shop', [...(isDown() ? [line('needsYou', 'Needs you: Website shop.example.com is down')] : []), line('problem', `2 problems, ${isDown() ? 1 : 'all'} solved: Website shop.example.com is down; Security updates are not installed`), line('fix', '1 action by Guardkeep: Install 4 security updates'),
+    entry('shop', [...(isDown() ? [line('needsYou', 'Needs you: Website shop.example.com is down')] : []), line('problem', `2 problems, ${isDown() ? 1 : 'all'} solved: Website shop.example.com is down; Security updates are not installed`), line('fix', '1 action by Quibbon: Install 4 security updates'),
       line('website', 'shop.example.com was up 99.87% of the time'), line('change', '4 packages updated or installed')]),
     entry('mail', []),
     entry('media', [line('disk', 'Disk /: full in about 9 days, because it grows by about 81 GB a day'), line('change', '3 packages updated or installed')]),
@@ -209,7 +209,7 @@ const timeline = name => {
   const change = (minutes, kind, title, items = [], times = 1, since = minutes) => ({ at: ago(since), lastAt: ago(minutes), kind, title, items, total: items.length, times });
   if (name !== 'shop') return [change(60 * 30, 'update', '3 packages were updated, installed or removed', ['openssl 3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6', 'libssl3t64 3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6', 'curl 8.5.0-2ubuntu10.5 → 8.5.0-2ubuntu10.6']), change(60 * 24 * 9, 'start', 'The server started')];
   return [
-    ...(stage === 'resolved' ? [{ ...change(0, 'action', 'Guardkeep did: Restart the container shop-reports, or start it if it is stopped.', ['approved by phone']), at: new Date(approvedAt).toISOString(), lastAt: new Date(approvedAt).toISOString() }] : []),
+    ...(stage === 'resolved' ? [{ ...change(0, 'action', 'Quibbon did: Restart the container shop-reports, or start it if it is stopped.', ['approved by phone']), at: new Date(approvedAt).toISOString(), lastAt: new Date(approvedAt).toISOString() }] : []),
     change(52, 'container', 'Container shop-reports was created again, from the image shop-reports:2.8 instead of shop-reports:2.7, with other values in its environment (REPORT_WORKERS)'),
     change(54, 'settings', 'File /srv/shop/compose.yaml was changed'),
     change(60 * 21, 'service', 'Service nginx was started again'),
@@ -227,7 +227,7 @@ const later = (seconds, to, from) => setTimeout(() => { if (stage === from) setS
 
 const types = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const page = isPhone => {
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replaceAll('{product}', 'Guardkeep').replaceAll('{source}', 'https://github.com/algiro/guardkeep');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replaceAll('{product}', 'Quibbon').replaceAll('{source}', 'https://github.com/quibbon/quibbon');
   return isPhone ? html.replace('<body>', '<body class="phone">').replace('<script type="module"', '<script src="/demo/phone.js"></script><script type="module"') : html;
 };
 
@@ -268,4 +268,4 @@ http.createServer((request, response) => {
   }
   if (request.method === 'POST') return send(409, { message: 'This is a demo with invented servers. Only the fix for the shop can be approved.' });
   send(404, {});
-}).listen(port, '127.0.0.1', () => console.log(`Guardkeep demo with invented servers: http://127.0.0.1:${port}  (as on a phone: /phone)`));
+}).listen(port, '127.0.0.1', () => console.log(`Quibbon demo with invented servers: http://127.0.0.1:${port}  (as on a phone: /phone)`));

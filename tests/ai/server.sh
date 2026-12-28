@@ -90,8 +90,8 @@ EOF
 sh /root/worker.sh first "$(cat /root/print.txt)"
 
 # 3 means that it is installed and found something that does not work, such as security updates that wait.
-sh /root/guardkeep/install.sh --yes >/root/install.txt || [ $? -eq 3 ] || { cat /root/install.txt; exit 1; }
-cat >/etc/guardkeep/guardkeep.json <<'EOF'
+sh /root/quibbon/install.sh --yes >/root/install.txt || [ $? -eq 3 ] || { cat /root/install.txt; exit 1; }
+cat >/etc/quibbon/quibbon.json <<'EOF'
 {
   "monitor": {
     "intervalSeconds": 5,

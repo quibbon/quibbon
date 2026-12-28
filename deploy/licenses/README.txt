@@ -1,5 +1,5 @@
-Guardkeep itself is under the GNU Affero General Public License, version 3. See LICENSE. Its source code:
-https://github.com/algiro/guardkeep
+Quibbon itself is under the GNU Affero General Public License, version 3. See LICENSE. Its source code:
+https://github.com/quibbon/quibbon
 
 The program also contains these parts of others:
 

@@ -1,13 +1,13 @@
 #!/bin/sh
-# Installs Guardkeep as systemd services, or updates it and keeps the settings. Run it as root from the unpacked package.
+# Installs Quibbon as systemd services, or updates it and keeps the settings. Run it as root from the unpacked package.
 #   sh install.sh          asks which LLM to use
 #   sh install.sh --yes    asks nothing and sets no LLM
 #   sh install.sh --hub ID [--manage]    also trusts the hub with this ID, which may then look; with --manage it may also approve actions
-# Exit code 3 means that Guardkeep is installed and runs, and that its check at the end found something.
+# Exit code 3 means that Quibbon is installed and runs, and that its check at the end found something.
 set -eu
 
 source=$(cd "$(dirname "$0")" && pwd)
-settings=/etc/guardkeep/guardkeep.json
+settings=/etc/quibbon/quibbon.json
 fail() { echo "$1" >&2; exit 1; }
 
 yes= hub= manage=
@@ -22,61 +22,64 @@ while [ $# -gt 0 ]; do
 done
 [ -z "$manage" ] || [ -n "$hub" ] || fail "--manage only works together with --hub ID."
 [ "$(id -u)" = 0 ] || fail "Run this as root: sudo sh $0"
-[ -d /run/systemd/system ] || fail "Guardkeep needs systemd."
-[ -f "$source/guardkeep" ] || fail "There is no Guardkeep in $source. Run this from the unpacked package."
-chmod 0755 "$source/guardkeep"
-version=$("$source/guardkeep" --version) || fail "This package does not fit this server, which is a $(uname -m) with $(ldd --version 2>&1 | head -n 1)."
+[ -d /run/systemd/system ] || fail "Quibbon needs systemd."
+[ -f "$source/quibbon" ] || fail "There is no Quibbon in $source. Run this from the unpacked package."
+chmod 0755 "$source/quibbon"
+version=$("$source/quibbon" --version) || fail "This package does not fit this server, which is a $(uname -m) with $(ldd --version 2>&1 | head -n 1)."
 
+[ ! -f /etc/mysre/mysre.json ] || fail "This server has a mySRE, from before version 0.17.0. Install Guardkeep 0.45.0 first, then this."
 former=
-if [ -f /etc/mysre/mysre.json ]; then
-    former=mysre
-    . "$source/from-mysre.sh"
+if [ -f /etc/guardkeep/guardkeep.json ]; then
+    former=guardkeep
+    . "$source/from-guardkeep.sh"
     take_over
 fi
 
 # The service gets an account of its own, without a password or a shell. The helper runs as root.
-getent passwd guardkeep >/dev/null || useradd --system --user-group --home-dir /var/lib/guardkeep --shell /usr/sbin/nologin guardkeep
+getent passwd quibbon >/dev/null || useradd --system --user-group --home-dir /var/lib/quibbon --shell /usr/sbin/nologin quibbon
 
 # The settings define what the helper does as root, so only root may write here. The service may read them.
-install -d -o root -g guardkeep -m 0750 /etc/guardkeep /etc/guardkeep/kits
-[ -f /etc/guardkeep/guardkeep.env ] || install -o root -g root -m 0600 /dev/null /etc/guardkeep/guardkeep.env
+install -d -o root -g quibbon -m 0750 /etc/quibbon /etc/quibbon/kits
+[ -f /etc/quibbon/quibbon.env ] || install -o root -g root -m 0600 /dev/null /etc/quibbon/quibbon.env
 
 first=
 if [ -f "$settings" ]; then
     # The new version has to understand the settings before the old one is touched.
-    systemd-run --quiet --pipe --wait --collect --property=EnvironmentFile=/etc/guardkeep/guardkeep.env "$source/guardkeep" "$settings" --check ||
+    systemd-run --quiet --pipe --wait --collect --property=EnvironmentFile=/etc/quibbon/quibbon.env "$source/quibbon" "$settings" --check ||
         fail "Nothing was changed. Correct $settings, then run this again."
 else
     first=1
-    "$source/guardkeep" "$settings" --setup $yes
+    "$source/quibbon" "$settings" --setup $yes
 fi
-chown root:guardkeep "$settings"
+chown root:quibbon "$settings"
 chmod 0640 "$settings"
 
-install -d -o root -g root -m 0755 /opt/guardkeep
-install -o root -g root -m 0755 "$source/guardkeep" /opt/guardkeep/guardkeep
-install -o root -g root -m 0755 "$source/guardkeep.sh" /usr/local/bin/guardkeep
-# For "guardkeep update".
-install -o root -g root -m 0755 "$source/get.sh" /opt/guardkeep/get.sh
-install -d -o root -g root -m 0755 /opt/guardkeep/licenses
-install -o root -g root -m 0644 "$source/LICENSE" "$source"/licenses/* /opt/guardkeep/licenses/
-for unit in guardkeep.service guardkeep-helper.service guardkeep-helper.socket; do
+install -d -o root -g root -m 0755 /opt/quibbon
+install -o root -g root -m 0755 "$source/quibbon" /opt/quibbon/quibbon
+install -o root -g root -m 0755 "$source/quibbon.sh" /usr/local/bin/quibbon
+# For "quibbon update".
+install -o root -g root -m 0755 "$source/get.sh" /opt/quibbon/get.sh
+# For "quibbon back-to-guardkeep".
+install -o root -g root -m 0644 "$source/from-guardkeep.sh" /opt/quibbon/from-guardkeep.sh
+install -d -o root -g root -m 0755 /opt/quibbon/licenses
+install -o root -g root -m 0644 "$source/LICENSE" "$source"/licenses/* /opt/quibbon/licenses/
+for unit in quibbon.service quibbon-helper.service quibbon-helper.socket; do
     install -o root -g root -m 0644 "$source/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
-systemctl enable --quiet guardkeep.service guardkeep-helper.socket
-systemctl restart guardkeep-helper.socket guardkeep.service || fail "Guardkeep did not start. Look at: journalctl -u guardkeep -u guardkeep-helper"
+systemctl enable --quiet quibbon.service quibbon-helper.socket
+systemctl restart quibbon-helper.socket quibbon.service || fail "Quibbon did not start. Look at: journalctl -u quibbon -u quibbon-helper"
 [ -z "$former" ] || finish
 
 echo
-echo "Guardkeep $version is running. This is what works:"
+echo "Quibbon $version is running. This is what works:"
 found=0
-guardkeep check || found=3
+quibbon check || found=3
 
 joined=
 if [ -n "$hub" ]; then
     echo
-    if guardkeep join-hub "$hub" $manage; then joined=1; else found=3; echo "Guardkeep is installed, but this server has not joined the hub. Try again: sudo guardkeep join-hub ID" >&2; fi
+    if quibbon join-hub "$hub" $manage; then joined=1; else found=3; echo "Quibbon is installed, but this server has not joined the hub. Try again: sudo quibbon join-hub ID" >&2; fi
 fi
 # An update needs no explanations.
 [ -n "$first" ] || exit $found
@@ -88,18 +91,18 @@ Next:
        ssh -L 5088:127.0.0.1:5088 YOUR-SERVER
      Keep it running and open http://127.0.0.1:5088
      If that shows another server, port 5088 of your computer is taken. Use 5090:127.0.0.1:5088 and http://127.0.0.1:5090
-     The token: sudo guardkeep token
-  2. Look through the settings: sudo guardkeep edit
-  3. When what Guardkeep proposes looks right, set "dryRun" to false there.
+     The token: sudo quibbon token
+  2. Look through the settings: sudo quibbon edit
+  3. When what Quibbon proposes looks right, set "dryRun" to false there.
 EOF
 [ -n "$joined" ] || cat <<EOF
 
-To add this server to your hub, the Guardkeep whose dashboard shows all your servers:
+To add this server to your hub, the Quibbon whose dashboard shows all your servers:
   1. On the hub's dashboard, choose "Add a server". It shows the ID of the hub.
   2. Run this here, with that ID. The hub may then look at this server:
-       sudo guardkeep join-hub ID
+       sudo quibbon join-hub ID
      Or, if you also want to approve actions and choose what is watched from the hub:
-       sudo guardkeep join-hub ID --manage
+       sudo quibbon join-hub ID --manage
   3. Let the hub in on TCP port 5089, here and in the firewall of your provider. With ufw:
        sudo ufw allow from ADDRESS-OF-THE-HUB to any port 5089 proto tcp
   4. The command from step 2 shows a line. Paste it into the hub's dashboard, and give the server a name.

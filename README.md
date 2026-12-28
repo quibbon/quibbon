@@ -1,15 +1,15 @@
-<p align="center"><img src="src/Guardkeep/wwwroot/icon.svg" alt="" width="112"></p>
+<p align="center"><img src="src/Quibbon/wwwroot/icon.svg" alt="" width="112"></p>
 
-<h1 align="center">Guardkeep</h1>
+<h1 align="center">Quibbon</h1>
 
 <p align="center"><b>Looks after your servers. Asks before it acts.</b><br>
 Open source, on your own machines, with the AI you choose, also a local one.</p>
 
 <p align="center"><a href="#install">Install</a> · <a href="#try-it-without-a-server">Try the demo</a> · <a href="#what-it-looks-like">Pictures</a> · <a href="docs/design.md">Design and safety</a></p>
 
-<p align="center"><img src="docs/images/how-it-works.gif" alt="One night with Guardkeep. At 02:09 the servers are fine and the AI sleeps. At 02:10 the shop goes down and a rule wakes the AI. It can only read, and finds that a nightly report holds 87 of the 100 connections of the database. It suggests to restart the report. You approve on your phone, and at 02:14 the shop is back online." width="840"></p>
+<p align="center"><img src="docs/images/how-it-works.gif" alt="One night with Quibbon. At 02:09 the servers are fine and the AI sleeps. At 02:10 the shop goes down and a rule wakes the AI. It can only read, and finds that a nightly report holds 87 of the 100 connections of the database. It suggests to restart the report. You approve on your phone, and at 02:14 the shop is back online." width="840"></p>
 
-Guardkeep watches the services, Docker containers, websites, CPU, memory and disks of Linux and Windows servers, one or many. When something breaks, an
+Quibbon watches the services, Docker containers, websites, CPU, memory and disks of Linux and Windows servers, one or many. When something breaks, an
 LLM finds the cause and suggests a fix. The fix runs only through a **harness**: a short list of actions you configure and approve.
 
 - **The LLM cannot run commands.** It can ask for read-only checks and name an action from your list. Only if you switch on
@@ -51,8 +51,8 @@ The pictures show the real dashboard with invented servers.
 With [Node.js](https://nodejs.org), this opens the same demo on your computer. It measures nothing and changes nothing:
 
 ```
-git clone https://github.com/algiro/guardkeep
-node guardkeep/docs/demo/serve.js
+git clone https://github.com/quibbon/quibbon
+node quibbon/docs/demo/serve.js
 ```
 
 Open http://127.0.0.1:5099, and approve the fix for the shop.
@@ -69,11 +69,11 @@ flowchart LR
   harness --> check["Rules measure again<br>did it help?"]
 ```
 
-[What Guardkeep can and can't do on your server](docs/what-it-can-do.md) says it in plain words. [docs/design.md](docs/design.md) has the design, the safety model and the roadmap.
+[What Quibbon can and can't do on your server](docs/what-it-can-do.md) says it in plain words. [docs/design.md](docs/design.md) has the design, the safety model and the roadmap.
 
 ## How far it is
 
-Guardkeep is young, and its settings can still change between versions. Start with a server that is not your most important one, and leave it in dry
+Quibbon is young, and its settings can still change between versions. Start with a server that is not your most important one, and leave it in dry
 run until you have seen what it suggests.
 
 | | |
@@ -88,23 +88,23 @@ run until you have seen what it suggests.
 On a Linux server:
 
 ```
-curl -fsSL https://github.com/algiro/guardkeep/releases/latest/download/get.sh | sudo sh
+curl -fsSL https://github.com/quibbon/quibbon/releases/latest/download/get.sh | sudo sh
 ```
 
 On a Windows server, in a PowerShell that was started as administrator:
 
 ```
-irm https://github.com/algiro/guardkeep/releases/latest/download/get.ps1 | iex
+irm https://github.com/quibbon/quibbon/releases/latest/download/get.ps1 | iex
 ```
 
 This downloads the newest version, compares it with its checksum and starts the installer. The server needs no .NET. If you want to look first, take
-the package from the [releases](https://github.com/algiro/guardkeep/releases) and follow [docs/install.md](docs/install.md).
+the package from the [releases](https://github.com/quibbon/quibbon/releases) and follow [docs/install.md](docs/install.md).
 
 The installer looks at the server, writes settings that fit it, starts in dry run, shows what works, and how to add the server to your hub. The same
-command updates Guardkeep.
-Afterwards, `sudo guardkeep` lists what you can do. [docs/install.md](docs/install.md) has the details, Windows, updates and removal.
+command updates Quibbon.
+Afterwards, `sudo quibbon` lists what you can do. [docs/install.md](docs/install.md) has the details, Windows, updates and removal.
 
-It installs two services. `guardkeep`, with the dashboard and the LLM, runs under an account without rights. `guardkeep-helper` has full rights,
+It installs two services. `quibbon`, with the dashboard and the LLM, runs under an account without rights. `quibbon-helper` has full rights,
 is not reachable over the network, and can only do what the settings file lists.
 
 The dashboard listens on the server itself only. [Open it from your PC](docs/install.md#open-the-dashboard-from-your-pc) with the viewer, or
@@ -127,7 +127,7 @@ Without a provider, a server that has joined a hub uses `hub`, and any other ser
 
 - With a local LLM, no log leaves the server. Give it a context of at least 16,000 tokens (`OLLAMA_CONTEXT_LENGTH=16384` for Ollama) and
   a `timeoutSeconds` that fits the machine.
-- Set `contextTokens` to what the model can hold, for example `16384`. Guardkeep then shortens logs to fit, oldest results first. Without it, a question can
+- Set `contextTokens` to what the model can hold, for example `16384`. Quibbon then shortens logs to fit, oldest results first. Without it, a question can
   have about 20,000 tokens, and a smaller model may lose its beginning without telling. A lower number also saves tokens with a paid model. This does not change
   the setting of the model server. Servers that use the LLM of a hub get the number from the hub.
 - "Overview" shows what the AI used in the last hour, today, in 7 and 30 days, and in total, and with a hub "All servers" shows it for each server and together.
@@ -136,9 +136,9 @@ Without a provider, a server that has joined a hub uses `hub`, and any other ser
   long answer. A paid model may charge less for what it takes from its cache. For Codex, the number is an estimate.
 - With any other provider, the results of the checks are sent to it, including log lines with visitors' addresses. Common secret formats
   are masked first, but that is a safety net and not a guarantee.
-- A CLI must be installed for all users and signed in under the account of the service. On Linux that is `guardkeep`, for example
-  `sudo -u guardkeep -H claude`. On Windows, `NT SERVICE\guardkeep` cannot sign in, so set the service `guardkeep` to log on as an ordinary user that
-  can. Guardkeep never touches that sign-in.
+- A CLI must be installed for all users and signed in under the account of the service. On Linux that is `quibbon`, for example
+  `sudo -u quibbon -H claude`. On Windows, `NT SERVICE\quibbon` cannot sign in, so set the service `quibbon` to log on as an ordinary user that
+  can. Quibbon never touches that sign-in.
 
 ### Which local model is good enough
 
@@ -160,10 +160,10 @@ were tried again after a mistake in the test was corrected, and the second answe
 ## Choose what is watched
 
 The setup finds the services, containers and websites of the server. To change that later, open "Watched" on the page of the server: "Look for more"
-shows what else runs there, each with a tick, and "Add by name" takes a website, service or container that was not found. Guardkeep tries each one
+shows what else runs there, each with a tick, and "Add by name" takes a website, service or container that was not found. Quibbon tries each one
 before it saves it, and watches it at once, without a restart. On a hub, this works for servers with `manage`, and opens by itself after you add one.
 
-What you add there has fewer rights than what the settings file names. Guardkeep may offer to restart it, but always asks, also when
+What you add there has fewer rights than what the settings file names. Quibbon may offer to restart it, but always asks, also when
 `restart_service` is set to `auto`, and never offers to stop it. The settings file stays as it is, and you get a message about each change.
 What you untick stays in the list as "not watched". "Remove" takes it off the list too, and "Show" brings it back.
 `"changeOnDashboard": false` in `monitor` turns this off. Then only the settings file counts.
@@ -173,18 +173,18 @@ The page also covers these:
 - **Disks:** switch each one on or off, and set its limit in percent or in free GB. After you set one here, cleaning that disk always asks you.
 - **Databases and other applications:** what a built-in kit knows and "Look for more" finds, such as PostgreSQL. They are watched and the AI can look at
   them. Their actions need the settings file.
-- **Backup folders:** you hear when no new file comes. Guardkeep reads only names, sizes and dates there. A program that makes a backup can only be
+- **Backup folders:** you hear when no new file comes. Quibbon reads only names, sizes and dates there. A program that makes a backup can only be
   named in the settings file.
 - **Certificates:** those of your https websites are there by themselves. You can add others, such as the one of a mail server.
 
 When something new keeps running on the server, such as a container that you installed yesterday, you get one quiet message, and the dashboard asks:
 "Watch it" or "Not this one". `"tellNew": false` in `monitor` turns that off.
 
-Log files and the actions are in the settings file: `sudo guardkeep edit`.
+Log files and the actions are in the settings file: `sudo quibbon edit`.
 
 ## Jobs that report in
 
-Some things fail silently: a nightly import that no longer starts leaves no error anywhere. Guardkeep does not start such a job:
+Some things fail silently: a nightly import that no longer starts leaves no error anywhere. Quibbon does not start such a job:
 cron, a systemd timer or the Task Scheduler does, and the job reports in here. Under "Watched", "Expect a job" asks for a name, how often the job runs and how late it
 may be. Then it shows a command like this one, which you put right after the program of the job, for example in the crontab:
 
@@ -198,7 +198,7 @@ is best started from outside, such as `docker exec shop import.sh; curl …`. Wh
 
 ## The last 30 days, and when a disk is full
 
-Guardkeep keeps one value for each hour of the last 30 days: CPU, memory, network, disks, and how often each website answered and how fast. The overview of a server
+Quibbon keeps one value for each hour of the last 30 days: CPU, memory, network, disks, and how often each website answered and how fast. The overview of a server
 shows them for a day, a week or a month, and the AI can look at them with the check `history`.
 
 After 5 days, it also tells when a disk will be full if it goes on growing like in the last week. A disk that fills up and is cleaned again each day, or one
@@ -212,7 +212,7 @@ large file, does not count as growth. You get a message a week before a disk is 
 
 ## The weekly summary
 
-Once a week, one message tells how all servers did: what needs you, problems and whether they were solved, what Guardkeep did, disks that will be full, how much of
+Once a week, one message tells how all servers did: what needs you, problems and whether they were solved, what Quibbon did, disks that will be full, how much of
 the time each website was up, updates and restarts. No AI is asked, so it costs nothing. A hub sends it for all of its servers, and a server that belongs to a hub sends none itself.
 
 It comes on Mondays at 08:00 in the time zone of the hub, through the channels that you set up for alerts. Choose another day or time, switch it off, or read it at any time on the page
@@ -232,18 +232,18 @@ installation guide shows how to open these pages, and nothing else, to the inter
 
 ## What changed before a problem
 
-A change is the most common cause of a problem, so Guardkeep writes down what changes on the server. The page "Changes" shows it as one timeline of the
+A change is the most common cause of a problem, so Quibbon writes down what changes on the server. The page "Changes" shows it as one timeline of the
 last 30 days, with the problems in between. The AI gets the latest changes when it starts to look at a problem that a change can cause, and can ask for
 them with the check `recent_changes`.
 
 | What | How it is seen |
 |---|---|
-| Installed updates | the log of dpkg on Debian and Ubuntu, also for the week before Guardkeep came; on Windows its log of updates |
+| Installed updates | the log of dpkg on Debian and Ubuntu, also for the week before Quibbon came; on Windows its log of updates |
 | Starts of the server | |
 | Services that started, stopped or failed | those of systemd that start with the server, and those that are watched |
 | Containers that are new, replaced, started, stopped or removed | with the name of a new image, and the names of changed settings in the environment |
 | Edited files with settings | in `/etc`, `/usr/local/etc` and the crontabs, those of Docker Compose for the running containers, and those of `harness.appSettings` |
-| What Guardkeep did | every action, with who approved it |
+| What Quibbon did | every action, with who approved it |
 
 It tells that a file changed, not what is in it, and never the value of a setting in a container: those are often passwords. More files, or fewer:
 
@@ -251,18 +251,18 @@ It tells that a file changed, not what is in it, and never the value of a settin
 "monitor": { "changes": { "files": ["/opt/shop/config"], "ignore": ["/etc/shop/cache/*"] } }
 ```
 
-`"enabled": false` in `changes` switches it off. Guardkeep looks once a minute, so of something that comes and goes within that time it sees nothing.
+`"enabled": false` in `changes` switches it off. Quibbon looks once a minute, so of something that comes and goes within that time it sees nothing.
 Installed packages on systems without dpkg, and starts of services on Windows, are not seen yet.
 
-## What Guardkeep remembers
+## What Quibbon remembers
 
-When a problem ends, Guardkeep keeps which action ended it, which one did not help, and the cause that was found. When the same problem comes back, the
-AI starts from there, and says so when the same fix is needed again and again. If the AI cannot be reached, or there is none, Guardkeep offers what
+When a problem ends, Quibbon keeps which action ended it, which one did not help, and the cause that was found. When the same problem comes back, the
+AI starts from there, and says so when the same fix is needed again and again. If the AI cannot be reached, or there is none, Quibbon offers what
 helped the last time. That always waits for your approval, also when the action is set to `auto`.
 
 The AI does not get all of it, which would cost tokens and overload a small model. An investigation starts with what is known about this one problem and
 the few notes that fit it best. The AI can search for more with the check `search_memory`. Using the memory is optional: untick "The AI uses the memory" on
-the page, and it gets nothing from it. Guardkeep then still remembers, for you and for when no AI can be reached.
+the page, and it gets nothing from it. Quibbon then still remembers, for you and for when no AI can be reached.
 
 You can add notes too: "Add a note" on a problem belongs to that problem, and the one under "Problems" to the whole server. For example: "The shop is slow
 every Monday morning because of the newsletter. That is normal." The AI reads them, so do not write passwords there. A note never allows an action.
@@ -329,7 +329,7 @@ Who you unblock is not blocked by itself again for a day. With `"dryRun": true` 
 | your own | `harness.custom`: a fixed program with checked values in marked places |
 
 `harness.modes` sets each one to `ask` (the default), `auto` or `off`. `stop_service`, `reboot_server`, `end_process`, `trim_container_log`, `update_container`, those for new ways into the server, and
-the risky actions of kits always ask. After every action, Guardkeep measures again and tells you whether it helped. The files in
+the risky actions of kits always ask. After every action, Quibbon measures again and tells you whether it helped. The files in
 [deploy](deploy) show every setting. For an action that needs more than one command, implement `IServerAction` and register it in
 `ServerParts.cs`.
 
@@ -353,37 +353,37 @@ For what no action covers, the dashboard of a Linux server can open a terminal. 
 "terminal": { "enabled": true, "account": "anna" }
 ```
 
-After a restart of Guardkeep, "Terminal" stands beside the name of the server. It is for [administrators](#people-and-roles), asks for your password or the token of the dashboard again, and then for the
+After a restart of Quibbon, "Terminal" stands beside the name of the server. It is for [administrators](#people-and-roles), asks for your password or the token of the dashboard again, and then for the
 password of that account, so somebody who gets into the dashboard still has no shell. An account without a password, as with many cloud servers, needs
 one first (`sudo passwd anna`), or `"askPassword": false`: then the first of the two is enough. Root is not possible; use `sudo` in the terminal.
 
 Each time it is opened, the alerts tell it, and the audit log keeps when and by whom. What you type is not written down. It closes with the page, or after 30 minutes
 without typing (`idleMinutes`). It works on the server's own dashboard only, also through the viewer, but not through a hub or on the phone, and the AI cannot use
-it. Behind a proxy of your own, switch its buffering off for `/api/terminal`; for nginx, Guardkeep does that itself.
+it. Behind a proxy of your own, switch its buffering off for `/api/terminal`; for nginx, Quibbon does that itself.
 
 ## New ways into the server
 
-On Linux, Guardkeep remembers who can come in: accounts, administrators, SSH keys, sudo rules, and TCP ports that other machines can reach. What is
+On Linux, Quibbon remembers who can come in: accounts, administrators, SSH keys, sudo rules, and TCP ports that other machines can reach. What is
 there at its first start counts as known, so look through it once: ask on the dashboard "Who can sign in here, and which ports are open?"
 
 Everything that is added later is reported within some minutes. Only you know whether it was intended, so the report always comes with that
-question, on the dashboard and in Telegram. Approve it, and Guardkeep does not ask again. If it was not you, these actions help. They always ask,
+question, on the dashboard and in Telegram. Approve it, and Quibbon does not ask again. If it was not you, these actions help. They always ask,
 and "Undo" on the dashboard takes them back:
 
 | Action | What it does | What it refuses |
 |---|---|---|
 | `lock_account` | nobody can sign in with the account, neither with a password nor with an SSH key | root, and the last administrator who can sign in |
 | `disable_ssh_key` | switches off one key of one account | the last key with which an administrator can sign in |
-| `close_port` | closes a port for other machines, also after a reboot. It needs `harness.firewall.enabled` | the ports of SSH, Guardkeep and Tailscale |
+| `close_port` | closes a port for other machines, also after a reboot. It needs `harness.firewall.enabled` | the ports of SSH, Quibbon and Tailscale |
 | `isolate_container` | takes a container off its networks, but lets it run for a later look | containers that use the network of the server itself |
 | `end_session` | ends one login session. This one has no undo | |
 
-Guardkeep looks for keys in `.ssh/authorized_keys` of each account, and not in other places that `sshd_config` may name. Set `monitor.security.ignorePorts`
+Quibbon looks for keys in `.ssh/authorized_keys` of each account, and not in other places that `sshd_config` may name. Set `monitor.security.ignorePorts`
 for ports that come and go, or `monitor.security.enabled` to `false`.
 
 ## Backups, updates, certificates and applications
 
-Guardkeep also watches what usually goes wrong unnoticed. Most of it needs no settings:
+Quibbon also watches what usually goes wrong unnoticed. Most of it needs no settings:
 
 | What | Problem | Settings |
 |---|---|---|
@@ -402,9 +402,9 @@ Guardkeep also watches what usually goes wrong unnoticed. Most of it needs no se
 | Numbers on a status page | above or below your limit | `monitor.values`, see [below](#status-pages-and-prometheus) |
 | Databases and other applications | what the kit measures | `kits` |
 
-Kits come with Guardkeep for PostgreSQL, MySQL, MariaDB, Redis with Valkey, and PM2. Those for databases look at connections, long queries, forgotten
+Kits come with Quibbon for PostgreSQL, MySQL, MariaDB, Redis with Valkey, and PM2. Those for databases look at connections, long queries, forgotten
 transactions, locks, memory, saving and replication, and can end one query after you approve it. The one for PM2 finds Node.js apps that were
-given up or start again and again, shows their logs, and can restart, reload and stop one app. `sudo guardkeep kits` shows which of them fit what runs on your
+given up or start again and again, shows their logs, and can restart, reload and stop one app. `sudo quibbon kits` shows which of them fit what runs on your
 server, ready to paste into the settings.
 
 Backups are a list, one entry for each job:
@@ -416,19 +416,19 @@ Backups are a list, one entry for each job:
 ]
 ```
 
-Each pattern in `files` needs a fresh file of its own, so a missing dump of one database is not hidden by the others. Guardkeep reads only names,
+Each pattern in `files` needs a fresh file of its own, so a missing dump of one database is not hidden by the others. Quibbon reads only names,
 sizes and dates, unless you ask for a test (next section). With `run`, the action `run_backup` can start it.
 
 ### Newer container images
 
-Twice a day, Guardkeep asks the publisher of each image whether the name that your container uses, such as `postgres:17`, means a newer image now. When
+Twice a day, Quibbon asks the publisher of each image whether the name that your container uses, such as `postgres:17`, means a newer image now. When
 one waits for 7 days, it proposes the update, without an AI and without tokens. Nothing is downloaded before you approve it.
 
 The new container gets the same settings, networks and volumes, also when Docker Compose made it. It has to keep running and pass its health check. If it does not, the old
-one comes back by itself. For 14 days, "Undo" on the page "Safety" brings back the old image, and Guardkeep does not propose that one again.
+one comes back by itself. For 14 days, "Undo" on the page "Safety" brings back the old image, and Quibbon does not propose that one again.
 
 - **The way back does not bring back old data.** A newer database may change its files so that the old one cannot read them. Have a fresh backup first.
-- Guardkeep refuses when an update would lose data that the container keeps inside itself instead of in a volume, or when another container uses its network.
+- Quibbon refuses when an update would lose data that the container keeps inside itself instead of in a volume, or when another container uses its network.
 - It keeps to the name that you chose. From `postgres:17` it never goes to 18, and a name with an exact version, such as `redis:8.0.3`, rarely gets anything newer.
 - Images that you build on the server, that need a login, or that belong to a cluster are not covered.
 
@@ -436,7 +436,7 @@ one comes back by itself. For 14 days, "Undo" on the page "Safety" brings back t
 
 ### Test whether a backup can be restored
 
-A dump can be fresh, large and useless. For dumps of PostgreSQL, MySQL and MariaDB, Guardkeep can restore the newest one every week and count what is in it.
+A dump can be fresh, large and useless. For dumps of PostgreSQL, MySQL and MariaDB, Quibbon can restore the newest one every week and count what is in it.
 It needs Docker. When you add a backup folder on the dashboard, choose the watched database it belongs to. In the settings file, it is:
 
 ```json
@@ -450,7 +450,7 @@ It needs Docker. When you add a backup folder on the dashboard, choose the watch
 be on the server already (`docker pull`).
 
 The dump goes into a new container that has no network, sees nothing else of the server, uses one processor and at most `memoryMb` (1024) of memory, and is
-deleted afterwards. Your database is not touched. It is no repair, so it also happens in a dry run. Guardkeep first checks that there is enough free memory
+deleted afterwards. Your database is not touched. It is no repair, so it also happens in a dry run. Quibbon first checks that there is enough free memory
 and disk, and stops when less than 1 GB of the disk is left.
 
 You hear about it when the file is damaged, the dump stops before its end, the database refuses something, or there are fewer rows than `minRows` (1) or than half
@@ -463,7 +463,7 @@ complete dump from one that was cut off. The AI and the log get only counts, or 
 
 ### Status pages and Prometheus
 
-Many applications publish numbers about themselves on a web page. Guardkeep can read one number from such a page and compare it with your limit:
+Many applications publish numbers about themselves on a web page. Quibbon can read one number from such a page and compare it with your limit:
 
 ```json
 "values": [
@@ -491,11 +491,11 @@ Many applications publish numbers about themselves on a web page. Guardkeep can 
 ```
 
 `freeGb` is a problem when less is free, which suits large disks. With `required`, you also hear when the disk is no longer mounted.
-`sudo guardkeep check` shows whether Guardkeep sees each of them.
+`sudo quibbon check` shows whether Quibbon sees each of them.
 
 ## Automations
 
-Guardkeep works at fixed times too, and sends a short report after each run:
+Quibbon works at fixed times too, and sends a short report after each run:
 
 ```json
 "automations": [
@@ -525,13 +525,13 @@ A server without Telegram sends its reports through the Telegram of its hub. To 
 
 ## Several servers
 
-Install Guardkeep on every server. One of them becomes the hub, whose dashboard shows them all: set `"hub": { "enabled": true }` there and
+Install Quibbon on every server. One of them becomes the hub, whose dashboard shows them all: set `"hub": { "enabled": true }` there and
 restart it. [Connect a server to a hub](docs/install.md#connect-a-server-to-a-hub) has the steps.
 
 Hub and servers talk over TLS, and each one accepts only the exact key of the other. This needs no VPN, SSH tunnel, domain or reverse proxy.
 Normally the hub calls the servers, so the hub can stay at home behind a router without an open port.
 
-`access` decides on each server what the hub may do. To change it, run `sudo guardkeep join-hub <id of the hub>` there again, with or without `--manage`:
+`access` decides on each server what the hub may do. To change it, run `sudo quibbon join-hub <id of the hub>` there again, with or without `--manage`:
 
 | `access` | The hub can |
 |---|---|
@@ -545,7 +545,7 @@ log lines, go to that LLM**. What it suggests always waits for your approval.
 
 **Security updates on several servers.** "Look for updates" on that page asks every server with `manage` what it would install. You choose the servers,
 and they follow one after the other. After each, the hub watches it for five minutes, and a new problem stops the rest. No server reboots by itself.
-This works on Debian and Ubuntu, and needs at least Guardkeep 0.12.0 on the servers.
+This works on Debian and Ubuntu, and needs at least Quibbon 0.12.0 on the servers.
 
 **One LLM for all servers.** A server that joins a hub uses the LLM of the hub, unless it has one of its own. It still finds problems with its
 own rules, runs the checks itself, and keeps its incidents. The hub only gives the answers of the LLM. So the log lines that an investigation
@@ -582,7 +582,7 @@ The server checks the role for everything, on each way in. A new role counts at 
 page of each problem name who approved something.
 
 - **The token always works,** with the rights of an administrator. So nobody can be locked out, and you can create the first account. Whoever is root on the server can read it.
-- **A phone** can belong to an account, and then has its role: `sudo guardkeep add-phone NAME --for ACCOUNT`. Without one it may do all that phones can.
+- **A phone** can belong to an account, and then has its role: `sudo quibbon add-phone NAME --for ACCOUNT`. Without one it may do all that phones can.
 - **Telegram** too: set `account` in `telegram` to the name of an account. Without it, the chat may do everything.
 - **With a hub,** an account of the hub counts for all its servers, as far as each server lets the hub act. The dashboard of each server has accounts of its own.
 
@@ -614,52 +614,52 @@ Alerts can also go to e-mail and to any number of URLs. They only inform: you ap
 "webhooks": [
   { "name": "phone", "url": "https://ntfy.sh/a-long-secret-topic", "format": "ntfy" },
   { "name": "team", "url": "https://hooks.slack.com/services/...", "format": "slack" },
-  { "name": "home", "url": "http://homeassistant.local:8123/api/webhook/guardkeep", "format": "json" }
+  { "name": "home", "url": "http://homeassistant.local:8123/api/webhook/quibbon", "format": "json" }
 ]
 ```
 
 `format` is `slack`, `discord`, `ntfy` or `json`. With `json`, the receiver gets the fields `server`, `title`, `text`, `level` (`ok`, `warning` or
-`problem`) and `incident`. A webhook can have `headers`, such as `Authorization`. Put the password of the mailbox into `GUARDKEEP_EMAIL__PASSWORD`; the connection is always encrypted with
-STARTTLS, so port 465 does not work. `sudo guardkeep check` sends a test to each of them.
+`problem`) and `incident`. A webhook can have `headers`, such as `Authorization`. Put the password of the mailbox into `QUIBBON_EMAIL__PASSWORD`; the connection is always encrypted with
+STARTTLS, so port 465 does not work. `sudo quibbon check` sends a test to each of them.
 
 **Attacks** do not send a message each, because a public server is attacked all day long. They are on the dashboard, and once a day at 8:00 (the time of the
 server that sends it) one summary says how many there were. Only when somebody signs in after guessing passwords, you hear at once. "Each attack right away" under
 "Messages" of a server brings back a message for each.
 
 **Too many messages?** Under "Messages" of a server, the dashboard switches them off for a kind of problem, such as updates or websites. "No messages about
-this" on a problem does it for this one alone. Guardkeep still finds and investigates it, and shows it on the dashboard. It tells you when messages are switched off, and always when
+this" on a problem does it for this one alone. Quibbon still finds and investigates it, and shows it on the dashboard. It tells you when messages are switched off, and always when
 somebody signs in after an attack.
 
 Alerts name your server and describe its problems, and whoever runs the receiver can read them. A topic on ntfy.sh is open to everybody who knows its name.
 
 ## Develop
 
-You need the .NET 10 SDK, and [Node.js](https://nodejs.org) 22.18 or newer to build the dashboard. A server needs neither. This runs Guardkeep on your own computer, without installing it:
+You need the .NET 10 SDK, and [Node.js](https://nodejs.org) 22.18 or newer to build the dashboard. A server needs neither. This runs Quibbon on your own computer, without installing it:
 
 ```
-dotnet run --project src/Guardkeep -- guardkeep.json --setup   # writes settings that fit this machine; look through them
-dotnet run --project src/Guardkeep -- guardkeep.json
+dotnet run --project src/Quibbon -- quibbon.json --setup   # writes settings that fit this machine; look through them
+dotnet run --project src/Quibbon -- quibbon.json
 ```
 
-Open http://127.0.0.1:5088. The token is in the file that Guardkeep names when it starts. Set `dataPath` in the settings to a folder you may
-write to, because the default (`/var/lib/guardkeep`, `C:\ProgramData\guardkeep\data`) needs administrator rights.
+Open http://127.0.0.1:5088. The token is in the file that Quibbon names when it starts. Set `dataPath` in the settings to a folder you may
+write to, because the default (`/var/lib/quibbon`, `C:\ProgramData\quibbon\data`) needs administrator rights.
 
-`dotnet publish src/Guardkeep -r linux-x64` makes the package for a server, with its installer, in `publish/`. `linux-arm64` and `win-x64` work in the
+`dotnet publish src/Quibbon -r linux-x64` makes the package for a server, with its installer, in `publish/`. `linux-arm64` and `win-x64` work in the
 same way. The tests:
 
 ```
-dotnet test tests/Guardkeep.Tests        # about two minutes: with every change
-dotnet test tests/Guardkeep.ServerTests  # on real servers in containers, slow: not with every change
+dotnet test tests/Quibbon.Tests        # about two minutes: with every change
+dotnet test tests/Quibbon.ServerTests  # on real servers in containers, slow: not with every change
 ```
 
-The dashboard is in `src/Guardkeep.Web`, written in TypeScript with [Svelte](https://svelte.dev). `dotnet build` builds it too, and puts the
+The dashboard is in `src/Quibbon.Web`, written in TypeScript with [Svelte](https://svelte.dev). `dotnet build` builds it too, and puts the
 result into the program. The versions of its packages are fixed in `package-lock.json`, and none of them may run a script during the
 installation. To work on it without a server, with invented data:
 
 ```
 node docs/demo/serve.js                  # the dashboard at http://127.0.0.1:5099, as on a phone at /phone
-npm --prefix src/Guardkeep.Web run check # looks for mistakes in the types
-npm --prefix src/Guardkeep.Web test      # a second
+npm --prefix src/Quibbon.Web run check # looks for mistakes in the types
+npm --prefix src/Quibbon.Web test      # a second
 node docs/demo/check.js                  # opens every page and dialog in a browser, half a minute
 node docs/demo/shots.js                  # takes the pictures of this page again
 ```
@@ -673,7 +673,7 @@ the start of a container, the Docker engine does not work with Testcontainers; u
 
 ## License
 
-[AGPL-3.0](LICENSE). You may use, change and share Guardkeep. If you distribute it, or let others use a changed version over a
+[AGPL-3.0](LICENSE). You may use, change and share Quibbon. If you distribute it, or let others use a changed version over a
 network, you must offer them the source code under the same license. The dashboard links to it: set `RepositoryUrl` in `Directory.Build.props` to
 the address of your version. The packages also contain .NET, a library for QR codes, xterm.js, Svelte, Bits UI and the font Inter, with their licenses in the folder `licenses`.
 

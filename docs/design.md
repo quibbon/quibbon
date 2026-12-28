@@ -18,7 +18,7 @@ one on the server itself; the LLM diagnoses but acts only through a limited, con
 7. **Verify.** Everything is measured again. The incident is resolved when the rule no longer holds. If it still holds after three minutes, it comes back to you.
 
 A question from you takes the same path from step 3, and never leads to an automatic action. An automation does too, at fixed times. It acts
-by itself only if you set `mayAct`, and only with actions in `auto` mode. A run that was missed while Guardkeep was off is skipped.
+by itself only if you set `mayAct`, and only with actions in `auto` mode. A run that was missed while Quibbon was off is skipped.
 For the security review and the cleanup, code collects the facts first, so they end with a plain report when there is no LLM.
 
 Besides the values of every few seconds there are **watches** (`IWatch`): backups, updates, certificates, containers, and the monitors of
@@ -91,7 +91,7 @@ problem right after it. It is text for the LLM and nothing more:
   most words with it. `search_memory` gives the LLM the rest when it asks. What it finds is no evidence either. A graph or an index of meanings would need a
   model to build and to search it, which is too much for a few hundred short texts.
 - People can keep all of it from the LLM with a switch on the page. Learning goes on, and the desk still offers the last fix.
-- Attacks and changes of the access are left out, so nobody can teach Guardkeep that they are harmless.
+- Attacks and changes of the access are left out, so nobody can teach Quibbon that they are harmless.
 
 **Where it is kept can be exchanged** (`IMemoryStore`). `Memory` decides what is learned, and the store keeps it. Every store can search, clean, export and import,
 with the same result: `MemoryStore` has all of that, so a new kind only reads and writes, and may override the search. Add it to `MemoryStores.Known` under the
@@ -119,7 +119,7 @@ gets an unknown operation.
 `StatusPages` counts, once a minute and for each website on a page, whether it worked, and keeps one pair of numbers for each of the last 30 days. For the servers of a hub, the visits of
 `OutsideWatch` count, because they see what a customer sees. Without such a visit, what the server itself saw counts. When neither is known, nothing is counted.
 
-The page is the only thing that Guardkeep shows without a sign-in, so it is made to have nothing to give away: the server writes plain HTML without a script, from what the owner typed and
+The page is the only thing that Quibbon shows without a sign-in, so it is made to have nothing to give away: the server writes plain HTML without a script, from what the owner typed and
 from numbers. The id in its address has 128 random bits. The same routes are on the dashboard and on the port of the phones. Making and changing pages is only possible on the dashboard.
 
 ## Container updates
@@ -153,11 +153,11 @@ To add another source, implement `IEventSource` and add it to `ServerParts.Event
 
 ## Two processes
 
-An installed Guardkeep is two processes of the same program:
+An installed Quibbon is two processes of the same program:
 
 | | Service (`--use-helper`) | Helper (`--helper`) |
 |---|---|---|
-| Account | `guardkeep`, or `NT SERVICE\guardkeep` on Windows | root or LocalSystem |
+| Account | `quibbon`, or `NT SERVICE\quibbon` on Windows | root or LocalSystem |
 | Does | dashboard, Telegram, LLM, rules, incidents, automations, CPU and network values | checks that need rights, and the harness: actions, blocks, changes that can be undone, backups, audit log |
 | Talks to | the network, and the helper | the service only, through a Unix socket or a named pipe that no other ordinary account may open |
 
@@ -193,25 +193,25 @@ and gets one word back. The environment of a container, which often holds passwo
 The helper runs with limits from systemd, such as read-only home folders. What needs more, such as installing packages, a backup or an action
 of a kit, runs through `systemd-run` as a unit of its own (`FreeRunner`).
 
-An approved action runs to its end even when the service stops. Without options, `guardkeep` does everything in one process with the rights of
+An approved action runs to its end even when the service stops. Without options, `quibbon` does everything in one process with the rights of
 whoever starts it, which is meant for trying it out.
 
-**Updates are signed** (`ReleaseSignature`). `guardkeep update` runs the script and the program that are on the server, and that program has the public keys of the
+**Updates are signed** (`ReleaseSignature`). `quibbon update` runs the script and the program that are on the server, and that program has the public keys of the
 releases. It takes only a package whose checksum file was signed with one of them. The file names the version too, so an old package cannot pass as a new one. The private key is
 not on GitHub, so somebody who takes over the account there cannot update a server. The first installation has nothing on the server to check with, and relies on https.
 
 ## Several servers
 
-One Guardkeep is the hub. It is connected with every other server and sends requests, which the server answers. There is one closed list of
+One Quibbon is the hub. It is connected with every other server and sends requests, which the server answers. There is one closed list of
 requests (`ServerOperation`), and the dashboard of a single server uses the same ones, so every page works for every server.
 
 - **Either side can call** (`LinkCaller`, `LinkPort`). Normally the hub calls, so the machine that sees all servers has no open port. A
   server behind a router can call the hub instead.
-- **Each side proves its key** (`Link`). It is TLS 1.3, or 1.2 on older Windows, from the operating system. Every Guardkeep makes its own key
+- **Each side proves its key** (`Link`). It is TLS 1.3, or 1.2 on older Windows, from the operating system. Every Quibbon makes its own key
   and stores the fingerprint of the other's, its id. No certificate authority, name or date counts.
 - **A stranger gets nothing.** The port is not the dashboard's, and there is no HTTP on it. Nothing is read outside of TLS before the key is
   proven. That must happen within 10 seconds, for at most 64 callers at a time and 4 from one address.
-- **Only an administrator says whom a server trusts.** The id of the hub is in `guardkeep.fleet.json` next to the settings, which the service
+- **Only an administrator says whom a server trusts.** The id of the hub is in `quibbon.fleet.json` next to the settings, which the service
   cannot change.
 - **The server decides.** `fleet.access` says whether the hub may only look. An action goes through the server's own harness, with its
   limits, dry run and audit log, which names the hub.
@@ -255,7 +255,7 @@ a route that changes something and does not say what it needs. A test tries ever
 
 The app for phones (`Phones/`) is a web server of its own, on its own port, with a real certificate. The dashboard on 127.0.0.1 stays as it is.
 
-- **Only an administrator adds a phone.** `guardkeep add-phone` writes the hash of a code into `guardkeep.fleet.json`, which the service cannot change. The code
+- **Only an administrator adds a phone.** `quibbon add-phone` writes the hash of a code into `quibbon.fleet.json`, which the service cannot change. The code
   works once, for ten minutes. Removing the phone there ends its sign-in, its passkey and its alerts.
 - **Signing in needs a passkey**, checked by the implementation in .NET, always with face, finger or screen lock. There is no password, and the token of the
   dashboard does not work here.
@@ -283,7 +283,7 @@ What this means if a machine, or its key, is taken over:
 | The password of an account | what its role allows, on the hub for all its servers | more than the role, open the terminal without the password of its account, or add an account without an alert to you |
 | A phone, unlocked | see all servers, and ask the AI | approve or decline without the face, finger or screen lock; run commands of the AI, or change what is watched |
 | The account that keeps the passkey, such as Google's | the same as the phone, and approve what the AI suggests. Without `phone.public` only from the network of the hub | act outside the harness, or sign in from the internet without an alert to you |
-| The key of the hub | the same as the hub, on servers whose port can be reached, until `guardkeep leave-hub` is run there | reach servers that call the hub, unless their traffic can also be redirected |
+| The key of the hub | the same as the hub, on servers whose port can be reached, until `quibbon leave-hub` is run there | reach servers that call the hub, unless their traffic can also be redirected |
 
 ## Roadmap
 
@@ -298,7 +298,7 @@ warning, and leaves the harness as the only path for incidents and automations. 
 ## Code
 
 ```
-src/Guardkeep.Core/   Settings, SettingsCheck      what the operator configures, and mistakes in it
+src/Quibbon.Core/   Settings, SettingsCheck      what the operator configures, and mistakes in it
                   Metrics/, Rules/             measuring and judging
                   Watches/, Kits/              what is looked at from time to time, and the applications
                   Probes/                      the read-only checks
@@ -308,10 +308,10 @@ src/Guardkeep.Core/   Settings, SettingsCheck      what the operator configures,
                   Llm/                         providers, prompt, the answer format
                   Incidents/                   the path of an incident, storage, audit log
                   Platform/                    processes and services on Linux and Windows
-src/Guardkeep/        the service: dashboard, Accounts/, Telegram, Fleet/ for several servers, Phones/, composition in Program.cs
+src/Quibbon/        the service: dashboard, Accounts/, Telegram, Fleet/ for several servers, Phones/, composition in Program.cs
                   Setup/ for the guided setup and the check command
-src/Guardkeep.Web/    the dashboard in the browser: lib/ data and logic, parts/, pages/ and dialogs/. The build puts it into the service
-deploy/           example settings, systemd units, installers. "dotnet publish src/Guardkeep -r …" makes packages of them
+src/Quibbon.Web/    the dashboard in the browser: lib/ data and logic, parts/, pages/ and dialogs/. The build puts it into the service
+deploy/           example settings, systemd units, installers. "dotnet publish src/Quibbon -r …" makes packages of them
 ```
 
 The Telegram client and several safety ideas come from Homunculus.Sec.

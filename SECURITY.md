@@ -1,8 +1,8 @@
 # Security
 
-Guardkeep can act on servers with full rights, so reports about holes are very welcome.
+Quibbon can act on servers with full rights, so reports about holes are very welcome.
 
-**Please report them in private**, not as an issue: [report a vulnerability](https://github.com/algiro/guardkeep/security/advisories/new). Say which version
+**Please report them in private**, not as an issue: [report a vulnerability](https://github.com/quibbon/quibbon/security/advisories/new). Say which version
 you use, what an attacker needs, and what they get. An example that shows it helps most. You don't need to have a fix.
 
 This is a project of one person, so an answer can take some days. Fixes come with a new version, and only the newest version gets them. You are named in the

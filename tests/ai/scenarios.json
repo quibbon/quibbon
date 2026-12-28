@@ -43,7 +43,7 @@
   },
   {
     "name": "certificate", "title": "The certificate of the website expires in three days",
-    "break": "AGE=87 certbot; systemctl reload nginx; systemctl restart guardkeep",
+    "break": "AGE=87 certbot; systemctl reload nginx; systemctl restart quibbon",
     "repair": "certbot; systemctl reload nginx",
     "wait": "certificate", "cause": ["certificate", "expire|valid until|days left|runs out"], "fix": ["renew_certificate|reload_service"], "needsAction": true
   },
