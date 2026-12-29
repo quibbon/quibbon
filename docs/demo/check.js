@@ -102,6 +102,7 @@ async function checkEntrance(browser, wrong) {
       await page.goto(`${base}/clients#fleet`);
       await page.getByText('Your access has ended.').waitFor();
       if (await page.getByText('shop').count() > 0) say('a server is shown after the end');
+      if (await page.getByText('0 of 0').count() > 0) say('the ended page counts servers');
       await look('ended');
     } catch (e) { say(e.message.split('\n')[0]); }
     await context.close();

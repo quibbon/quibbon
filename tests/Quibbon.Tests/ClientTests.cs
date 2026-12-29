@@ -86,7 +86,7 @@ public partial class FleetTests
         using var mia = await SignInAsync(url, "mia", miller);
         var routes = _running.OfType<WebApplication>().Single().Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText!.TrimStart('/').StartsWith("api/", StringComparison.Ordinal)).SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => (Method: m, Route: "/" + e.RoutePattern.RawText!.Trim('/')))).ToList();
-        string[] open = ["/api/login", "/api/invited", "/api/join", "/api/where/{id}"], own = ["/api/me", "/api/me/password", "/api/logout", "/api/servers"];
+        string[] open = ["/api/login", "/api/invited", "/api/join", "/api/where/{id}"], own = ["/api/me", "/api/me/password", "/api/me/log", "/api/logout", "/api/servers"];
         var ofServers = routes.Where(r => r.Route.StartsWith("/api/servers/{server}/", StringComparison.Ordinal)).ToList();
         Assert.That(ofServers, Has.Count.GreaterThan(30));
 

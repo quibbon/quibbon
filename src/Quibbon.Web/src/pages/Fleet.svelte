@@ -25,13 +25,15 @@
   const figures = $derived(([['Highest CPU', 'cpu'], ['Highest memory', 'memory'], ['Fullest disk', 'fullestDisk']] as const).map(([name, key]) => ({ name, key, card: worst(key) })));
   let group = $state('');
   const shown = $derived(inGroups().filter(([name]) => group === '' || name === group || (group === '-' && name === '')).flatMap(([, list]) => list));
+  const hasEnded = $derived(app.me?.access?.hasEnded === true);
   const notes = (s: Card) => [s.updateNotice, s.online && !app.isClient && s.version && s.version !== app.version ? `version ${s.version}, the hub has ${app.version}` : null].filter(Boolean);
 </script>
 {#if !isPhone}
-  <div class="head"><div><h1>Overview</h1><p class="about">{connected} of {count(servers.length, 'server')} connected, {app.say(waiting.length === 0 ? 'nothing needs you' : waiting.length === 1 ? '1 problem needs you' : `${waiting.length} problems need you`)}</p></div>
+  <div class="head"><div><h1>Overview</h1>{#if !hasEnded}<p class="about">{connected} of {count(servers.length, 'server')} connected, {app.say(waiting.length === 0 ? 'nothing needs you' : waiting.length === 1 ? '1 problem needs you' : `${waiting.length} problems need you`)}</p>{/if}</div>
     {#if app.isAdmin}<div class="row"><button type="button" onclick={() => open(Groups)}>{isGrouped() ? 'Change groups' : 'Put servers in groups'}</button><button type="button" onclick={() => open(AddServer)}><Icon name="plus" />Add a server</button></div>{/if}</div>
 {:else}<h1 class="unseen">Servers</h1>{/if}
-{#if app.me?.access?.hasEnded}<MyAccess />{:else if app.isClient && servers.length === 0}<section class="card"><div class="body"><p>There are no servers for you here yet.</p><p class="quiet">Whoever runs this {product} adds them. They appear here by themselves.</p></div></section>{/if}
+{#if hasEnded}<MyAccess />{:else if app.isClient && servers.length === 0}<section class="card"><div class="body"><p>There are no servers for you here yet.</p><p class="quiet">Whoever runs this {product} adds them. They appear here by themselves.</p></div></section>{/if}
+{#if !hasEnded}
 <Urgent list={waiting} />
 {#if !isPhone}
   <section class="card figures" aria-label="In short">
@@ -61,3 +63,4 @@
 {#if others.length > 0}<section class="card"><header><h2>Also open</h2><a class="text" href={link('fleet', 'problems')}>All problems</a></header><div class="body"><Problems list={others.slice(0, 6)} isNamed /></div></section>{/if}
 <div class="pair even"><Websites />{#if !isPhone}<LatestChanges />{/if}</div>
 {#if app.isClient}<Tokens {servers} />{:else}<div class="pair"><Tokens {servers} /><Updates run={app.fleet.updates} /></div>{/if}
+{/if}
