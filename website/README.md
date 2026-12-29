@@ -30,7 +30,47 @@ The page says "full in about 9 days" about the disk. That is what the demo shows
 - [ ] https://github.com/quibbon/quibbon is public, and the installation from there works, because the page says that the program is available now.
 - [ ] DNS: quibbon.com and www.quibbon.com point to the server.
 - [ ] The certificate for both names is there and renews by itself.
-- [ ] `README.md` and `pictures.js` are not uploaded. The pages do not need them.
+
+## Put it on a server
+
+`deploy/deploy.sh` copies the pages and the files for nginx, as root through SSH. It leaves out this file, `pictures.js` and `deploy`, and refuses while a page has a marked gap. On Windows, run it
+in WSL. The server needs nginx 1.25.1 or newer and certbot.
+
+Once, on a new server:
+
+1. `website/deploy/deploy.sh root@SERVER --nginx`
+2. On the server, remove the default page and answer port 80:
+   ```
+   rm /etc/nginx/sites-enabled/default
+   ln -s ../sites-available/quibbon-http /etc/nginx/sites-enabled/
+   nginx -t && systemctl reload nginx
+   ```
+3. If certbot renews another certificate there with `--standalone`, port 80 is now taken, and that renewal would fail. Give its name a file like `deploy/nginx/acme-only.example`, then:
+   ```
+   certbot reconfigure --cert-name care.example.com --webroot -w /var/www/acme
+   certbot renew --dry-run
+   ```
+
+To go online, when the list above is done and both names point to the server:
+
+1. The certificate. For the first one, certbot asks for an e-mail address and to accept the terms of Let's Encrypt:
+   ```
+   certbot certonly --webroot -w /var/www/acme -d quibbon.com -d www.quibbon.com --deploy-hook 'systemctl reload nginx'
+   ```
+2. The pages: `website/deploy/deploy.sh root@SERVER`
+3. On the server:
+   ```
+   ln -s ../sites-available/quibbon.com /etc/nginx/sites-enabled/
+   nginx -t && systemctl reload nginx
+   certbot renew --dry-run
+   ```
+4. From another computer: `curl -I https://quibbon.com` gives 200, `http://quibbon.com` and `https://www.quibbon.com` lead there, and the pages open on a phone without Wi-Fi.
+
+Later changes need only step 2. `deploy.sh root@SERVER --back` returns to the version before.
+
+**app.quibbon.com on the same server.** Quibbon ends TLS itself and must see the address of the caller. So that both names can share port 443, nginx has to pass the connection on by its name (`stream` with
+`ssl_preread`) with the PROXY protocol, and Quibbon has to understand that protocol. It does not yet. The website then listens on 127.0.0.1:8443, with the PROXY protocol too, or its log has the wrong
+addresses. Until then, the address for clients needs another port or another server.
 
 ## Before the hosted version opens
 

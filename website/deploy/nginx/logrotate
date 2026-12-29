@@ -1,0 +1,14 @@
+# Goes to /etc/logrotate.d/quibbon.com. 13 old files and the one of today are 14 days, as the privacy page says.
+/var/log/nginx/quibbon.com/*.log {
+    daily
+    rotate 13
+    maxage 14
+    missingok
+    compress
+    delaycompress
+    create 0640 www-data adm
+    sharedscripts
+    postrotate
+        [ ! -s /run/nginx.pid ] || kill -USR1 "$(cat /run/nginx.pid)"
+    endscript
+}
