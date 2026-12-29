@@ -21,14 +21,16 @@ The page says "full in about 9 days" about the disk. That is what the demo shows
 
 ## Still open for the "coming soon" page
 
+It is online since 2026-12-29.
+
 - [ ] `legal.html`: the tax number and the full address with the street are missing. Ale gave the name and the town on 2026-12-29.
 - [ ] `privacy.html`: the provider of the mailbox behind ImprovMX is not named, and there is no fixed time after which messages are deleted.
 - [ ] Somebody who knows the law has read both pages. The privacy page names the legal basis and the rights, written without a lawyer.
-- [ ] The mailbox `quibbon@it-tudes.tech` exists and receives mail, and somebody answers. The address is in all three pages, also in the buttons.
+- [ ] The mailbox `quibbon@it-tudes.tech` receives mail, and somebody answers. The mail server accepts every address of the domain, so only a real message shows it. The address is in all three pages, also in the buttons.
 - [ ] The planned prices and "without tax" are confirmed.
 - [x] https://github.com/quibbon/quibbon is public, with a release to install, because the page says that the program is available now.
 - [x] DNS: quibbon.com and www.quibbon.com point to the server.
-- [ ] The certificate for both names is there and renews by itself.
+- [x] The certificate for both names is there and renews by itself. The test renewal passed on 2026-12-29.
 
 ## Put it on a server
 
