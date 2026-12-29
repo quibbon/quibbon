@@ -3,7 +3,7 @@
 It now says **"coming soon"**: the program can be used today, and the version that we host is not open yet. The page gets the reader to write to us. The reader is a developer, freelancer or agency with a few servers and no wish to run a hub.
 It will be at https://quibbon.com, and customers will sign in at https://app.quibbon.com.
 
-The texts for the opening of the hosted version are in commit d3249b5: `git show d3249b5:website/index.html`.
+The texts for the opening of the hosted version are in commit d3249b5, with the old prices: `git show d3249b5:website/index.html`.
 
 These are plain files: no build, no scripts, no cookies, nothing from other sites. To change a text, edit `index.html`.
 
@@ -27,7 +27,7 @@ It is online since 2026-12-29.
 - [ ] `privacy.html`: the provider of the mailbox behind ImprovMX is not named. Ale confirmed the text about how long messages are kept.
 - [ ] Somebody who knows the law has read both pages. The privacy page names the legal basis and the rights, written without a lawyer.
 - [ ] The mailbox `quibbon@it-tudes.tech` receives mail, and somebody answers. The mail server accepts every address of the domain, so only a real message shows it. The address is in all three pages, also in the buttons.
-- [x] "Planned prices, without tax" is confirmed by Ale (2026-12-29). The prices themselves can still change.
+- [x] Ale chose the planned prices on 2026-12-29: Starter 6.99 for 3 servers, Pro 14.99 for 10, Ultra 39.99 for 25, without tax. A year costs ten months. 30 days to try, and some AI use is included.
 - [x] https://github.com/quibbon/quibbon is public, with a release to install, because the page says that the program is available now.
 - [x] DNS: quibbon.com and www.quibbon.com point to the server.
 - [x] The certificate for both names is there and renews by itself. The test renewal passed on 2026-12-29.
@@ -85,12 +85,15 @@ On 2026-12-29 these points were open:
 - [ ] A security test shows that no customer reaches the servers of another.
 - [ ] The hosted hub accepts calls from servers (`acceptCalls`), as the page says.
 - [ ] We really update and back up the hub.
-- [ ] The AI that we can add is chosen, with its price and monthly limit, and the agreement with a customer names it.
-- [ ] Customers without this option cannot use the AI of the hosted hub. In 0.49.0 every connected server without an AI of its own uses it by default. A server can refuse that
+- [ ] It is measured what an investigation by the AI costs. Then Ale chooses the monthly amount, and the page says it.
+- [ ] A customer can enter one AI key for all their servers.
+- [ ] A plan can be tried for 30 days without a card, and it is decided what happens when they end.
+- [ ] The AI that we include and add is chosen, with its price and monthly limit, and the agreement with a customer names it.
+- [ ] Customers cannot use more AI of the hosted hub than their plan and what they added. In 0.49.0 every connected server without an AI of its own uses it by default. A server can refuse that
       (`llm.provider` is `none`), but the hub cannot decide it for one customer or server.
 - [ ] AI use can be limited for each customer and month. In 0.49.0 there is only `hub.maxAnswersPerHour`: one number that counts for every server.
-- [ ] The number of servers of a customer can be limited to the plan: 10 for Pro, 50 for Ultra.
-- [ ] There is a way to pay and to send invoices.
+- [ ] The number of servers of a customer can be limited to the plan: 3 for Starter, 10 for Pro, 25 for Ultra.
+- [ ] There is a way to pay by the month and by the year, in euros and US dollars, and to send invoices.
 - [ ] The prices and the words "Prices without tax" are confirmed, also for customers who are not companies.
 - [ ] The version that customers get is published at https://github.com/quibbon/quibbon.
 - [ ] The limits under "Your server has the last word" still fit the code (`Server.CallAsync`, `Harness.Choose`, `FleetLink.HandleAsync`).
