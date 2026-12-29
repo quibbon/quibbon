@@ -24,16 +24,18 @@ public partial class FleetTests
         public async Task<ServerResponse> CallAsync(ServerRequest request, CancellationToken cancellation) => Before?.Invoke(request) ?? await inner.CallAsync(request, cancellation);
     }
 
-    private static Proposal FixOf(string id, string action, params (string, string)[] arguments) => new(id, action, Args.Of(arguments), $"Reason of {id}", FixText, "");
+    private static Proposal FixOf(string id, string action, params (string, string)[] arguments) => new(id, action, Args.Of(arguments), "It is down.", FixText, "");
 
     private static bool IsText(JsonNode? node, string text) => (string?)node == text;
 
     /// <summary>Replaces the server "bikes" with one that has these proposals.</summary>
-    private (Staged Server, FakeServices Services) Stage(Care care, params Proposal[] proposals)
+    private (Staged Server, FakeServices Services) Stage(Care care, params Proposal[] proposals) => StageAs(care, "bikes", proposals);
+
+    private (Staged Server, FakeServices Services) StageAs(Care care, string name, params Proposal[] proposals)
     {
         var (server, services, _) = Machine($"staged-{Guid.NewGuid():N}", "bikes-shop", "manage", proposals.Length > 0 ? proposals : [FixOf("p1", "restart_service", ("service", "bikes-shop")), FixOf("p2", "restart_service", ("service", "bikes-shop"))]);
         var staged = new Staged(server);
-        care.Hub.Put(new Member("bikes", staged, Peer.Parse(Key("bikes").Id)) { Summary = server.Summary(), LastSeen = _clock.Now });
+        care.Hub.Put(new Member(name, staged, care.Hub.Find(name)!.Peer) { Summary = server.Summary(), LastSeen = _clock.Now });
         return (staged, services);
     }
 
@@ -296,6 +298,21 @@ public partial class FleetTests
         var ofSecond = await FreshAsync(second);
         ofSecond["shown"] = shown.DeepClone();
         Assert.That(await SendAsync(mia, $"{OwnFix}/approve", ofSecond), Is.EqualTo(HttpStatusCode.Forbidden), "signed for another fix");
+        // The same fix with the same words, for another problem and on another server of the same client.
+        var (one, _) = Stage(care);
+        var (two, ofTwo) = StageAs(care, "law", FixOf("p1", "restart_service", ("service", "bikes-shop")));
+        care.Hub.SetClient("law", null);
+        Assert.That(care.Hub.SetClient("law", care.Miller), Is.True);
+        one.Before = request => request is { Operation: ServerOperation.Incident, Name: "i2" } ? one.CallAsync(new ServerRequest(ServerOperation.Incident, "i1"), default).GetAwaiter().GetResult() : null;
+        shown = await ShownAsync(mia, OwnFix);
+        foreach (var fix in new[] { OwnFix.Replace("i1", "i2", StringComparison.Ordinal), OwnFix.Replace("bikes", "law", StringComparison.Ordinal) })
+        {
+            using var elsewhere = await ConfirmAsync(mia, fix, "approve", shown);
+            Assert.That(await SendAsync(mia, $"{OwnFix}/approve", await SignedAsync(mia, elsewhere, shown)), Is.EqualTo(HttpStatusCode.Forbidden), fix);
+        }
+
+        Assert.That(ofTwo.Restarted, Is.Empty);
+        (_, services) = Stage(care);
         Assert.That(await SendAsync(max, $"{OwnFix}/approve", await FreshAsync()), Is.EqualTo(HttpStatusCode.Forbidden), "sent by somebody else");
         Assert.That(await SendAsync(mia, $"{OwnFix}/approve", await SignedAsync(mia, await ConfirmAsync(mia, OwnFix), shown, max.Own)), Is.EqualTo(HttpStatusCode.Forbidden), "signed by somebody else");
         var swapped = await FreshAsync();

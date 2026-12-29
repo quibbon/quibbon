@@ -8,7 +8,7 @@ name, address, *what = sys.argv[1:]
 host, port = (name.split(':') + ['443'])[:2]
 kept = '/root/passkey.json'
 trust = ssl.create_default_context(cafile='/etc/quibbon/clients.crt')
-connection = http.client.HTTPSConnection(host, context=trust)
+connection = http.client.HTTPSConnection(host, int(port), context=trust)
 connection.sock = trust.wrap_socket(socket.create_connection((address, int(port)), timeout=20), server_hostname=host)
 
 
