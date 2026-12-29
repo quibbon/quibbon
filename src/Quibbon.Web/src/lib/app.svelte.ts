@@ -55,6 +55,10 @@ class App {
 export const app = new App();
 
 export const cardOf = (name: string) => app.fleet.servers.find(s => s.name === name);
+/** The clients that have a server. */
+export const clientsNow = () => [...new Map(app.fleet.servers.flatMap(s => s.client ? [[s.client.id, s.client] as const] : [])).values()];
+/** Whose servers a question is about, that names no server. */
+export const whose = (client = '') => client ? `the servers of ${clientsNow().find(c => c.id === client)?.name ?? 'a client'}` : clientsNow().length > 0 ? 'your own servers' : 'all servers';
 export const nameOf = (server: string) => server === 'fleet' ? 'all servers' : cardOf(server) ? labelOf(cardOf(server)!) : server;
 export const isManaged = (name: string) => name === 'fleet' || cardOf(name)?.managed === true;
 /** To ask the AI, and to decide on proposals. */

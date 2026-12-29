@@ -45,10 +45,10 @@ export async function ignore(server: string, list: Problem[]) {
   if (isYes) await act(server, '/incidents/ignore', JSON.stringify(list.map(i => i.id)));
 }
 
-/** Asks the AI something new. @returns Why it did not work, or nothing. */
-export async function askAi(server: string, text: string): Promise<string> {
+/** Asks the AI something new. client: with a question about several servers, the id of the client that has them. Empty: those of the team. @returns Why it did not work, or nothing. */
+export async function askAi(server: string, text: string, client = ''): Promise<string> {
   try {
-    const response = await call(on(server, '/incidents'), { text });
+    const response = await call(on(server, '/incidents'), { text, client });
     if (!response.ok) return await message(response);
     go(linkTo(server, (await response.json()).id));
     return '';

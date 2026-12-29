@@ -19,6 +19,8 @@ export interface Card {
   name: string; group?: string; online: boolean; lastSeen: string; managed: boolean; problem?: string; version?: string; machine?: string; system?: string; dryRun?: boolean;
   cpu: number; memory: number; fullestDisk: number; os?: string; upSince?: string; diskFree?: number; networkIn?: number | null; networkOut?: number | null; trend?: number[];
   tokens?: Tokens | null; problems?: Problem[]; open: number; waiting: number; outside: OutsideSite[]; updateNotice?: string;
+  /** Whose it is, for the team. Nothing: the team. */
+  client?: { id: string; name: string } | null;
 }
 export type UpdateStep = 'waiting' | 'installing' | 'watching' | 'done' | 'failed' | 'notStarted';
 export interface UpdateRun { startedAt: string; finishedAt?: string | null; isStopping?: boolean; servers: { name: string; step: UpdateStep; text?: string }[] }
@@ -92,7 +94,8 @@ export interface Diagnosis { summary: string; cause?: string; severity?: string;
 export interface Entry { at: string; kind: string; title: string; text: string }
 /** effect: what it does, for somebody of a client who may decide on it. Without it, the team decides. */
 export interface Proposal { id: string; action: string; arguments?: Record<string, unknown>; preview: string; estimate?: string; reason: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'declined' | 'expired'; result?: string | null; helped?: boolean | null; effect?: string }
-export interface Incident extends Problem { entries: Entry[]; diagnosis?: Diagnosis | null; proposals: Proposal[]; tokens?: Use | null }
+/** client: the id of the client whose servers a question is about. */
+export interface Incident extends Problem { client?: string; entries: Entry[]; diagnosis?: Diagnosis | null; proposals: Proposal[]; tokens?: Use | null }
 
 export interface StatusSite { server: string; site: string; label: string }
 export interface StatusPage { id: string; title: string; note: string; sites: StatusSite[] }

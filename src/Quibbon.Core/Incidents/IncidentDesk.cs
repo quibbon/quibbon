@@ -21,6 +21,10 @@ public interface INotifier
     bool IsRecord => false;
 }
 
+/// <summary>What an investigation can look at and propose.</summary>
+/// <param name="Subject">Tells the LLM what is looked after, when it is not just this server.</param>
+public sealed record Scope(ProbeCatalog Probes, IHarness Harness, Func<string>? Subject);
+
 /// <summary>
 /// Takes an incident from the first alert to its end: queue, investigation by the LLM, proposals, approval, action, and the check by the
 /// rules whether it helped. Investigations run one at a time, which suits a local model.
@@ -28,8 +32,11 @@ public interface INotifier
 /// <param name="subject">Tells the LLM what is looked after, when it is not just this server.</param>
 /// <param name="modelFor">Another LLM for some incidents, or null for the usual one.</param>
 /// <param name="memory">Without one, every problem is new.</param>
-public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null, Func<Incident, ILanguageModel?>? modelFor = null)
+/// <param name="scopeOf">What some incidents have instead, or null for the usual.</param>
+public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null, Func<Incident, ILanguageModel?>? modelFor = null, Func<Incident, Scope?>? scopeOf = null)
 {
+    private Scope ScopeOf(Incident incident) => scopeOf?.Invoke(incident) ?? new Scope(probes, harness, subject);
+
     private static readonly TimeSpan VerifyFor = TimeSpan.FromMinutes(3);
 
     private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
@@ -84,10 +91,11 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
 
     /// <summary>A person asks something that is not about an open incident.</summary>
     /// <param name="overview">The state at that moment, which saves the LLM its first question.</param>
-    public Incident Ask(string question, string overview = "")
+    /// <param name="client">On a hub, whose servers it is about. Empty: those of the team.</param>
+    public Incident Ask(string question, string overview = "", string client = "")
     {
         question = Text.Clean(question).Trim();
-        var incident = Create(null, Text.OneLine(question, 80), new Entry(clock.GetUtcNow(), EntryKind.Person, "", question));
+        var incident = Create(null, Text.OneLine(question, 80), new Entry(clock.GetUtcNow(), EntryKind.Person, "", question)) with { Client = client };
         if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when you asked", overview));
         store.Add(incident);
         _queue.Writer.TryWrite(incident.Id);
@@ -150,7 +158,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         ActionResult result;
         try
         {
-            result = await harness.ExecuteAsync(proposal.Action, proposal.Arguments, proposal.Preview, ContextOf(taken), by, cancellation);
+            result = await ScopeOf(taken).Harness.ExecuteAsync(proposal.Action, proposal.Arguments, proposal.Preview, ContextOf(taken), by, cancellation);
         }
         catch (Exception e)
         {
@@ -184,7 +192,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         var (action, arguments) = range ? (BlockRangeAction.ActionName, new Dictionary<string, string> { ["range"] = source }) : (BlockAddressAction.ActionName, new Dictionary<string, string> { ["address"] = source });
         // For a range, a person may decide after one address, while the LLM has to see several.
         var choice = new Entry(clock.GetUtcNow(), EntryKind.Check, $"{by} chose what to block", source);
-        var plan = await harness.PlanAsync(action, arguments, ContextOf(incident.With(choice)), cancellation);
+        var plan = await ScopeOf(incident).Harness.PlanAsync(action, arguments, ContextOf(incident.With(choice)), cancellation);
         var proposal = new Proposal(RandomNumberGenerator.GetHexString(8, lowercase: true), action, arguments, $"Chosen by {by}.", plan.Preview, plan.Estimate);
         // The investigation would take back what is added meanwhile.
         if (store.TryUpdate(id, i => i.State is IncidentState.Queued or IncidentState.Investigating ? null : i.With(choice) with { Proposals = i.Proposals.Add(proposal) }) is null) throw new RejectedException("The AI is still looking at this. Try again when it is done.");
@@ -331,7 +339,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     {
         const string prefix = $"{WatchResult.KeyPrefix}{SecurityWatch.Name}:";
         if (incident.RuleKey?.StartsWith(prefix, StringComparison.Ordinal) != true) return incident;
-        var offered = (await PlanAsync([new SuggestedAction(AcceptChangeAction.ActionName, new Dictionary<string, string> { [AcceptChangeAction.Change] = incident.RuleKey[prefix.Length..] }, "Approve this only if you made the change yourself or expected it.")], ContextOf(incident), cancellation)).Proposals;
+        var offered = (await PlanAsync(harness, [new SuggestedAction(AcceptChangeAction.ActionName, new Dictionary<string, string> { [AcceptChangeAction.Change] = incident.RuleKey[prefix.Length..] }, "Approve this only if you made the change yourself or expected it.")], ContextOf(incident), cancellation)).Proposals;
         if (offered.Count == 0) return incident;
         return store.TryUpdate(incident.Id, i =>
         {
@@ -351,7 +359,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     private async Task<Incident?> OfferUpdateAsync(Incident incident, string key, CancellationToken cancellation)
     {
         var container = key[NewerImage.Length..];
-        var (proposals, rejections) = await PlanAsync([new SuggestedAction(UpdateContainerAction.ActionName, new Dictionary<string, string> { [UpdateContainerAction.Container] = container }, "The publisher offers a newer image.")], ContextOf(incident), cancellation);
+        var (proposals, rejections) = await PlanAsync(harness, [new SuggestedAction(UpdateContainerAction.ActionName, new Dictionary<string, string> { [UpdateContainerAction.Container] = container }, "The publisher offers a newer image.")], ContextOf(incident), cancellation);
         var diagnosis = new Diagnosis(incident.Entries.First(e => e.Kind == EntryKind.Problem).Text, "", "low")
         {
             Steps = rejections.Count == 0 ? [] : [new ManualStep($"Quibbon cannot update it. {string.Join(' ', rejections)} To hear no more about its image, add {container} to monitor.containers.ignoreImages in the settings.", "")],
@@ -375,7 +383,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         var fixes = RememberedFor(incident);
         if (fixes.Count == 0) return incident;
         var suggestions = fixes.Select(f => new SuggestedAction(f.Action, f.Arguments, $"The last time, this problem was gone after it. In all, it helped {f.Helped} of {f.Helped + f.Failed} times. No AI has looked at the problem of now, so check whether it fits.")).ToList();
-        var offered = (await PlanAsync(suggestions, ContextOf(incident), cancellation)).Proposals;
+        var offered = (await PlanAsync(harness, suggestions, ContextOf(incident), cancellation)).Proposals;
         if (offered.Count == 0) return incident;
         return store.TryUpdate(incident.Id, i =>
         {
@@ -398,8 +406,11 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
 
     private async Task<Incident?> DiagnoseAsync(string id, bool askLlm, CancellationToken cancellation)
     {
-        var (checks, actions) = (probes.All, harness.Available);
-        var system = Prompt.System(checks, actions, subject?.Invoke());
+        if (store.Find(id) is not { } about) return null;
+        // For all of the investigation, also when a person joins it later.
+        var scope = ScopeOf(about);
+        var (checks, actions) = (scope.Probes.All, scope.Harness.Available);
+        var system = Prompt.System(checks, actions, scope.Subject?.Invoke());
         // The server's state is a moment old at most, so the same check again would only cost time. Small models like to go in circles.
         var done = new HashSet<string>();
         var circling = false;
@@ -408,7 +419,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             foreach (var (check, arguments) in firstChecks.For(rule))
             {
                 done.Add(Describe(check, arguments));
-                Append(id, await CheckAsync(check, arguments, "", cancellation));
+                Append(id, await CheckAsync(scope, check, arguments, "", cancellation));
             }
 
         if (store.Find(id) is { RuleKey: { } key, Diagnosis: null } newer && NeedsNoLlm(key) && !newer.Entries.Any(e => e.Kind == EntryKind.Person)) return await OfferUpdateAsync(newer, key, cancellation);
@@ -422,7 +433,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             var mustConclude = left == 1 || circling;
             var schema = NextStep.Schema(checks, actions, mustConclude);
             var its = modelFor?.Invoke(incident) ?? model;
-            var request = new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(its.ContextTokens, system, schema)), schema) { IsLast = mustConclude };
+            var request = new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(its.ContextTokens, system, schema)), schema) { IsLast = mustConclude, Owner = incident.Client };
             var answer = await its.AnswerAsync(request, cancellation);
             var use = TokenCount.Of(request, answer);
             tokens?.Add(use);
@@ -455,12 +466,12 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                     continue;
                 }
 
-                var result = await CheckAsync(check, arguments, step.LookingFor, cancellation);
+                var result = await CheckAsync(scope, check, arguments, step.LookingFor, cancellation);
                 Append(id, unknown && result.Kind == EntryKind.Check ? result with { Text = $"({note}this is all of it.)\n{result.Text}" } : result);
                 continue;
             }
 
-            var (proposals, rejections) = await PlanAsync(step.Actions, ContextOf(incident), cancellation);
+            var (proposals, rejections) = await PlanAsync(scope.Harness, step.Actions, ContextOf(incident), cancellation);
             // Who hears the same twice and does not change it will not do so the third time. The rest of the answer counts then.
             var news = rejections.Where(told.Add).ToList();
             if (left > 1 && news.Count > 0)
@@ -484,7 +495,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         foreach (var (check, arguments) in firstChecks.ForRoutine(run.Kind))
         {
             var description = Describe(check, arguments);
-            if (done.Add(description) && !run.Entries.Any(e => e.Kind == EntryKind.Check && e.Title == description)) Append(run.Id, await CheckAsync(check, arguments, "", cancellation));
+            if (done.Add(description) && !run.Entries.Any(e => e.Kind == EntryKind.Check && e.Title == description)) Append(run.Id, await CheckAsync(ScopeOf(run), check, arguments, "", cancellation));
         }
 
         const string title = "what cleaning up would free";
@@ -498,7 +509,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     {
         var targets = harness.Available.FirstOrDefault(a => a.Name == Routine.CleanAction)?.Parameters.First(p => p.Name == Routine.CleanTarget).Choices ?? [];
         var suggestions = targets.Select(t => new SuggestedAction(Routine.CleanAction, new Dictionary<string, string> { [Routine.CleanTarget] = t }, "The settings list this as safe to clean.")).ToList();
-        return (await PlanAsync(suggestions, ContextOf(run), cancellation)).Proposals;
+        return (await PlanAsync(harness, suggestions, ContextOf(run), cancellation)).Proposals;
     }
 
     /// <summary>Ends a run of a routine without the LLM: with the facts, and with the cleanups that the settings know.</summary>
@@ -511,11 +522,11 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                 .With(new Entry(clock.GetUtcNow(), EntryKind.Diagnosis, "", $"{Routine.Report(i)}\n\n{note}"))));
     }
 
-    private async Task<Entry> CheckAsync(string check, IReadOnlyDictionary<string, string> arguments, string lookingFor, CancellationToken cancellation)
+    private async Task<Entry> CheckAsync(Scope scope, string check, IReadOnlyDictionary<string, string> arguments, string lookingFor, CancellationToken cancellation)
     {
         try
         {
-            var output = await probes.RunAsync(check, arguments, cancellation);
+            var output = await scope.Probes.RunAsync(check, arguments, cancellation);
             return new Entry(clock.GetUtcNow(), EntryKind.Check, $"{Describe(check, arguments)}{(lookingFor.Length > 0 ? $", to find out: {lookingFor}" : "")}", output);
         }
         catch (RejectedException e)
@@ -524,7 +535,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         }
     }
 
-    private async Task<(List<Proposal> Proposals, List<string> Rejections)> PlanAsync(IReadOnlyList<SuggestedAction> suggestions, ActionContext context, CancellationToken cancellation)
+    private static async Task<(List<Proposal> Proposals, List<string> Rejections)> PlanAsync(IHarness by, IReadOnlyList<SuggestedAction> suggestions, ActionContext context, CancellationToken cancellation)
     {
         var proposals = new List<Proposal>();
         var rejections = new List<string>();
@@ -532,7 +543,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         {
             try
             {
-                var plan = await harness.PlanAsync(suggestion.Action, suggestion.Arguments, context, cancellation);
+                var plan = await by.PlanAsync(suggestion.Action, suggestion.Arguments, context, cancellation);
                 if (proposals.Any(p => p.Preview == plan.Preview)) continue;
                 proposals.Add(new Proposal(RandomNumberGenerator.GetHexString(8, lowercase: true), suggestion.Action, suggestion.Arguments, suggestion.Reason, plan.Preview, plan.Estimate));
             }

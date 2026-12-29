@@ -97,6 +97,9 @@ public sealed record Incident(string Id, string? RuleKey, string Title, DateTime
 {
     public IncidentState State { get; init; } = IncidentState.Queued;
 
+    /// <summary>On a hub: the client whose servers a question is about. Empty: those of the team.</summary>
+    public string Client { get; init; } = "";
+
     /// <summary>The automation that started it, if one did.</summary>
     public string? Automation { get; init; }
 

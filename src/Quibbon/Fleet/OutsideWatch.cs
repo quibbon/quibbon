@@ -14,7 +14,7 @@ public sealed record OutsideStatus(string Name, bool? IsUp, int LatencyMs, strin
 
 /// <summary>
 /// Visits the websites of all servers from the network of the hub, as a visitor would. That finds what a server cannot see itself: a closed
-/// firewall, a wrong DNS entry, an expired certificate. A site that is down opens an incident of the hub, whose LLM can look at the server.
+/// firewall, a wrong DNS entry, an expired certificate. A site that is down opens an incident of the hub, whose LLM can look at that server.
 /// </summary>
 /// <param name="isOnline">Whether the hub itself has internet access.</param>
 public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk, HttpClient http, Func<CancellationToken, Task<bool>> isOnline, TimeProvider clock, ILogger<OutsideWatch> logger) : BackgroundService
@@ -75,9 +75,7 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
         var changes = _rules.Evaluate(new Snapshot(clock.GetUtcNow(), new MachineMetrics(0, 0, 0, [], 0, 0), [], judged.Select(v => v.Status!).ToList()));
         var opened = changes.Opened.Select(p => Describe(p, judged.First(v => Key(v) == p.Key))).ToList();
         desk.Apply(changes with { Opened = [] }, _rules);
-        // What is asked about the server of a client counts for that client, so it is about nobody else.
-        foreach (var ofClient in opened.GroupBy(p => hub.ClientOf(ServerOf(p.Key))))
-            desk.Apply(new RuleChanges([.. ofClient], []), _rules, FleetLead.Overview(hub, ofClient.Key));
+        foreach (var problem in opened) desk.Apply(new RuleChanges([problem], []), _rules, FleetLead.Overview(new HubPart(hub, m => m.Name == ServerOf(problem.Key))));
     }
 
     private sealed record Visit(Member Member, Site Site, WebsiteStatus? Status, string Note = "");

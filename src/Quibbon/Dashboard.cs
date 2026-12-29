@@ -110,7 +110,8 @@ public static class Dashboard
 
     internal const string By = "dashboard";
 
-    private sealed record Message(string? Text);
+    /// <param name="Client">With a question about several servers: the client that has them. Empty: those of the team.</param>
+    private sealed record Message(string? Text, string? Client = null);
 
     /// <param name="Line">What the server showed: its id, with its address if the hub is to call it.</param>
     private sealed record NewServer(string Name, string Line);
@@ -226,7 +227,7 @@ public static class Dashboard
 
     /// <summary>The groups are notes of the team, so clients do not see them.</summary>
     private static List<object> Cards(IServiceProvider services, Hub hub, HttpContext context) =>
-        [.. Reach.Members(services, hub, context.User).Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name)))];
+        [.. Reach.Members(services, hub, context.User).Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name), Reach.IsClient(context.User) ? null : services.GetService<ClientBook>()?.Find(hub.ClientOf(m.Name))))];
 
     internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
         : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)
@@ -307,8 +308,9 @@ public static class Dashboard
 
             // A slash is the only character that stays encoded in a route.
             // Reading it as JSON also makes sure that another website cannot send it with a plain form.
-            var text = HttpMethods.IsPost(context.Request.Method) ? (await context.Request.ReadFromJsonAsync<Message>(context.RequestAborted))?.Text ?? "" : "";
-            var request = read(name => ((string)context.Request.RouteValues[name]!).Replace("%2F", "/", StringComparison.OrdinalIgnoreCase), text) with { By = context.User.Identity!.Name! };
+            var message = HttpMethods.IsPost(context.Request.Method) ? await context.Request.ReadFromJsonAsync<Message>(context.RequestAborted) : null;
+            var request = read(name => ((string)context.Request.RouteValues[name]!).Replace("%2F", "/", StringComparison.OrdinalIgnoreCase), message?.Text ?? "") with { By = context.User.Identity!.Name! };
+            if (server == Hub.All && request.Operation == ServerOperation.Ask) request = request with { Name = message?.Client ?? "" };
             if (request.Operation == ServerOperation.Approve && !Rights.May(context.User, Role.Administrator))
             {
                 if (await ActionOfAsync(target, request.Name, request.Proposal, context.RequestAborted) is not { } action) return TypedResults.Conflict();
@@ -352,11 +354,12 @@ public static class Dashboard
         }
     }
 
-    private static object Card(string name, bool online, DateTimeOffset lastSeen, bool managed, ServerSummary? summary, string problem = "", IReadOnlyList<OutsideStatus>? outside = null, string group = "") => new
+    private static object Card(string name, bool online, DateTimeOffset lastSeen, bool managed, ServerSummary? summary, string problem = "", IReadOnlyList<OutsideStatus>? outside = null, string group = "", Client? client = null) => new
     {
         Outside = outside ?? [],
         UpdateNotice = summary?.UpdateNotice ?? "",
         name, group, online, lastSeen, managed, problem,
+        Client = client is null ? null : new { client.Id, client.Name },
         summary?.Version, summary?.Machine, summary?.System, summary?.DryRun, summary?.Cpu, summary?.Memory, summary?.FullestDisk,
         summary?.Os, summary?.UpSince, summary?.DiskFree, summary?.NetworkIn, summary?.NetworkOut, summary?.Trend, summary?.Tokens,
         Problems = summary?.Open.Select(i => new { i.Id, i.Title, i.State, i.IsSilent, i.IsCollected, i.CanBeSilent, i.OpenedAt }) ?? [],

@@ -263,7 +263,7 @@ internal static class DeskOperations
         return request.Operation switch
         {
             ServerOperation.Incident => store.Find(request.Name) is { } incident ? ServerResponse.Of(incident) : ServerResponse.NotFound,
-            ServerOperation.Ask => usable ? ServerResponse.Of(desk.Ask(request.Text, overview)) : ServerResponse.BadRequest,
+            ServerOperation.Ask => usable ? ServerResponse.Of(desk.Ask(request.Text, overview, request.Name)) : ServerResponse.BadRequest,
             ServerOperation.Say => !usable ? ServerResponse.BadRequest : desk.Say(request.Name, request.Text) ? ServerResponse.Done : ServerResponse.Conflict,
             ServerOperation.Approve => await desk.ApproveAsync(request.Name, request.Proposal, request.By, cancellation) is { } result ? ServerResponse.Of(result) : ServerResponse.Conflict,
             ServerOperation.Ignore => Each(id => desk.Ignore(id, request.By)),

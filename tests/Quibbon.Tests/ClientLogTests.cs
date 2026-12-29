@@ -44,7 +44,7 @@ public partial class FleetTests
         Assert.That(await SwitchAsync(), Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That(await GiveAsync(jones.Id), Is.EqualTo(HttpStatusCode.NoContent));
         // Any other way to the server counts too, such as the AI across all servers.
-        var harness = new FleetHarness(hub);
+        var harness = new FleetHarness(hub, new HubPart(hub, _ => true));
         await UntilAsync(() => hub.Find("web1")!.Summary is not null || Refresh());
         var plan = await harness.PlanAsync("restart_service", Args.Of(("server", "web1"), ("service", "bikes-shop")), new ActionContext([]), default);
         await harness.ExecuteAsync("restart_service", Args.Of(("server", "web1"), ("service", "bikes-shop")), plan.Preview, new ActionContext([]), "ben", default);
