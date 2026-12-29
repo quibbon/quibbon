@@ -6,7 +6,7 @@ namespace Quibbon.ServerTests;
 [Order(3)]
 public class ClientPortTests
 {
-    [Test]
+    [Test, Order(1)]
     public async Task Clients_come_in_at_the_port_of_websites_and_the_service_gets_no_right_for_it()
     {
         // In a container, every account may open every port. On a server it is like this.
@@ -24,7 +24,7 @@ public class ClientPortTests
         string Get(string host, int port) => $"curl -s --max-time 10 --cacert /etc/quibbon/clients.crt --resolve {host}:{port}:127.0.0.1 -o /dev/null -w '%{{http_code}}' https://{host}:{port}/ || true";
 
         // A web server has the port.
-        Assert.That(await ShellAsync("quibbon restart 2>&1 || echo refused"), Does.Contain("Port 443, which clientAccess.url needs, is already used on this server by nginx.").And.EndsWith("refused"));
+        Assert.That(await ShellAsync("quibbon restart 2>&1 || echo refused"), Does.Contain("Port 443, which clientAccess.url needs, is already used on this server by nginx.").And.Contain("behindPort").And.EndsWith("refused"));
         Assert.That((await ShellAsync(Files), await ShellAsync("systemctl is-active quibbon")), Is.EqualTo(("", "active")));
 
         await ShellAsync("systemctl stop nginx");
@@ -57,5 +57,99 @@ public class ClientPortTests
         Assert.That((await ShellAsync(Files), await ShellAsync(At(843)), await ShellAsync("systemctl show -p TriggeredBy --value quibbon")), Is.EqualTo(("", "", "")));
         Assert.That(await ShellAsync(At(443)), Is.EqualTo("\"nginx\""));
         await KnownAsync();
+    }
+
+    /// <summary>With the set-up of docs/install.md. Two visitors come from addresses of their own.</summary>
+    [Test, Order(2)]
+    public async Task Clients_and_websites_share_the_port_behind_a_web_server_and_the_real_caller_is_known()
+    {
+        const string Audit = "cat /var/lib/quibbon/audit*.jsonl";
+        string From(string visitor, string command) => $"ip netns exec {visitor} {command}";
+        string Get(string host, string address) => $"curl -s --max-time 10 --cacert {(host == "shop.test" ? "/etc/letsencrypt/live/shop.test/cert.pem" : "/etc/quibbon/clients.crt")} --resolve {host}:443:{address} -w ' %{{http_code}}' https://{host}/ | tail -c 30";
+        await ShellAsync("""
+            cp -p /etc/quibbon/quibbon.json /root/before.json; cp -rp /etc/nginx /root/before-nginx
+            sysctl -qw net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0
+            for n in 1 2; do
+                ip netns add visitor$n
+                ip link add outside$n type veth peer name eth0 netns visitor$n
+                ip address add 198.51.$n.1/24 dev outside$n; ip address add 2001:db8:$n::1/64 dev outside$n nodad; ip link set outside$n up
+                ip -n visitor$n address add 198.51.$n.7/24 dev eth0; ip -n visitor$n address add 2001:db8:$n::7/64 dev eth0 nodad; ip -n visitor$n link set eth0 up
+            done
+            """);
+        try
+        {
+            await ShellAsync("""
+                sed -i '0,/"telegram":/s||"clientAccess": { "url": "https://care.shop.test", "behindPort": 5444, "certificate": "/etc/quibbon/clients.crt", "key": "/etc/quibbon/clients.key" },\n  &|' /etc/quibbon/quibbon.json
+                grep -q '"behindPort"' /etc/quibbon/quibbon.json
+                quibbon restart
+                """);
+            await UntilAsync(async () => await ShellAsync("ss -Hltn 'sport = :5444'") != "");
+            Assert.That(await ShellAsync("quibbon check 2>&1 || true"), Does.Contain("ok    Quibbon waits for clients at 127.0.0.1:5444, behind the web server.")
+                .And.Contain("FAIL  The address for clients answers on this server: no.").And.Contain("on to 127.0.0.1:5444, with proxy_protocol on."), "nginx does not know it yet");
+
+            // The website moves behind the stream, in one reload.
+            await ShellAsync("""
+                sed -i 's|    listen 443 ssl;|    listen 127.0.0.1:8443 ssl proxy_protocol;\n    set_real_ip_from 127.0.0.1;\n    real_ip_header proxy_protocol;\n    port_in_redirect off;|' /etc/nginx/conf.d/shop.conf
+                cat >>/etc/nginx/nginx.conf <<'EOF'
+                stream {
+                    map $ssl_preread_server_name $behind {
+                        care.shop.test  127.0.0.1:5444;
+                        default         127.0.0.1:8443;
+                    }
+                    server {
+                        listen 443;
+                        listen [::]:443;
+                        ssl_preread on;
+                        preread_timeout 10s;
+                        proxy_protocol on;
+                        proxy_pass $behind;
+                    }
+                }
+                EOF
+                nginx -t 2>&1 && systemctl reload nginx && sleep 2
+                """);
+            Assert.That(await ShellAsync("quibbon check 2>&1 || true"), Does.Contain("ok    Quibbon waits for clients at 127.0.0.1:5444").And.Contain("ok    The address for clients answers on this server."));
+            Assert.That(await ShellAsync("ss -Hltnp 'sport = :443' | grep -o '\"[a-z]*\"' | sort -u"), Is.EqualTo("\"nginx\""));
+            Assert.That(await ShellAsync("ss -Hltn 'sport = :5444' | awk '{print $4}' | sort | tr '\\n' ' '"), Is.EqualTo("127.0.0.1:5444 [::1]:5444"));
+            Assert.That(await ShellAsync("ls /etc/systemd/system/quibbon-clients.socket 2>/dev/null || true"), Is.Empty);
+
+            foreach (var address in new[] { "198.51.1.1", "[2001:db8:1::1]" })
+            {
+                Assert.That(await ShellAsync(From("visitor1", Get("shop.test", address))), Is.EqualTo("welcome to the shop 200"), address);
+                Assert.That(await ShellAsync(From("visitor1", Get("care.shop.test", address))), Does.EndWith("</html> 200").Or.EndWith(" 200").And.Not.Contain("shop"), address);
+            }
+
+            Assert.That(await ShellAsync("tail -n 20 /var/log/nginx/access.log"), Does.Contain("198.51.1.7 - ").And.Contain("2001:db8:1::7 - "), "the website knows its callers too");
+            Assert.That(await ShellAsync(From("visitor1", "curl -s --max-time 5 telnet://198.51.1.1:5444 </dev/null; echo $?")), Is.EqualTo("7"), "nobody else reaches the port behind it");
+            Assert.That(await ShellAsync(From("visitor1", "curl -s --max-time 5 telnet://198.51.1.1:8443 </dev/null; echo $?")), Is.EqualTo("7"));
+
+            // Somebody creates a passkey with the link, over IPv4 and over IPv6.
+            foreach (var (visitor, address, real) in new[] { ("visitor1", "198.51.1.1", "198.51.1.7"), ("visitor2", "2001:db8:2::1", "2001:db8:2::7") })
+            {
+                var code = await ShellAsync($"python3 /root/drive.py invite client-{visitor} {visitor}");
+                Assert.That(await ShellAsync(From(visitor, $"python3 /root/passkey.py care.shop.test {address} {code}")), Does.Contain($"\"client\":\"client-{visitor}\"").Or.Contain($"\"client\": \"client-{visitor}\""));
+                Assert.That(await ShellAsync($"{Audit} | grep '\"signed_in\"' | grep {visitor}"), Does.Contain($"\"{real}\"").And.Not.Contain("127.0.0.1"));
+            }
+
+            // One visitor uses up the attempts, and the other can still sign in.
+            const string Ask = "curl -s --max-time 10 --cacert /etc/quibbon/clients.crt --resolve care.shop.test:443:198.51.N.1 -X POST -H 'Content-Type: application/json' -H 'Origin: https://care.shop.test' -d '{}' -o /dev/null -w '%{http_code} ' https://care.shop.test/api/client/ask";
+            Assert.That(await ShellAsync(From("visitor1", $"sh -c \"for i in $(seq 1 70 | tr '\\n' ' '); do {Ask.Replace("198.51.N", "198.51.1", StringComparison.Ordinal)}; done\"")), Does.Contain("429"));
+            Assert.That(await ShellAsync(From("visitor2", Ask.Replace("198.51.N", "198.51.2", StringComparison.Ordinal))), Is.EqualTo("200"));
+
+            // Without Quibbon, the website goes on.
+            await ShellAsync("systemctl stop quibbon");
+            Assert.That(await ShellAsync(From("visitor1", Get("shop.test", "198.51.1.1"))), Is.EqualTo("welcome to the shop 200"));
+            await ShellAsync("systemctl start quibbon");
+            await UntilAsync(async () => await ShellAsync("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5088/ || true") == "200");
+        }
+        finally
+        {
+            await ShellAsync("""
+                for n in 1 2; do python3 /root/drive.py uninvite client-visitor$n visitor$n || true; ip netns delete visitor$n; done
+                rm -rf /etc/nginx && mv /root/before-nginx /etc/nginx && systemctl restart nginx
+                cat /root/before.json >/etc/quibbon/quibbon.json && quibbon restart
+                """);
+            await KnownAsync();
+        }
     }
 }

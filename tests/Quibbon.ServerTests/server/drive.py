@@ -1,4 +1,4 @@
-# Uses the dashboard as a person would. "state" and "timeline" show what it shows, "account" adds one, "undo" takes changes back, "updates" installs them as a hub does, "approve" is for one incident; anything else is asked, and what is proposed is approved.
+# Uses the dashboard as a person would. "state" and "timeline" show what it shows, "account" adds one, "invite" adds a client with a person and shows the code, "uninvite" removes both, "undo" takes changes back, "updates" installs them as a hub does, "approve" is for one incident; anything else is asked, and what is proposed is approved.
 import http.cookiejar, json, sys, time, urllib.error, urllib.request
 
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -18,6 +18,17 @@ elif sys.argv[1] == 'timeline':
     print(json.dumps(call(server + '/timeline')))
 elif sys.argv[1] == 'account':
     call('/accounts', {'name': sys.argv[2], 'role': 'operator'})
+elif sys.argv[1] == 'invite':
+    client = call('/clients', {'name': sys.argv[2]})
+    print(call('/accounts', {'name': sys.argv[3], 'role': 'viewer', 'client': client['id']})['code'])
+elif sys.argv[1] == 'uninvite':
+    people = call('/accounts')
+    for account in people['accounts']:
+        if account['name'] == sys.argv[3]:
+            call(f"/accounts/{account['id']}/remove", {})
+    for client in people['clients']:
+        if client['name'] == sys.argv[2]:
+            call(f"/clients/{client['id']}/remove", {})
 elif sys.argv[1] == 'undo':
     for change in call(server + '/state')['changes']:
         call(f"{server}/changes/{change['id']}/undo", {})
