@@ -22,6 +22,8 @@ const dialogs = [
   ['fleet/people', 'Add a person', 'Add a person'], ['fleet/people', 'Change password', 'Change your password'], ['fleet/people', 'Add a client', 'Add a client'], ['fleet/people', p => p.locator('.card', { hasText: 'Miller' }).filter({ hasText: 'Add a client' }).getByRole('button', { name: 'Change', exact: true }).click(), 'Change Miller'], ['fleet/people', p => choose(p, 'More for ben', 'Remove'), 'Remove ben?'],
   ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Name').fill('dora'); await button(p, 'Add').click(); }, 'A code for dora'],
   ['fleet/people', p => choose(p, 'More for frida', 'New code'), 'A link for frida'], ['fleet/people', p => choose(p, 'More for erik', 'Lost passkey'), 'A new code for erik?'],
+  ['fleet/people', p => choose(p, 'More for frida', 'E-mail for alerts'), 'E-mail for frida'],
+  ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address for alerts').waitFor(); }, 'Add a person'],
 ];
 /** What a role must not be offered, on any page. The server refuses it too, which the unit tests check. */
 const forAdministrators = ['Add a server', 'Change groups', 'Look for updates', 'Add a page', 'Add a person', 'New task', 'Look for more', 'Add by name', 'Expect a job', 'Choose logs', 'Manage', 'Forget', 'Remove from the hub'];
@@ -66,6 +68,12 @@ async function checkEntrance(browser, wrong) {
       await page.getByText('Used here').waitFor();
       if (await page.getByRole('button', { name: 'Change password' }).count() > 0) say('a password is offered');
       await look('account');
+      await button(page, 'Switch e-mails on').click();
+      await page.getByText('E-mails go to erik@example.com.').waitFor();
+      await button(page, 'Send a test').click();
+      await page.getByText('Sent. It arrives in a moment.').waitFor();
+      if (await page.getByText('need you').count() > 0) say('somebody of a client is asked to act');
+      await look('alerts');
       await button(page, 'Add a passkey').click();
       await page.getByLabel('Name', { exact: true }).fill('My tablet');
       await look('add');

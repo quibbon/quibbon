@@ -1,6 +1,7 @@
 // The app on a phone: signing in and deciding with a passkey, and alerts.
 import { call, message, on, refresh } from './app.svelte.ts';
 import { create, sign, why as whyOn, type Question } from './passkey.ts';
+import { startWorker, subscribe, subscription } from './push.ts';
 import { tell } from './talk.svelte.ts';
 
 class Phone {
@@ -11,7 +12,6 @@ class Phone {
   note = $state('');
 }
 export const phone = new Phone();
-export const canAlert = 'PushManager' in window && 'serviceWorker' in navigator;
 
 let code = '', publicKey = '';
 
@@ -65,36 +65,29 @@ export async function decide(server: string, path: string): Promise<boolean> {
 }
 
 export async function start() {
-  await navigator.serviceWorker?.register('/worker.js').catch(() => null);
+  await startWorker();
   const response = await call('/push').catch(() => null);
   if (response?.ok) {
     const push: { publicKey: string; on: boolean } = await response.json();
     publicKey = push.publicKey;
-    // The browser may have dropped it, for example after its data was cleared.
-    const registration = await navigator.serviceWorker?.getRegistration();
-    phone.hasAlerts = push.on && !!await registration?.pushManager?.getSubscription();
+    phone.hasAlerts = push.on && !!await subscription();
   }
   await refresh();
 }
 
-const bytes = (text: string) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-
 export async function switchAlerts() {
   phone.note = '';
   try {
-    const { pushManager } = await navigator.serviceWorker.ready;
     if (phone.hasAlerts) {
-      await (await pushManager.getSubscription())?.unsubscribe();
+      await (await subscription())?.unsubscribe();
       await post('/push/off');
       phone.hasAlerts = false;
       phone.note = 'No alerts on this phone.';
       return;
     }
-    if (await Notification.requestPermission() !== 'granted') { phone.note = 'The phone does not allow it. Change that in the settings of the browser for this page.'; return; }
-    // One for another key of the server would not work.
-    await (await pushManager.getSubscription())?.unsubscribe();
-    const { endpoint, keys } = (await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(publicKey) })).toJSON();
-    await post('/push', { endpoint, p256dh: keys?.p256dh, auth: keys?.auth });
+    const address = await subscribe(publicKey);
+    if (!address) { phone.note = 'The phone does not allow it. Change that in the settings of the browser for this page.'; return; }
+    await post('/push', address);
     phone.hasAlerts = true;
     phone.note = 'Alerts arrive on this phone.';
   } catch (e) { phone.note = why(e); }

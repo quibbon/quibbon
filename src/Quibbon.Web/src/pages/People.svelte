@@ -8,9 +8,11 @@
   import Chip from '../parts/Chip.svelte';
   import Icon from '../parts/Icon.svelte';
   import Menu from '../parts/Menu.svelte';
+  import MyAlerts from '../parts/MyAlerts.svelte';
   import Passkeys from '../parts/Passkeys.svelte';
   import AddPerson from '../dialogs/AddPerson.svelte';
   import EditClient from '../dialogs/EditClient.svelte';
+  import EditEmail from '../dialogs/EditEmail.svelte';
   import ChangePassword from '../dialogs/ChangePassword.svelte';
   let all = $state.raw<People | null>(null), problem = $state('');
   async function read() {
@@ -26,7 +28,7 @@
     await read();
     return response?.ok ? response : null;
   }
-  const add = (client = '') => open(AddPerson, { invitation: null, clients: all?.clients ?? [], client, entrance: all?.entrance ?? '', done: read });
+  const add = (client = '') => open(AddPerson, { invitation: null, clients: all?.clients ?? [], client, entrance: all?.entrance ?? '', hasAlerts: all?.hasAlerts === true, done: read });
   const edit = (client: Client | null) => open(EditClient, { client, others: (all?.clients ?? []).filter(c => c.id !== client?.id), done: read });
   async function removeClient(c: Client) {
     if (!await ask(`Remove ${c.name}?`, 'This only works when the client has no people and no servers any more.', 'Remove', true)) return;
@@ -46,18 +48,24 @@
   }
   const status = (a: Account) => (a.lastSignIn ? `Signed in ${since(a.lastSignIn, app.now)}` : 'Never signed in') + (a.passkeys ? `, ${count(a.passkeys, 'passkey')}` : '');
   const isWaiting = (a: Account) => !a.hasPassword && !a.passkeys, usesLink = (a: Account) => !!a.client && !!all?.entrance, isOver = (a: Account) => !a.codeUntil || Date.parse(a.codeUntil) < app.now;
-  const items = (a: Account) => [{ text: a.passkeys ? 'Lost passkey' : a.hasPassword ? 'Forgotten password' : 'New code', run: () => invite(a) }, { text: 'Remove', run: () => remove(a), isDangerous: true }];
+  /** Who gets alerts, and how. */
+  function alertsOf(a: Account) {
+    const mail = a.email && all?.hasMail && a.mailOn ? `by e-mail to ${a.email}` : '', here = a.browsers ? `in ${count(a.browsers, 'browser')}` : '';
+    const off = a.email && !mail ? `${a.email} is not used, because ${all?.hasMail ? `${a.name} has not switched e-mails on` : 'this hub sends no e-mail'}.` : '';
+    return [mail || here ? `Gets alerts ${[mail, here].filter(Boolean).join(' and ')}.` : 'Gets no alerts.', off].filter(Boolean).join(' ');
+  }
+  const items = (a: Account) => [{ text: a.passkeys ? 'Lost passkey' : a.hasPassword ? 'Forgotten password' : 'New code', run: () => invite(a) }, ...(a.client && all?.hasAlerts ? [{ text: 'E-mail for alerts', run: () => { open(EditEmail, { account: a, hasMail: all?.hasMail === true, done: read }); } }] : []), { text: 'Remove', run: () => remove(a), isDangerous: true }];
   const ownerOf = (w: WayIn) => !w.hasOwner ? 'belongs to no account, so no role limits it' : w.owner ? `belongs to ${w.owner}, and may do what ${w.owner} may` : 'belonged to an account that is gone, so it does nothing any more';
 </script>
 <div class="head"><div><h1>{app.isAdmin ? 'People' : 'Your account'}</h1>{#if app.isAdmin}<p class="about">Who may sign in to this dashboard, and what each of them may do.</p>{/if}</div>{#if app.isAdmin}<button type="button" class="primary" onclick={() => add()}><Icon name="plus" />Add a person</button>{/if}</div>
 <section class="card"><header><h2>You</h2>{#if app.me?.hasAccount && !isEntrance}<button type="button" class="small" onclick={() => open(ChangePassword)}>Change password</button>{/if}</header><div class="body">
   {#if app.me?.hasAccount}<p><b>{app.me.name}</b>, {roles[app.me.role].name.toLowerCase()}</p><p class="quiet">{app.isClient ? `You see the servers of ${app.me.client ?? 'your company'}, and change nothing.` : roles[app.me.role].own}</p>
   {:else}<p>You signed in with the token of the dashboard.</p><p class="quiet">It may do everything and always works, so nobody can be locked out. Whoever is root on the server can read it. In a team, give everybody an account, and keep the token for emergencies.</p>{/if}</div></section>
-{#if isEntrance}<Passkeys />{/if}
+{#if isEntrance}<MyAlerts /><Passkeys />{/if}
 {#if app.isAdmin}
   <section class="card"><header><h2>Accounts</h2></header><div class="body">
     {#if problem}<p class="bad" role="alert">{problem}</p>{:else if !all}<p class="quiet" role="status">Loading…</p>{:else if all.accounts.length === 0}<p class="quiet">There is none yet. With an account, {product} knows who approved what, and you decide how much each person may do.</p>{:else}
-      <ul class="items">{#each all.accounts as a (a.id)}<li><div><p class="row"><b>{a.name}</b>{#if a.isMe}<Chip text="You" />{/if}{#if a.client}<Chip text={clientOf(a)} />{/if}{#if isWaiting(a)}<Chip kind="warn" text={isOver(a) ? 'The code is over' : usesLink(a) ? 'Has no passkey yet' : 'Has not chosen a password'} />{/if}</p><p class="quiet">{isWaiting(a) ? isOver(a) ? 'Make a new code.' : `The ${usesLink(a) ? 'link' : 'code'} works until ${time(a.codeUntil!)}.` : status(a)}</p></div>
+      <ul class="items">{#each all.accounts as a (a.id)}<li><div><p class="row"><b>{a.name}</b>{#if a.isMe}<Chip text="You" />{/if}{#if a.client}<Chip text={clientOf(a)} />{/if}{#if isWaiting(a)}<Chip kind="warn" text={isOver(a) ? 'The code is over' : usesLink(a) ? 'Has no passkey yet' : 'Has not chosen a password'} />{/if}</p><p class="quiet">{isWaiting(a) ? isOver(a) ? 'Make a new code.' : `The ${usesLink(a) ? 'link' : 'code'} works until ${time(a.codeUntil!)}.` : status(a)}</p>{#if a.client && all.hasAlerts}<p class="quiet">{alertsOf(a)}</p>{#if a.mailProblem}<p class="bad">The last e-mail was not sent: {a.mailProblem}</p>{/if}{/if}</div>
         <div class="row"><select class="role" aria-label="Role of {a.name}" value={a.role} disabled={a.isMe || !!a.client} onchange={e => send(a, 'role', { role: e.currentTarget.value as Role })}>{#each Object.entries(roles) as [id, r] (id)}<option value={id}>{r.name}</option>{/each}</select>{#if !a.isMe}<Menu label="More for {a.name}" items={items(a)} />{/if}</div></li>{/each}</ul>{/if}
     <dl class="facts">{#each Object.values(roles) as r (r.name)}<dt><b>{r.name}</b></dt><dd>{r.text}</dd>{/each}</dl></div></section>
   {#if all?.clients}<section class="card"><header><h2>Clients</h2><button type="button" class="small" onclick={() => edit(null)}>Add a client</button></header><div class="body">

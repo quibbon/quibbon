@@ -124,10 +124,10 @@ const people = () => ({
   accounts: [
     { id: 'a1', name: 'anna', role: 'administrator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(0), hasPassword: true, codeUntil: null, isMe: true }, { id: 'a2', name: 'ben', role: 'operator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(60 * 6), hasPassword: true, codeUntil: null, isMe: false },
     { id: 'a3', name: 'clara', role: 'viewer', addedAt: ago(90), lastSignIn: null, hasPassword: false, codeUntil: ago(-60 * 70), isMe: false },
-    { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: false, passkeys: 2, codeUntil: null, isMe: false },
-    { id: 'a5', name: 'frida', role: 'viewer', client: 'c1', addedAt: ago(120), lastSignIn: null, hasPassword: false, passkeys: 0, codeUntil: ago(-60 * 70), isMe: false },
+    { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: false, passkeys: 2, codeUntil: null, isMe: false, email: 'erik@example.com', mailOn: true, browsers: 1 },
+    { id: 'a5', name: 'frida', role: 'viewer', client: 'c1', addedAt: ago(120), lastSignIn: null, hasPassword: false, passkeys: 0, codeUntil: ago(-60 * 70), isMe: false, email: 'frida@example.com', mailOn: false, browsers: 0 },
   ],
-  clients: [{ id: 'c1', name: 'Miller', servers: ['shop', 'mail', 'staging'] }], entrance: 'https://care.example.com',
+  clients: [{ id: 'c1', name: 'Miller', servers: ['shop', 'mail', 'staging'] }], entrance: 'https://care.example.com', hasAlerts: true, hasMail: true,
   phones: [{ name: 'ben-phone', hasOwner: true, owner: 'ben' }, { name: 'spare', hasOwner: false, owner: null }], telegram: { hasOwner: true, owner: 'anna' },
 });
 const code = { name: 'dora', role: 'operator', code: '00112233445566778899aabbccddeeff', until: ago(-60 * 72) };
@@ -259,6 +259,11 @@ http.createServer((request, response) => {
   if (url.startsWith('/api/') && roleOf(request) === 'nobody') return send(401, {});
   if (url === '/api/accounts') return roleOf(request) === 'administrator' ? send(200, request.method === 'GET' ? people() : code) : send(403, { message: 'Only an administrator may do this.' });
   if (parts[2] === 'accounts' && parts[4] === 'code' && roleOf(request) === 'administrator') return send(200, { ...code, name: people().accounts.find(a => a.id === parts[3])?.name });
+  if (url === '/api/me/alerts') return send(200, { hasMail: true, email: 'erik@example.com', mailOn: /demo-mail=on/.test(request.headers.cookie ?? ''), browsers: 1, publicKey: '' });
+  if (url === '/api/me/alerts/browser/is') return send(200, { on: false });
+  if (url === '/api/me/alerts/mail') { response.setHeader('Set-Cookie', `demo-mail=${/demo-mail=on/.test(request.headers.cookie ?? '') ? 'off' : 'on'}; Path=/; SameSite=Strict`); return send(200, {}); }
+  if (url === '/api/me/alerts/test') return send(200, {});
+  if (parts[2] === 'accounts' && parts[4] === 'email' && roleOf(request) === 'administrator') return send(200, {});
   if (url === '/api/me/passkeys') return send(200, passkeys());
   if (['/api/me/passkeys/ask', '/api/me/passkeys/confirm'].includes(url)) return send(200, question);
   if (url === '/api/me/passkeys/add') return send(200, {});

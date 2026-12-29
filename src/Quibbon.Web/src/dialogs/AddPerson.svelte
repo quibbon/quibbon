@@ -10,15 +10,15 @@
   import Dialog from '../parts/Dialog.svelte';
   interface Invitation { name: string; code: string; until: string }
   /** invitation: what the server answered already. Null to add somebody. client: the id of the one that is chosen at first, or that the person belongs to. entrance: where the people of clients sign in, or nothing. */
-  let { invitation, clients, client, entrance, done, close }: { invitation: Invitation | null; clients: Client[]; client: string; entrance: string; done: () => void; close: () => void } = $props();
+  let { invitation, clients, client, entrance, hasAlerts = false, done, close }: { invitation: Invitation | null; clients: Client[]; client: string; entrance: string; hasAlerts?: boolean; done: () => void; close: () => void } = $props();
   // svelte-ignore state_referenced_locally
   let made = $state.raw(invitation), name = $state(''), role = $state<Role>('viewer'), problem = $state('');
   // svelte-ignore state_referenced_locally
-  let owner = $state(client);
+  let owner = $state(client), email = $state('');
   const isLink = $derived(owner !== '' && entrance !== '');
   const address = $derived(made ? `${isLink ? entrance : location.origin}/#join/${made.code}` : '');
   async function save() {
-    const response = await call('/accounts', { name, role: owner ? 'viewer' : role, client: owner }).catch(() => null);
+    const response = await call('/accounts', { name, role: owner ? 'viewer' : role, client: owner, email: owner && hasAlerts ? email : '' }).catch(() => null);
     problem = response?.ok ? '' : response ? await message(response) : noAnswer;
     if (!response?.ok) return;
     made = await response.json();
@@ -46,6 +46,7 @@
     <label for="person-name">Name</label><input id="person-name" maxlength="30" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="anna" bind:value={name}>
     <p class="quiet">Small letters, digits, dots and dashes. It appears next to everything the person approves.</p>
     {#if clients.length > 0}<label for="person-client">Belongs to</label><select id="person-client" bind:value={owner}><option value="">Your team, who see all servers</option>{#each clients as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select>{/if}
-    {#if owner}<p class="quiet">They see only the servers of this client, and can only look.</p>{:else}<fieldset><legend>Role</legend>{#each Object.entries(roles) as [id, r] (id)}<label class="choice"><input type="radio" name="role" value={id} bind:group={role}><span><b>{r.name}</b><br><span class="quiet">{r.text}</span></span></label>{/each}</fieldset>{/if}
+    {#if owner}<p class="quiet">They see only the servers of this client, and can only look.</p>
+      {#if hasAlerts}<label for="person-email">E-mail address for alerts, if you like</label><input id="person-email" type="email" maxlength="254" autocomplete="off" placeholder="anna@example.com" bind:value={email}><p class="quiet">They switch the alerts on themselves, under "Your account".</p>{/if}{:else}<fieldset><legend>Role</legend>{#each Object.entries(roles) as [id, r] (id)}<label class="choice"><input type="radio" name="role" value={id} bind:group={role}><span><b>{r.name}</b><br><span class="quiet">{r.text}</span></span></label>{/each}</fieldset>{/if}
   </Dialog>
 {/if}

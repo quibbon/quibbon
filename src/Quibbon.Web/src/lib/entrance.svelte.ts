@@ -1,9 +1,12 @@
 // The address for clients: signing in with a passkey, and the passkeys of the person.
 import { call, message, refresh, signOut } from './app.svelte.ts';
 import { create, sign, type Question } from './passkey.ts';
+import { subscribe, subscription } from './push.ts';
 import { codeIn } from './roles.ts';
 
 export interface Passkey { id: string; name: string; addedAt: string; lastUsed?: string | null; isThis: boolean }
+/** browsers: how many of them get notifications, this one included. */
+export interface MyAlerts { hasMail: boolean; email: string; mailOn: boolean; browsers: number; publicKey: string; isOnHere: boolean }
 
 class Entrance {
   /** Of the link that somebody opened. */
@@ -53,3 +56,38 @@ export async function passkeys(): Promise<Passkey[]> {
 export const allow = async () => post<Question>('/me/passkeys/confirm', await sign(await post<Question>('/me/passkeys/ask')));
 export const add = async (question: Question, name: string) => post('/me/passkeys/add', { ...await create(question), name });
 export const remove = async (id: string) => post(`/me/passkeys/${id}/remove`, await sign(await post<Question>('/me/passkeys/ask', { remove: id })));
+
+/** endpoint: where this browser gets notifications, if it does. */
+export async function alerts(endpoint?: string): Promise<MyAlerts> {
+  const response = await call('/me/alerts');
+  if (!response.ok) throw new Error(await message(response));
+  return { ...await response.json(), isOnHere: !!endpoint && (await post<{ on: boolean }>('/me/alerts/browser/is', { endpoint })).on };
+}
+
+export async function switchMail(on: boolean) {
+  await post('/me/alerts/mail', { on });
+  return on ? 'E-mails are on. Send a test to see that they arrive.' : 'E-mails are off.';
+}
+
+export async function switchBrowser(my: MyAlerts) {
+  if (my.isOnHere) {
+    const own = await subscription();
+    await post('/me/alerts/browser/off', { endpoint: own?.endpoint });
+    await own?.unsubscribe();
+    return 'Notifications are off in this browser.';
+  }
+  const address = await subscribe(my.publicKey);
+  if (!address) return 'The browser does not allow it. Change that in its settings for this page.';
+  try {
+    await post('/me/alerts/browser', { ...address, ...await sign(await post<Question>('/me/alerts/browser/ask', { endpoint: address.endpoint })) });
+  } catch (e) {
+    await (await subscription())?.unsubscribe();
+    throw e;
+  }
+  return 'Notifications are on in this browser. Send a test to see that they arrive.';
+}
+
+export async function sendTest() {
+  await post('/me/alerts/test');
+  return 'Sent. It arrives in a moment.';
+}
