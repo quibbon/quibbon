@@ -8,7 +8,9 @@ internal static class AccountPages
 {
     private sealed record Login(string? Token, string? Name, string? Password);
     private sealed record Joining(string? Code, string? Password);
-    private sealed record NewAccount(string? Name, Role Role);
+    private sealed record NewAccount(string? Name, Role Role, string? Client);
+    private sealed record Named(string? Name);
+    private sealed record NewOwner(string? Client);
     private sealed record NewRole(Role Role);
     private sealed record NewPassword(string? Old, string? Password);
 
@@ -58,11 +60,11 @@ internal static class AccountPages
     }
 
     /// <summary>Who is signed in, for the page.</summary>
-    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null };
+    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = Reach.ClientOf(context.User) is { } id ? context.RequestServices.GetService<ClientBook>()?.Find(id)?.Name : null };
 
     public static void Map(RouteGroupBuilder api, IServiceProvider services)
     {
-        api.MapGet("/me", (HttpContext context) => Json(Me(context)));
+        api.MapGet("/me", (HttpContext context) => Json(Me(context))).ForClients();
         if (services.GetService<AccountBook>() is not { } book) return;
 
         api.MapPost("/me/password", async Task<IResult> (NewPassword wanted, HttpContext context) => await TryAsync(async () =>
@@ -73,20 +75,28 @@ internal static class AccountPages
             // This browser stays signed in, and all others are out.
             await DashboardAuth.SignInAsync(context, changed);
             return TypedResults.NoContent();
-        })).Needs(Role.Viewer);
+        })).Needs(Role.Viewer).ForClients();
+
+        var (clients, hub) = (services.GetService<ClientBook>(), services.GetService<Hub>());
+        if (clients is not null && hub is not null) MapClients(api, clients, hub, book);
+        else clients = null;
 
         var accounts = api.MapGroup("/accounts");
         accounts.MapGet("", (HttpContext context, Settings settings) => Json(new
         {
-            Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id }),
+            Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id }),
+            // Null when this is no hub.
+            Clients = clients?.All.Select(c => new { c.Id, c.Name, Servers = hub!.MembersOf(c.Id).Select(m => m.Name) }),
             // The other ways in, which only the settings on the server change.
             Phones = settings.Phone.Enabled ? settings.Phones.Select(p => new { p.Name, HasOwner = p.Account.Length > 0, Owner = book.Find(p.Account)?.Name }) : [],
             Telegram = settings.Telegram.Enabled ? new { HasOwner = settings.Telegram.Account.Length > 0, Owner = book.FindByName(settings.Telegram.Account)?.Name } : null,
         })).Needs(Role.Administrator);
         accounts.MapPost("", IResult (NewAccount wanted, HttpContext context) => Try(() =>
         {
-            var (account, code) = book.Add(wanted.Name ?? "", wanted.Role);
-            Changed(context, "account_added", account, $"added the account {account.Name}, as {Describe(account.Role)}");
+            // An unknown client must never become the team.
+            var client = wanted.Client is { Length: > 0 } id ? clients?.Find(id) ?? throw new RejectedException("This client is not there any more.") : null;
+            var (account, code) = book.Add(wanted.Name ?? "", wanted.Role, client?.Id ?? "");
+            Changed(context, "account_added", account, $"added the account {account.Name}, as {Describe(account.Role)}{(client is null ? "" : $" of the client {client.Name}")}");
             return Json(new { account.Id, account.Name, Code = code, Until = account.CodeUntil });
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/role", IResult (string id, NewRole wanted, HttpContext context) => Try(() =>
@@ -112,6 +122,43 @@ internal static class AccountPages
         })).Needs(Role.Administrator);
     }
 
+    /// <summary>For administrators of the team: the clients, and which servers each of them sees.</summary>
+    private static void MapClients(RouteGroupBuilder api, ClientBook clients, Hub hub, AccountBook book)
+    {
+        api.MapPost("/clients", IResult (Named wanted, HttpContext context) => Try(() =>
+        {
+            var client = clients.Add(wanted.Name ?? "");
+            Record(context.RequestServices, "client_added", new { client.Name, by = context.User.Identity!.Name });
+            return Json(client);
+        })).Needs(Role.Administrator);
+        api.MapPost("/clients/{id}/name", IResult (string id, Named wanted, HttpContext context) => Try(() =>
+        {
+            if (clients.Rename(id, wanted.Name ?? "") is not { } client) return TypedResults.NotFound();
+            Record(context.RequestServices, "client_renamed", new { client.Id, client.Name, by = context.User.Identity!.Name });
+            return TypedResults.NoContent();
+        })).Needs(Role.Administrator);
+        api.MapPost("/clients/{id}/remove", IResult (string id, Nothing _, HttpContext context) => Try(() =>
+        {
+            if (book.All.Any(a => a.Client == id) || hub.MembersOf(id).Count > 0) return Problem("This client still has people or servers. Remove the people and take the servers away first.", 409);
+            if (clients.Remove(id) is not { } client) return TypedResults.NotFound();
+            Record(context.RequestServices, "client_removed", new { client.Name, by = context.User.Identity!.Name });
+            return TypedResults.NoContent();
+        })).Needs(Role.Administrator);
+        api.MapPost("/hub/servers/{name}/client", IResult (string name, NewOwner wanted, HttpContext context) => Try(() =>
+        {
+            var client = wanted.Client is { Length: > 0 } id ? clients.Find(id) ?? throw new RejectedException("This client is not there any more.") : null;
+            var before = clients.Find(hub.ClientOf(name));
+            if (!hub.SetClient(name, client?.Id ?? "")) return TypedResults.NotFound();
+            if (client == before) return TypedResults.NoContent();
+            var by = context.User.Identity!.Name!;
+            Record(context.RequestServices, "server_client", new { server = name, client = client?.Name ?? "", by });
+            Tell(context.RequestServices, $"{Who(by)} {(client is null ? $"took {name} away from the client {before?.Name}" : $"gave {name} to the client {client.Name}, whose people see it now")}.");
+            return TypedResults.NoContent();
+        })).Needs(Role.Administrator);
+    }
+
+    private static string Who(string by) => by == Dashboard.By ? "Somebody with the token of the dashboard" : by;
+
     public static string Describe(Role role) => role switch { Role.Viewer => "a viewer", Role.Operator => "an operator", _ => "an administrator" };
 
     /// <summary>Everybody hears when somebody guesses passwords.</summary>
@@ -128,7 +175,7 @@ internal static class AccountPages
     {
         var by = context.User.Identity!.Name!;
         Record(context.RequestServices, kind, new { account.Name, account.Role, by });
-        Tell(context.RequestServices, $"{(by == Dashboard.By ? "Somebody with the token of the dashboard" : by)} {what}.");
+        Tell(context.RequestServices, $"{Who(by)} {what}.");
     }
 
     private static void Record(IServiceProvider services, string kind, object data) => services.GetService<AuditLog>()?.Write(kind, data);

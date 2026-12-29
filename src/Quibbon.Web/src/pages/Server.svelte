@@ -22,11 +22,11 @@
   // Those that have no place on a narrow screen are in a menu, so that none is cut off.
   const main = ['overview', 'problems', 'changes'], rest = $derived(shown.filter(id => !main.includes(id)));
   const about = $derived([card.name === 'local' && app.fleet.isHub ? 'Hub' : null, card.os || card.system, card.upSince ? `started ${since(card.upSince, app.now)}` : null, app.state?.llm ? `AI: ${app.state.llm}` : null,
-    card.version && card.version !== app.fleet.servers[0]?.version ? `version ${card.version}, the hub has ${app.fleet.servers[0]?.version}` : null].filter(Boolean));
+    !app.isClient && card.version && card.version !== app.version ? `version ${card.version}, the hub has ${app.version}` : null].filter(Boolean));
   const state = $derived(health(card, app.now));
 </script>
 <div class="head">
-  <div><h1>{app.title}</h1><div class="about"><Chip kind={state.kind} text={state.text.charAt(0).toUpperCase() + state.text.slice(1)} />{#if app.state?.dryRun}<Chip kind="warn" text="Dry run: nothing is changed" />{/if}<span>{about.join(' · ')}</span></div></div>
+  <div><h1>{app.title}</h1><div class="about"><Chip kind={state.kind} text={app.say(state.text).charAt(0).toUpperCase() + app.say(state.text).slice(1)} />{#if app.state?.dryRun}<Chip kind="warn" text="Dry run: nothing is changed" />{/if}<span>{about.join(' · ')}</span></div></div>
   {#if card.name === 'local' && app.fleet.terminal}<a class="button" href="/terminal" target="_blank" rel="noopener"><Icon name="terminal" />Terminal</a>{/if}
 </div>
 {#if !card.managed}<p class="quiet">The hub may look at this server but not act. To change that, run on the server the command with which it joined the hub again, with <code>{card.system === 'Windows' ? '-Manage' : '--manage'}</code> at the end. Nothing has to be added here again.</p>{/if}

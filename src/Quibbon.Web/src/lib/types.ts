@@ -24,12 +24,16 @@ export type UpdateStep = 'waiting' | 'installing' | 'watching' | 'done' | 'faile
 export interface UpdateRun { startedAt: string; finishedAt?: string | null; isStopping?: boolean; servers: { name: string; step: UpdateStep; text?: string }[] }
 export type Role = 'viewer' | 'operator' | 'administrator';
 /** Who is signed in. Without an account it is whoever has the token, or a phone. */
-export interface Me { name: string; role: Role; hasAccount: boolean }
-export interface Account { id: string; name: string; role: Role; addedAt: string; lastSignIn?: string | null; hasPassword: boolean; codeUntil?: string | null; isMe: boolean }
+export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null }
+/** Somebody whose servers this hub looks after. Their people see only these servers. */
+export interface Client { id: string; name: string; servers: string[] }
+/** client: the id of the client it belongs to. Empty: the team. */
+export interface Account { id: string; name: string; role: Role; client?: string; addedAt: string; lastSignIn?: string | null; hasPassword: boolean; codeUntil?: string | null; isMe: boolean }
 /** "hasOwner" without a name: its account is gone, so it does nothing any more. */
 export interface WayIn { name?: string; hasOwner: boolean; owner?: string | null }
-export interface People { accounts: Account[]; phones: WayIn[]; telegram?: WayIn | null }
-export interface Fleet { isHub: boolean; me?: Me; phone?: string; id: string; port: number; waiting: number; terminal?: boolean; updates: UpdateRun | null; servers: Card[] }
+/** clients: null when this is no hub. */
+export interface People { accounts: Account[]; clients?: Client[] | null; phones: WayIn[]; telegram?: WayIn | null }
+export interface Fleet { isHub: boolean; me?: Me; phone?: string; id: string; port: number; waiting: number; terminal?: boolean; updates: UpdateRun | null; version?: string; servers: Card[] }
 
 export interface Disk { name: string; usedPercent: number; freeBytes: number; totalBytes: number }
 export interface Watch { id: string; findings: { title: string }[]; lines: string[]; problem?: string }

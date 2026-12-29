@@ -19,6 +19,9 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
     public string Code { get; init; } = "";
     public DateTimeOffset CodeUntil { get; init; }
     public DateTimeOffset? LastSignIn { get; init; }
+
+    /// <summary>The id of the <see cref="Accounts.Client"/> this person belongs to. Empty: the team, which sees all servers. It never changes.</summary>
+    public string Client { get; init; } = "";
 }
 
 /// <summary>
@@ -36,7 +39,7 @@ public sealed partial class AccountBook : IDisposable
 
     private sealed record Tries(int Count, DateTimeOffset Until);
 
-    private readonly string _path;
+    private readonly string _path, _clientsPath;
     private readonly TimeProvider _clock;
     private readonly Lock _lock = new();
     private readonly List<Account> _accounts;
@@ -49,15 +52,22 @@ public sealed partial class AccountBook : IDisposable
 
     public AccountBook(string path, TimeProvider clock)
     {
-        (_path, _clock) = (path, clock);
-        var wasThere = File.Exists(path);
-        _accounts = OwnFile.Read<List<Account>>(path) ?? [];
-        IsLost = wasThere && !File.Exists(path);
+        (_path, _clientsPath, _clock) = (path, ClientsFileOf(path), clock);
+        var wasThere = (File.Exists(path), File.Exists(_clientsPath));
+        // Whatever the files say, nobody of a client becomes one of the team, or gets another role.
+        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is ""), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients })];
+        IsLost = wasThere != (File.Exists(path), File.Exists(_clientsPath));
         _nobody = _hasher.HashPassword(null!, NewSecret());
     }
 
     /// <summary>The file could not be read and was put aside. Nobody has an account now, so only the token is left.</summary>
     public bool IsLost { get; }
+
+    /// <summary>What the people of a client may do. They only look, as long as there is no safe way to let them do more.</summary>
+    public const Role RoleOfClients = Role.Viewer;
+
+    /// <summary>In a file of their own. Versions without clients would let these accounts see all servers, should somebody go back to one, and they do not know this file.</summary>
+    internal static string ClientsFileOf(string path) => Path.ChangeExtension(path, ".clients.json");
 
     public static string FileIn(string data) => Path.Combine(data, "accounts.json");
 
@@ -82,18 +92,19 @@ public sealed partial class AccountBook : IDisposable
 
     /// <returns>The account, and the code for the person. Only its hash is kept.</returns>
     /// <exception cref="RejectedException">This name or role is not possible.</exception>
-    public (Account Account, string Code) Add(string name, Role role)
+    /// <param name="client">The id of the client that the person belongs to. Empty: the team.</param>
+    public (Account Account, string Code) Add(string name, Role role, string client = "")
     {
         name = Plain(name);
         if (!Name().IsMatch(name)) throw new RejectedException("A name has small letters, digits, dots and dashes, and at most 30 of them.");
         if (Reserved.Contains(name)) throw new RejectedException("Quibbon uses this name itself. Choose another one.");
-        Check(role);
+        Check(role, client);
         var code = NewSecret();
         lock (_lock)
         {
             if (_accounts.Exists(a => a.Name == name)) throw new RejectedException("There is already an account with this name.");
             if (_accounts.Count >= MostAccounts) throw new RejectedException($"There cannot be more than {MostAccounts} accounts.");
-            var account = new Account(NewSecret(), name, role, NewSecret(), _clock.GetUtcNow()) { Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts };
+            var account = new Account(NewSecret(), name, role, NewSecret(), _clock.GetUtcNow()) { Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts, Client = client };
             _accounts.Add(account);
             Save();
             return (account, code);
@@ -104,7 +115,11 @@ public sealed partial class AccountBook : IDisposable
     public Account? SetRole(string id, Role role)
     {
         Check(role);
-        return Change(id, a => a with { Role = role });
+        return Change(id, a =>
+        {
+            Check(role, a.Client);
+            return a with { Role = role };
+        });
     }
 
     /// <summary>For a forgotten password: the old one and every sign-in end now.</summary>
@@ -220,15 +235,22 @@ public sealed partial class AccountBook : IDisposable
 
     private void Save()
     {
-        OwnFile.Write(_path, _accounts);
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Write(_path, a => a.Client.Length == 0);
+        if (File.Exists(_clientsPath) || _accounts.Exists(a => a.Client.Length > 0)) Write(_clientsPath, a => a.Client.Length > 0);
+
+        void Write(string path, Func<Account, bool> which)
+        {
+            OwnFile.Write(path, _accounts.Where(which).ToList());
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
     }
 
     public void Dispose() => _checking.Dispose();
 
-    private static void Check(Role role)
+    private static void Check(Role role, string client = "")
     {
         if (!Enum.IsDefined(role)) throw new RejectedException("There is no such role.");
+        if (client.Length > 0 && role != RoleOfClients) throw new RejectedException("The people of a client can only look.");
     }
 
     private static void Check(string password, string name)

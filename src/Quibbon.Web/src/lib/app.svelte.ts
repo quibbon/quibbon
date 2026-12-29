@@ -1,6 +1,6 @@
 // What the page knows, and where the person is. It is asked for again every three seconds.
 import { tick } from 'svelte';
-import { isOpen, labelOf } from './text.ts';
+import { forClients, isOpen, labelOf } from './text.ts';
 import type { Card, Change, Fleet, Hour, Incident, State } from './types.ts';
 
 export const product = document.title;
@@ -11,6 +11,7 @@ export const isPhone = document.body.classList.contains('phone');
 export const tabs = { overview: 'Overview', problems: 'Problems', changes: 'Changes', tasks: 'Tasks', watched: 'Watched', messages: 'Messages', safety: 'Safety' } as const;
 export type Tab = keyof typeof tabs;
 /** What belongs to no single server. Those marked with true are also there without a hub. */
+const ofTeam = ['pages', 'week'];
 const common: Record<string, boolean> = { overview: false, problems: false, pages: !isPhone, week: !isPhone, people: !isPhone, settings: isPhone };
 
 export interface Place { server: string; tab: string; of: string; incident: string }
@@ -40,6 +41,11 @@ class App {
   /** The server checks this again for everything. Here it only decides which buttons there are. */
   mayAct = $derived(!!this.me && this.me.role !== 'viewer');
   isAdmin = $derived(this.me?.role === 'administrator');
+  /** Somebody of a client, who sees only some of the servers and nothing of the hub. */
+  isClient = $derived(this.me?.isClient === true);
+  /** What waits, in words that fit who reads them. */
+  say = (text: string) => this.isClient ? forClients(text) : text;
+  version = $derived(this.fleet.version ?? this.fleet.servers[0]?.version ?? '');
   isFleet = $derived(this.at.server === 'fleet');
   waiting = $derived(this.fleet.waiting + this.fleet.servers.reduce((sum, s) => sum + s.waiting, 0));
   title = $derived(this.isFleet ? 'All servers' : this.card ? labelOf(this.card) : '');
@@ -65,7 +71,7 @@ export const home = () => link(app.fleet.isHub ? 'fleet' : 'local');
 
 function readAddress(fleet: Fleet): Place {
   const [server = '', tab = 'overview', of = '', incident = ''] = location.hash.slice(1).split('/').map(p => { try { return decodeURIComponent(p); } catch { return ''; } });
-  if (server === 'fleet' && tab in common && (fleet.isHub || common[tab])) return { server, tab, of, incident };
+  if (server === 'fleet' && tab in common && (fleet.isHub || common[tab]) && !(fleet.me?.isClient && ofTeam.includes(tab))) return { server, tab, of, incident };
   const isKnown = fleet.servers.some(s => s.name === server);
   const start = fleet.isHub ? 'fleet' : 'local';
   return { server: isKnown ? server : start, tab: isKnown && tab in tabs ? tab : 'overview', of, incident };
@@ -101,14 +107,16 @@ export async function refresh() {
     if (!list.ok) throw new Error(String(list.status));
     const fleet: Fleet = await list.json();
     if (mine !== turn) return;
-    const version = fleet.servers[0]?.version ?? '';
+    const version = fleet.version ?? fleet.servers[0]?.version ?? '';
     if (loaded && version && loaded !== version && !isWriting()) return location.reload();
     loaded ||= version;
 
     const at = readAddress(fleet), asked = at.server === 'fleet' && !fleet.isHub ? 'local' : at.server;
-    const response = await call(on(asked, '/state')), state: State | null = response.ok ? await response.json() : null;
+    // What was asked about all servers is not for clients.
+    const isNone = asked === 'fleet' && fleet.me?.isClient === true;
+    const response = isNone ? null : await call(on(asked, '/state')), state: State | null = response?.ok ? await response.json() : null;
     if (mine !== turn) return;
-    if (state === null && fleet.servers.find(s => s.name === asked)?.online !== false) throw new Error(String(response.status));
+    if (response && state === null && fleet.servers.find(s => s.name === asked)?.online !== false) throw new Error(String(response.status));
     // An older server, or one where it is switched off, has none.
     if (at.tab === 'changes' && !state?.hasTimeline) at.tab = 'overview';
 

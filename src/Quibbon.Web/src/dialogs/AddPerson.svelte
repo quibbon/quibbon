@@ -5,17 +5,19 @@
   import { roles } from '../lib/roles.ts';
   import { tell } from '../lib/talk.svelte.ts';
   import { time } from '../lib/text.ts';
-  import type { Role } from '../lib/types.ts';
+  import type { Client, Role } from '../lib/types.ts';
   import Act from '../parts/Act.svelte';
   import Dialog from '../parts/Dialog.svelte';
   interface Invitation { name: string; code: string; until: string }
-  /** invitation: what the server answered already. Null to add somebody. */
-  let { invitation, done, close }: { invitation: Invitation | null; done: () => void; close: () => void } = $props();
+  /** invitation: what the server answered already. Null to add somebody. client: the id of the one that is chosen at first. */
+  let { invitation, clients, client, done, close }: { invitation: Invitation | null; clients: Client[]; client: string; done: () => void; close: () => void } = $props();
   // svelte-ignore state_referenced_locally
   let made = $state.raw(invitation), name = $state(''), role = $state<Role>('viewer'), problem = $state('');
+  // svelte-ignore state_referenced_locally
+  let owner = $state(client);
   const address = $derived(made ? `${location.origin}/#join/${made.code}` : '');
   async function save() {
-    const response = await call('/accounts', { name, role }).catch(() => null);
+    const response = await call('/accounts', { name, role: owner ? 'viewer' : role, client: owner }).catch(() => null);
     problem = response?.ok ? '' : response ? await message(response) : noAnswer;
     if (!response?.ok) return;
     made = await response.json();
@@ -35,6 +37,7 @@
   <Dialog title="Add a person" {close} {save} {problem} saveText="Add" busyText="Adding…">
     <label for="person-name">Name</label><input id="person-name" maxlength="30" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="anna" bind:value={name}>
     <p class="quiet">Small letters, digits, dots and dashes. It appears next to everything the person approves.</p>
-    <fieldset><legend>Role</legend>{#each Object.entries(roles) as [id, r] (id)}<label class="choice"><input type="radio" name="role" value={id} bind:group={role}><span><b>{r.name}</b><br><span class="quiet">{r.text}</span></span></label>{/each}</fieldset>
+    {#if clients.length > 0}<label for="person-client">Belongs to</label><select id="person-client" bind:value={owner}><option value="">Your team, who see all servers</option>{#each clients as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select>{/if}
+    {#if owner}<p class="quiet">They see only the servers of this client, and can only look.</p>{:else}<fieldset><legend>Role</legend>{#each Object.entries(roles) as [id, r] (id)}<label class="choice"><input type="radio" name="role" value={id} bind:group={role}><span><b>{r.name}</b><br><span class="quiet">{r.text}</span></span></label>{/each}</fieldset>{/if}
   </Dialog>
 {/if}

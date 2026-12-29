@@ -25,9 +25,10 @@ public partial class FleetTests
     private TempFolder _folder = null!;
     private List<IAsyncDisposable> _running = null!;
     private AccountBook? _accounts;
+    private ClientBook? _clients;
 
     [SetUp]
-    public void SetUp() => (_folder, _running, _accounts, _clock.Now) = (new TempFolder(), [], null, new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
+    public void SetUp() => (_folder, _running, _accounts, _clients, _clock.Now) = (new TempFolder(), [], null, null, new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
 
     [TearDown]
     public async Task TearDown()
@@ -80,11 +81,15 @@ public partial class FleetTests
 
     private AccountBook Accounts => _accounts ??= new AccountBook(Path.Combine(_folder.Path, "accounts.json"), _clock);
 
+    private string ClientsPath => Path.Combine(_folder.Path, "clients.json");
+
+    private ClientBook Clients => _clients ??= new ClientBook(ClientsPath);
+
     private async Task<string> ServeAsync(Hub hub, LocalServer local, FleetLead lead, ITerminals? terminals = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(hub).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
+        builder.Services.AddSingleton(hub).AddSingleton(Clients).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
             .AddSingleton(new StatusPages(Path.Combine(_folder.Path, "status.json"), (_, _) => true, () => [("web1", "shop-intern")], _clock, NullLogger<StatusPages>.Instance))
             .AddSingleton(new Rollout(hub, Path.Combine(_folder.Path, "rollout.json"), [], _clock, NullLogger<Rollout>.Instance));
         if (terminals is not null) builder.Services.AddSingleton(terminals);

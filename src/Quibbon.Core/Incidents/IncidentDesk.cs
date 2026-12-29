@@ -446,7 +446,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                 var description = Describe(check, arguments);
                 circling = !done.Add(description);
                 // The names come from the LLM, so they must not get into what counts as evidence.
-                var note = unknown ? "This check has no such parameter, so " : "";
+                var note = unknown ? NoteOnParameter : "";
                 if (circling)
                 {
                     Append(id, new Entry(clock.GetUtcNow(), EntryKind.Rejected, "", $"{note}{(unknown ? "y" : "Y")}ou already have the result of {description}."));
@@ -565,6 +565,11 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     /// <summary>What was only offered from memory gives way to what the LLM says now.</summary>
     private static ImmutableList<Proposal> Overtaken(ImmutableList<Proposal> proposals) =>
         proposals.Select(p => p is { State: ProposalState.Pending, IsRemembered: true } ? p with { State = ProposalState.Expired } : p).ToImmutableList();
+
+    private const string NoteOnParameter = "This check has no such parameter, so ";
+
+    /// <summary>How the one line begins that may stand before the result of a check.</summary>
+    public const string NoSuchParameter = $"({NoteOnParameter}";
 
     /// <summary>Only what the checks show now is evidence, not what was so the last time.</summary>
     private static ActionContext ContextOf(Incident incident) => new(

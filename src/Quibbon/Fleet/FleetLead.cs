@@ -54,7 +54,7 @@ internal sealed class FleetProbe(Hub hub, Offer offer) : IProbe
     {
         var (server, rest) = FleetOffers.Split(hub, arguments.ToDictionary());
         var response = await server.Server.CallAsync(new ServerRequest(ServerOperation.Check, Name) { Arguments = rest }, cancellation);
-        return response.IsOk ? response.Read<string>() : throw FleetHarness.Failure(server, response);
+        return response.IsOk ? FleetHarness.Origin(server) + response.Read<string>() : throw FleetHarness.Failure(server, response);
     }
 }
 
@@ -86,7 +86,7 @@ internal sealed class FleetHarness(Hub hub) : IHarness
         var action = Available.FirstOrDefault(a => a.Name == name)
             ?? throw new RejectedException($"There is no action '{Text.OneLine(name, 60)}'. Actions: {string.Join(", ", Available.Select(a => a.Name))}.");
         var (server, rest) = FleetOffers.Split(hub, Arguments.Check(action.Parameters, arguments).ToDictionary());
-        var response = await server.Server.CallAsync(new ServerRequest(ServerOperation.Plan, name) { Arguments = rest, Evidence = [.. context.Evidence] }, cancellation);
+        var response = await server.Server.CallAsync(new ServerRequest(ServerOperation.Plan, name) { Arguments = rest, Evidence = EvidenceFor(server, context) }, cancellation);
         if (!response.IsOk) throw Failure(server, response) is RejectedException refused ? refused : new RejectedException($"{server.Name} cannot prepare it: {response.Message}");
         var preview = response.Read<ActionPreview>();
         return preview with { Preview = Prefix(server) + preview.Preview };
@@ -100,7 +100,7 @@ internal sealed class FleetHarness(Hub hub) : IHarness
             if (!approvedPreview.StartsWith(Prefix(server), StringComparison.Ordinal)) return new ActionResult(false, "Not run: something else was approved.");
             var response = await server.Server.CallAsync(new ServerRequest(ServerOperation.Execute, name)
             {
-                Arguments = rest, Evidence = [.. context.Evidence], Text = approvedPreview[Prefix(server).Length..], By = approvedBy,
+                Arguments = rest, Evidence = EvidenceFor(server, context), Text = approvedPreview[Prefix(server).Length..], By = approvedBy,
             }, cancellation);
             return response.IsOk ? response.Read<ActionResult>()
                 : new ActionResult(false, response.Status == ServerResponse.Lost ? $"{response.Message} The action may have run. Check {server.Name}." : $"Not run: {response.Message}");
@@ -113,6 +113,20 @@ internal sealed class FleetHarness(Hub hub) : IHarness
         {
             return new ActionResult(false, "The server's answer cannot be read. The action may have run. Check the server.");
         }
+    }
+
+    /// <summary>The first line of what a check returned. The server writes only what comes after it.</summary>
+    internal static string Origin(Member server) => $"Result of {server.Name}:\n";
+
+    /// <summary>What the checks showed goes along with an action. It has log lines, and those of one client must not get to the server of another.</summary>
+    private List<string> EvidenceFor(Member target, ActionContext context)
+    {
+        var client = hub.ClientOf(target.Name);
+        var known = hub.Members.Where(m => hub.ClientOf(m.Name) == client).Select(Origin).ToList();
+        return [.. context.Evidence.Where(e => known.Exists(o => IsFrom(e, o)))];
+
+        // The desk may put one line of its own in front.
+        static bool IsFrom(string evidence, string origin) => evidence.StartsWith(origin, StringComparison.Ordinal) || evidence.StartsWith(IncidentDesk.NoSuchParameter, StringComparison.Ordinal) && evidence.AsSpan(evidence.IndexOf('\n', StringComparison.Ordinal) + 1).StartsWith(origin, StringComparison.Ordinal);
     }
 
     internal static Exception Failure(Member server, ServerResponse response) => response.Status is 400 or 403

@@ -1,14 +1,15 @@
 <script lang="ts">
   // Who may sign in, and what each may do. Everybody else only sees their own account here.
-  import { app, call, message, noAnswer, product } from '../lib/app.svelte.ts';
+  import { app, call, message, nameOf, noAnswer, product } from '../lib/app.svelte.ts';
   import { roles } from '../lib/roles.ts';
   import { ask, open, tell } from '../lib/talk.svelte.ts';
   import { since, time } from '../lib/text.ts';
-  import type { Account, People, Role, WayIn } from '../lib/types.ts';
+  import type { Account, Client, People, Role, WayIn } from '../lib/types.ts';
   import Chip from '../parts/Chip.svelte';
   import Icon from '../parts/Icon.svelte';
   import Menu from '../parts/Menu.svelte';
   import AddPerson from '../dialogs/AddPerson.svelte';
+  import EditClient from '../dialogs/EditClient.svelte';
   import ChangePassword from '../dialogs/ChangePassword.svelte';
   let all = $state.raw<People | null>(null), problem = $state('');
   async function read() {
@@ -24,11 +25,20 @@
     await read();
     return response?.ok ? response : null;
   }
-  const add = () => open(AddPerson, { invitation: null, done: read });
+  const add = (client = '') => open(AddPerson, { invitation: null, clients: all?.clients ?? [], client, done: read });
+  const edit = (client: Client | null) => open(EditClient, { client, others: (all?.clients ?? []).filter(c => c.id !== client?.id), done: read });
+  async function removeClient(c: Client) {
+    if (!await ask(`Remove ${c.name}?`, 'This only works when the client has no people and no servers any more.', 'Remove', true)) return;
+    const response = await call(`/clients/${c.id}/remove`, {}).catch(() => null);
+    if (!response?.ok) tell(response ? await message(response) : noAnswer, true);
+    await read();
+  }
+  const clientOf = (a: Account) => a.client ? all?.clients?.find(c => c.id === a.client)?.name ?? 'A client that is gone' : '';
+  const peopleOf = (c: Client) => (all?.accounts ?? []).filter(a => a.client === c.id).map(a => a.name);
   async function invite(a: Account) {
     if (a.hasPassword && !await ask(`A new code for ${a.name}?`, 'The old password stops working now, and every browser of this account is signed out.', 'Make a code', true)) return;
     const response = await send(a, 'code', {});
-    if (response) open(AddPerson, { invitation: await response.json(), done: read });
+    if (response) open(AddPerson, { invitation: await response.json(), clients: [], client: '', done: read });
   }
   async function remove(a: Account) {
     if (await ask(`Remove ${a.name}?`, 'They are signed out at once. Phones and the Telegram chat of this account stop working too.', 'Remove', true)) await send(a, 'remove', {});
@@ -38,16 +48,21 @@
   const items = (a: Account) => [{ text: a.hasPassword ? 'Forgotten password' : 'New code', run: () => invite(a) }, { text: 'Remove', run: () => remove(a), isDangerous: true }];
   const ownerOf = (w: WayIn) => !w.hasOwner ? 'belongs to no account, so no role limits it' : w.owner ? `belongs to ${w.owner}, and may do what ${w.owner} may` : 'belonged to an account that is gone, so it does nothing any more';
 </script>
-<div class="head"><div><h1>{app.isAdmin ? 'People' : 'Your account'}</h1>{#if app.isAdmin}<p class="about">Who may sign in to this dashboard, and what each of them may do.</p>{/if}</div>{#if app.isAdmin}<button type="button" class="primary" onclick={add}><Icon name="plus" />Add a person</button>{/if}</div>
+<div class="head"><div><h1>{app.isAdmin ? 'People' : 'Your account'}</h1>{#if app.isAdmin}<p class="about">Who may sign in to this dashboard, and what each of them may do.</p>{/if}</div>{#if app.isAdmin}<button type="button" class="primary" onclick={() => add()}><Icon name="plus" />Add a person</button>{/if}</div>
 <section class="card"><header><h2>You</h2>{#if app.me?.hasAccount}<button type="button" class="small" onclick={() => open(ChangePassword)}>Change password</button>{/if}</header><div class="body">
-  {#if app.me?.hasAccount}<p><b>{app.me.name}</b>, {roles[app.me.role].name.toLowerCase()}</p><p class="quiet">{roles[app.me.role].own}</p>
+  {#if app.me?.hasAccount}<p><b>{app.me.name}</b>, {roles[app.me.role].name.toLowerCase()}</p><p class="quiet">{app.isClient ? `You see the servers of ${app.me.client ?? 'your company'}, and change nothing.` : roles[app.me.role].own}</p>
   {:else}<p>You signed in with the token of the dashboard.</p><p class="quiet">It may do everything and always works, so nobody can be locked out. Whoever is root on the server can read it. In a team, give everybody an account, and keep the token for emergencies.</p>{/if}</div></section>
 {#if app.isAdmin}
   <section class="card"><header><h2>Accounts</h2></header><div class="body">
     {#if problem}<p class="bad" role="alert">{problem}</p>{:else if !all}<p class="quiet" role="status">Loading…</p>{:else if all.accounts.length === 0}<p class="quiet">There is none yet. With an account, {product} knows who approved what, and you decide how much each person may do.</p>{:else}
-      <ul class="items">{#each all.accounts as a (a.id)}<li><div><p class="row"><b>{a.name}</b>{#if a.isMe}<Chip text="You" />{/if}{#if isWaiting(a)}<Chip kind="warn" text={isOver(a) ? 'The code is over' : 'Has not chosen a password'} />{/if}</p><p class="quiet">{isWaiting(a) ? isOver(a) ? 'Make a new code.' : `The code works until ${time(a.codeUntil!)}.` : status(a)}</p></div>
-        <div class="row"><select class="role" aria-label="Role of {a.name}" value={a.role} disabled={a.isMe} onchange={e => send(a, 'role', { role: e.currentTarget.value as Role })}>{#each Object.entries(roles) as [id, r] (id)}<option value={id}>{r.name}</option>{/each}</select>{#if !a.isMe}<Menu label="More for {a.name}" items={items(a)} />{/if}</div></li>{/each}</ul>{/if}
+      <ul class="items">{#each all.accounts as a (a.id)}<li><div><p class="row"><b>{a.name}</b>{#if a.isMe}<Chip text="You" />{/if}{#if a.client}<Chip text={clientOf(a)} />{/if}{#if isWaiting(a)}<Chip kind="warn" text={isOver(a) ? 'The code is over' : 'Has not chosen a password'} />{/if}</p><p class="quiet">{isWaiting(a) ? isOver(a) ? 'Make a new code.' : `The code works until ${time(a.codeUntil!)}.` : status(a)}</p></div>
+        <div class="row"><select class="role" aria-label="Role of {a.name}" value={a.role} disabled={a.isMe || !!a.client} onchange={e => send(a, 'role', { role: e.currentTarget.value as Role })}>{#each Object.entries(roles) as [id, r] (id)}<option value={id}>{r.name}</option>{/each}</select>{#if !a.isMe}<Menu label="More for {a.name}" items={items(a)} />{/if}</div></li>{/each}</ul>{/if}
     <dl class="facts">{#each Object.values(roles) as r (r.name)}<dt><b>{r.name}</b></dt><dd>{r.text}</dd>{/each}</dl></div></section>
+  {#if all?.clients}<section class="card"><header><h2>Clients</h2><button type="button" class="small" onclick={() => edit(null)}>Add a client</button></header><div class="body">
+    {#if all.clients.length === 0}<p class="quiet">If you look after servers of other companies, add them here. The people of a client see only its servers, and can only look.</p>{:else}
+      <ul class="items">{#each all.clients as c (c.id)}<li><div><b>{c.name}</b><p class="quiet">Servers: {c.servers.map(nameOf).join(', ') || 'none'}</p><p class="quiet">People: {peopleOf(c).join(', ') || 'none'}</p></div>
+        <div class="row"><button type="button" class="small" onclick={() => edit(c)}>Change</button><Menu label="More for {c.name}" items={[{ text: 'Add a person', run: () => add(c.id) }, { text: 'Remove', run: () => removeClient(c), isDangerous: true }]} /></div></li>{/each}</ul>
+      <p class="quiet">The people of a client see only its servers, and can only look. Accounts without a client belong to your team and see all servers.</p>{/if}</div></section>{/if}
   {#if all && (all.phones.length > 0 || all.telegram)}<section class="card"><header><h2>Phones and Telegram</h2></header><div class="body"><ul class="items">
     {#each all.phones as p (p.name)}<li><div><b>{p.name}</b><p class="quiet">This phone {ownerOf(p)}</p></div></li>{/each}
     {#if all.telegram}<li><div><b>Telegram chat</b><p class="quiet">It {ownerOf(all.telegram)}</p></div></li>{/if}</ul>

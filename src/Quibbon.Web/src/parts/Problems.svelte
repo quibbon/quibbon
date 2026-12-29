@@ -12,7 +12,7 @@
 <ul class="items">
   {#each list as i (`${i.of}/${i.id}`)}
     <li><a class="problem" href={linkTo(i.of, i.id)}><Icon name={waits(i) ? 'alert' : i.state === 'resolved' || i.state === 'answered' ? 'check' : isBusy(i) ? 'clock' : 'dot'} kind={kindOf(i)} />
-      <span><b>{i.title}</b><span class={waits(i) ? 'warn' : 'quiet'}>{stateOf(i)}</span><span class="quiet">{more(i)}</span></span></a>
+      <span><b>{i.title}</b><span class={waits(i) ? 'warn' : 'quiet'}>{app.say(stateOf(i))}</span><span class="quiet">{more(i)}</span></span></a>
       {#if canBeIgnored.some(c => c.id === i.id)}<Act run={() => ignore(i.of, [i])}>Ignore</Act>{/if}</li>
   {/each}
 </ul>

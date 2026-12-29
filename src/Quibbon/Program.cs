@@ -279,6 +279,7 @@ if (settings.Hub.Enabled)
     var fleetStore = new IncidentStore(Path.Combine(data, "fleet.json"));
     services.AddKeyedSingleton("fleet", fleetStore);
     services.AddSingleton(settings.Hub).AddSingleton<HubLinks>().AddSingleton<ICallee>(p => p.GetRequiredService<HubLinks>()).AddHostedService(p => p.GetRequiredService<HubLinks>()).AddHostedService<HubService>();
+    services.AddSingleton(new ClientBook(ClientBook.FileIn(data)));
     services.AddSingleton(p => new Hub(Path.Combine(data, "servers.json"), p.GetRequiredService<LocalServer>(), TimeProvider.System));
     services.AddKeyedSingleton("fleet", (p, _) => FleetLead.CreateDesk(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredService<ILanguageModel>(), settings.Llm, p.GetServices<INotifier>(), TimeProvider.System, p.GetRequiredService<TokenBook>()));
     services.AddSingleton(p => new FleetLead(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredKeyedService<IncidentDesk>("fleet"), LocalServer.DescribeLlm(settings)));
@@ -338,8 +339,8 @@ Dashboard.Map(app, token);
 app.Lifetime.ApplicationStarted.Register(() =>
     app.Logger.LogInformation("Dashboard: {Url} (token in {File}). Actions: {Mode}.", settings.Dashboard.Url, Path.Combine(data, "dashboard-token"), settings.Harness.DryRun ? "dry run, nothing is changed" : "live"));
 if (accounts.IsLost) app.Logger.LogError("The accounts could not be read, so nobody has one now. The file is still there as {File}.unreadable. Sign in with the token.", AccountBook.FileIn(data));
-if (settings.Telegram is { Enabled: true, Account.Length: > 0 } && accounts.FindByName(settings.Telegram.Account) is null)
-    app.Logger.LogWarning("The Telegram chat belongs to the account {Name}, which does not exist, so it can only receive messages", settings.Telegram.Account);
+if (settings.Telegram is { Enabled: true, Account.Length: > 0 } && accounts.FindByName(settings.Telegram.Account) is not { Client.Length: 0 })
+    app.Logger.LogWarning("The Telegram chat belongs to the account {Name}, which does not exist or belongs to a client, so it can only receive messages. These are about all servers", settings.Telegram.Account);
 if (!useHelper && Environment.IsPrivilegedProcess)
     app.Logger.LogWarning("Quibbon runs with full rights and without its helper. For a server, use the install script, which separates the two.");
 await app.RunAsync();

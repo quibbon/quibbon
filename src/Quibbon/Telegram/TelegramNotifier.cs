@@ -183,11 +183,11 @@ public sealed class TelegramService(ITelegramApi telegram, TelegramNotifier noti
         }
     }
 
-    /// <summary>What the chat may do now, and its name for the audit log. Null when its account is gone.</summary>
-    private (Role Role, string By)? Now() => settings.Account.Length == 0 ? (Role.Administrator, "Telegram") : accounts?.FindByName(settings.Account) is { } account ? (account.Role, $"{account.Name} (Telegram)") : null;
+    /// <summary>What the chat may do now, and its name for the audit log. Null when its account is gone, or belongs to a client, because the chat is about all servers.</summary>
+    private (Role Role, string By)? Now() => settings.Account.Length == 0 ? (Role.Administrator, "Telegram") : accounts?.FindByName(settings.Account) is { Client.Length: 0 } account ? (account.Role, $"{account.Name} (Telegram)") : null;
 
     private Task RefuseAsync(Role needed, CancellationToken cancellation) =>
-        SayAsync(Now() is null ? "This chat belongs to an account that does not exist on the dashboard, so it can only receive messages. See telegram.account in the settings." : Rights.Refusal(needed), cancellation);
+        SayAsync(Now() is null ? "This chat belongs to an account that does not exist on the dashboard, or to one of a client, so it can only receive messages. See telegram.account in the settings." : Rights.Refusal(needed), cancellation);
 
     private bool IsOurs(long from, long chat) => from == settings.ChatId && chat == settings.ChatId;
 

@@ -151,6 +151,23 @@ them also needs a way to the dashboard, such as [the viewer](#open-the-dashboard
 
 Wrong passwords make an account wait, so somebody who can open the sign-in page can keep a person out for a while. The token still works then.
 
+## Give clients a look at their servers
+
+This needs a [hub](#connect-a-server-to-a-hub). A client is a company whose servers you look after. Its people see only its servers, and can only look.
+
+1. Open "People" on the dashboard of the hub, as an administrator, and choose "Add a client". Enter its name and tick its servers.
+2. In the menu beside the client, choose "Add a person", and give the person the code that appears.
+3. Sign in as such a person once yourself, and look at what they see.
+
+Good to know:
+
+- **Look at a server before you give it to a client.** Its people also see older problems with their log lines, the notes for the AI, and the names of your team in the history.
+- **A new server belongs to nobody,** so no client sees it until you choose it. The server of the hub itself cannot be given to a client.
+- **From one client to another,** a server goes in two steps: take it from the first, then give it to the second. The history of the server goes with it.
+- **An account stays with its client.** For somebody who changes sides, remove the account and add a new one.
+- **To remove a client,** remove its people and take away its servers first.
+- **They need a way to the dashboard,** as everybody does.
+
 ## Choose the AI
 
 On Linux, `sudo quibbon set-ai` shows the choices, asks only what the chosen one needs, and lets it answer a question. When there is no answer, the settings stay
@@ -327,6 +344,8 @@ misses some. It sends nothing about the server. To turn that off, set `"updates"
 had an older Quibbon than the hub for an hour.
 
 ## Update
+
+**From a version before 0.50.0:** nothing to do. [Clients](#give-clients-a-look-at-their-servers) are new. If you go back to an older version, the accounts of clients do not work there.
 
 **From a version before 0.49.0:** three things can need a change:
 

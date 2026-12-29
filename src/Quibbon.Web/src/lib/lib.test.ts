@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blocks, pieces } from './prose.ts';
-import { about, canIgnore, health, percent, since, size, stateOf, times, waits } from './text.ts';
+import { about, canIgnore, forClients, health, percent, since, size, stateOf, times, waits } from './text.ts';
 import { longTime } from './trends.ts';
 import type { Card, Found, Hour, Problem, State } from './types.ts';
 import { changeOf, watchList } from './watched.ts';
@@ -20,6 +20,10 @@ test('a silent problem does not wait for a person', () => {
   assert.equal(waits({ ...problem, isSilent: true }), false);
   assert.equal(canIgnore({ ...problem, state: 'investigating' }), false);
   assert.equal(stateOf({ ...problem, state: 'resolved', isIgnored: true }), 'Ignored');
+});
+
+test('nothing asks a client to act', () => {
+  assert.deepEqual(['Waiting for your approval', 'Needs you', '3 problems need you', 'All fine'].map(forClients), ['Waiting for approval', 'Needs a person', '3 problems need a person', 'All fine']);
 });
 
 test('an offline server is never fine', () => {

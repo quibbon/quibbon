@@ -72,7 +72,7 @@
 </script>
 {#if !incident || !now}<p class="quiet" role="status">Loading…</p>{:else}
   <div class="head">
-    <div><h1>{incident.title}</h1><div class="about"><Chip kind={kindOf(now)} text={stateOf(now)} /><a href={of === 'fleet' ? link('fleet') : link(of)}>{nameOf(of)}</a>{#if incident.openedAt}<span>opened {time(incident.openedAt)}</span>{/if}{#if incident.resolvedAt}<span>ended {time(incident.resolvedAt)}</span>{/if}{#if known?.isSilent}<span>no messages about this</span>{/if}</div></div>
+    <div><h1>{incident.title}</h1><div class="about"><Chip kind={kindOf(now)} text={app.say(stateOf(now))} /><a href={of === 'fleet' ? link('fleet') : link(of)}>{nameOf(of)}</a>{#if incident.openedAt}<span>opened {time(incident.openedAt)}</span>{/if}{#if incident.resolvedAt}<span>ended {time(incident.resolvedAt)}</span>{/if}{#if known?.isSilent}<span>no messages about this</span>{/if}</div></div>
     {#if actions.length > 0}<Menu kind="" label="More for this problem" text="More" items={actions} />{/if}
   </div>
   {#if notBlocking}<p class="notice inside"><Icon name="alert" />{notBlocking}</p>{:else if block}<p class="good">{block.address} is blocked until {time(block.until)}. "Safety" ends that.</p>{/if}

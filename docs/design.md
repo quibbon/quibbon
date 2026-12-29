@@ -248,6 +248,12 @@ a route that changes something and does not say what it needs. A test tries ever
 - **The token stays,** as an administrator. Only root and the service can read it. Its cookies carry a mark of the token, so a new token ends them.
 - **Passwords** are hashed by .NET (PBKDF2 with 210,000 rounds), one at a time, so that many sign-ins cannot use up the processor. Callers all come from 127.0.0.1, so after wrong ones the account waits and
   not the address. An unknown name takes as long as a known one. An administrator never knows the password of somebody else, only a code that works once.
+- **A client is a border, a group is not.** `ClientBook` holds the clients, and the hub keeps the id of the client with each server. `Reach` is the only place that says which servers
+  somebody reaches, as `Rights` says what they may do. For an account of a client, every route is closed unless it is marked with `ForClients`, so a new route starts closed. A server of
+  somebody else gets the same answer as one that does not exist. The accounts of clients are always viewers, and are in a file of their own, `accounts.clients.json`, because an older
+  version would take them for people of the team.
+- **The AI keeps clients apart where it looks at one server.** `FleetHarness` gives a server only results from servers of the same client. A question about all servers still puts the overviews
+  of all of them into one prompt. Only the team can ask it and read the answer, and each action waits for approval of its full text.
 - **Every way in has the same check.** Phones and the Telegram chat name an account in the files that only root can change, and their role is looked up each time.
 - **A hub checks the role before it forwards something.** A server only sees that the hub asks, and limits it with `fleet.access`. It could not check a role that the hub claims.
 - **Other websites** in the same browser cannot use the dashboard (`OwnPagesOnly`). It answers only to addresses, names without a dot, and the names in `dashboard.hosts`. A request that changes
@@ -283,7 +289,7 @@ What this means if a machine, or its key, is taken over:
 | The hub | see all servers, and on those with `manage` run the configured actions and change what is watched | anything outside their harness, or act on those with `view`. To servers that use its LLM it can give false diagnoses and suggestions |
 | A server | send wrong values and texts to the hub, which could mislead you or the AI, and use the hub's LLM up to its hourly limit | read the questions of other servers, reach the hub's dashboard or another server |
 | The key of a PC | see the sign-in page of the dashboard | get further without a password or the token, or act on servers |
-| The password of an account | what its role allows, on the hub for all its servers | more than the role, open the terminal without the password of its account, or add an account without an alert to you |
+| The password of an account | what its role allows, on the hub for all its servers, or for those of its client | more than the role, open the terminal without the password of its account, or add an account without an alert to you |
 | A phone, unlocked | see all servers, and ask the AI | approve or decline without the face, finger or screen lock; run commands of the AI, or change what is watched |
 | The account that keeps the passkey, such as Google's | the same as the phone, and approve what the AI suggests. Without `phone.public` only from the network of the hub | act outside the harness, or sign in from the internet without an alert to you |
 | The key of the hub | the same as the hub, on servers whose port can be reached, until `quibbon leave-hub` is run there | reach servers that call the hub, unless their traffic can also be redirected |

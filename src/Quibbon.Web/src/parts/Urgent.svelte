@@ -26,15 +26,15 @@
   }
 </script>
 {#if list.length > 0}
-  <section class="card urgent" aria-label="Needs you">
-    <header><Icon name="alert" />{list.length === 1 ? stateText[list[0]!.state] : `${list.length} problems need you`}{#if list.length === 1 && list[0]!.openedAt}<time datetime={list[0]!.openedAt}>{nameOf(list[0]!.of)}, {since(list[0]!.openedAt, app.now)}</time>{/if}</header>
+  <section class="card urgent" aria-label={app.say('Needs you')}>
+    <header><Icon name="alert" />{app.say(list.length === 1 ? stateText[list[0]!.state] : `${list.length} problems need you`)}{#if list.length === 1 && list[0]!.openedAt}<time datetime={list[0]!.openedAt}>{nameOf(list[0]!.of)}, {since(list[0]!.openedAt, app.now)}</time>{/if}</header>
     {#each list.slice(0, 8) as i (`${i.of}/${i.id}`)}
       {@const fix = fixOf(i)}{@const more = known[keyOf(i)]}
       <div class="body"><div><h2>{i.title}</h2>
         {#if list.length > 1}<p class="quiet">{nameOf(i.of)}{i.openedAt ? `, ${since(i.openedAt, app.now)}` : ''}</p>{/if}
         {#if more?.diagnosis && !isPhone}<Prose text={more.diagnosis.summary} />{/if}
         {#if fix}<p><b>Proposed:</b> {fix.preview}</p>{/if}</div>
-        <div class="row"><a class={['button', !(fix && !isPhone) && 'primary']} href={linkTo(i.of, i.id)}>{fix && isPhone ? 'Look at the fix' : 'Look into it'}</a>
+        <div class="row"><a class={['button', !(fix && !isPhone) && 'primary']} href={linkTo(i.of, i.id)}>{fix && isPhone ? 'Look at the fix' : app.isClient ? 'See what happened' : 'Look into it'}</a>
           {#if fix && !isPhone}<Act kind="primary" busy="Starting…" run={() => act(i.of, `/incidents/${encodeURIComponent(i.id)}/proposals/${encodeURIComponent(fix.id)}/approve`)}><Icon name="check" />Approve and run</Act>{/if}</div></div>
     {/each}
   </section>

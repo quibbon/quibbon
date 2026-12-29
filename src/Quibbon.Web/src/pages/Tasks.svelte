@@ -21,5 +21,5 @@
   {#if state.automations.length === 0}<p class="quiet">There is none yet. A task lets the AI look at something at fixed times, and reports what it found.</p>{:else}
     <ul class="items">{#each state.automations as a (a.name)}<li>
       <div><p class="row"><b>{a.name}</b>{#if a.isPaused}<Chip text="Paused" />{/if}</p><p class="quiet">{a.schedule}{a.isPaused ? '' : `, next ${time(a.next)}`}</p>{#if a.task}<p class="quiet clamp">{a.task}</p>{/if}
-        {#if a.last}<p><a class="quiet" href={linkTo(card.name, a.last.id)}>Last run {since(a.last.openedAt, app.now)}: {a.last.isQuiet ? 'all fine' : stateText[a.last.state].toLowerCase()}</a></p>{/if}</div>
+        {#if a.last}<p><a class="quiet" href={linkTo(card.name, a.last.id)}>Last run {since(a.last.openedAt, app.now)}: {a.last.isQuiet ? 'all fine' : app.say(stateText[a.last.state]).toLowerCase()}</a></p>{/if}</div>
       <div class="row">{#if may}<Act busy="Starting…" run={() => act(card.name, `${path(a)}/run`)}>Run now</Act>{/if}{#if canEdit}<Menu label="More for {a.name}" items={items(a)} />{/if}</div></li>{/each}</ul>{/if}</div></section>

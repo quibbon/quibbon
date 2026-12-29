@@ -76,7 +76,7 @@ public static class DashboardAuth
         user.FindFirstValue(AccountId) is { } id ? keys.Accounts?.Find(id) is { } account && account.Stamp == user.FindFirstValue(AccountStamp) ? PrincipalOf(account) : null
         : user.FindFirstValue(TokenMark) == keys.Mark ? OfToken(keys) : null;
 
-    private static ClaimsPrincipal PrincipalOf(Account account) => New(account.Name, account.Role, new Claim(AccountId, account.Id), new Claim(AccountStamp, account.Stamp));
+    private static ClaimsPrincipal PrincipalOf(Account account) => New(account.Name, account.Role, [new Claim(AccountId, account.Id), new Claim(AccountStamp, account.Stamp), .. Reach.ClaimsOf(account)]);
 
     /// <summary>Whoever can read the token is root on the server, so there is nothing to keep from them.</summary>
     private static ClaimsPrincipal OfToken(Keys keys) => New(Dashboard.By, Role.Administrator, new Claim(TokenMark, keys.Mark));
@@ -161,11 +161,11 @@ public static class Dashboard
                 code is { Length: > 20 } || code?.All(char.IsAsciiLetterOrDigit) == false ? TypedResults.BadRequest() : jobs.Report(key, code ?? "") ? TypedResults.NoContent() : TypedResults.NotFound());
 
         var api = app.MapGroup("/api").RequireAuthorization().CheckRights();
-        api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync()).Needs(Role.Viewer);
+        api.MapPost("/logout", async (HttpContext context) => await context.SignOutAsync()).Needs(Role.Viewer).ForClients();
         AccountPages.Map(api, app.Services);
 
         // On a hub, {server} is one of its servers, "local", or "fleet" for all together. Without a hub there is only "local".
-        api.MapGet("/servers", (HttpContext context, IServiceProvider services) => ServersOf(services, phone: "", context));
+        api.MapGet("/servers", (HttpContext context, IServiceProvider services) => ServersOf(services, phone: "", context)).ForClients();
         var server = api.MapGroup("/servers/{server}");
         MapReading(server);
         MapCall(server.MapPost, "/incidents/{id}/proposals/{proposal}/approve", (route, _) => new(ServerOperation.Approve, route("id")) { Proposal = route("proposal") });
@@ -219,14 +219,17 @@ public static class Dashboard
     }
 
     /// <param name="phone">The name of the phone that asks, or empty.</param>
-    internal static IResult ServersOf(IServiceProvider services, string phone, HttpContext context) => Json(services.GetService<Hub>() is { } hub
-        ? new { IsHub = true, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, Servers = hub.Members.Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside, hub.GroupOf(m.Name))).ToList() }
-        : new { IsHub = false, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
+    internal static IResult ServersOf(IServiceProvider services, string phone, HttpContext context) => Json(
+        // Of the hub itself, clients learn nothing. When it is no hub any more, there is nothing for them.
+        Reach.IsClient(context.User) ? new { IsHub = true, Phone = phone, Me = AccountPages.Me(context), Terminal = false, Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, LocalServer.Version, Servers = services.GetService<Hub>() is { } ofClients ? Cards(ofClients, context) : [] }
+        : services.GetService<Hub>() is { } hub ? new { IsHub = true, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, LocalServer.Version, Servers = Cards(hub, context) }
+        : new { IsHub = false, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, LocalServer.Version, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
 
     private static bool HasTerminal(IServiceProvider services, string phone, HttpContext context) => phone.Length == 0 && Rights.May(context.User, Role.Administrator) && services.GetRequiredService<Settings>().Terminal.Enabled;
 
-    internal static IServer? Find(IServiceProvider services, string server) => services.GetService<Hub>() is not { } hub ? server == Hub.Local ? services.GetRequiredService<LocalServer>() : null
-        : server == Hub.All ? services.GetRequiredService<FleetLead>() : hub.Find(server)?.Server;
+    /// <summary>The groups are notes of the team, so clients do not see them.</summary>
+    private static List<object> Cards(Hub hub, HttpContext context) =>
+        [.. Reach.Members(hub, context.User).Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name)))];
 
     internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
         : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)
@@ -292,12 +295,12 @@ public static class Dashboard
         api.MapPost("/hub/updates/stop", IResult () => updates.Stop() ? TypedResults.NoContent() : TypedResults.Conflict());
     }
 
-    /// <summary>Forwards one kind of request to the server in the route.</summary>
+    /// <summary>Forwards one kind of request to the server in the route, if the person reaches it.</summary>
     /// <param name="read">Makes the request from the values in the route and the text in the body.</param>
     private static void MapCall(Func<string, Delegate, RouteHandlerBuilder> map, string pattern, Func<Func<string, string>, string, ServerRequest> read) =>
         map(pattern, async Task<IResult> (string server, HttpContext context, IServiceProvider services, IHostApplicationLifetime lifetime) =>
         {
-            if (Find(services, server) is not { } target) return TypedResults.NotFound();
+            if (Reach.Find(services, context.User, server) is not { } target) return TypedResults.NotFound();
 
             // A slash is the only character that stays encoded in a route.
             // Reading it as JSON also makes sure that another website cannot send it with a plain form.
@@ -311,7 +314,7 @@ public static class Dashboard
 
             // Not tied to the request: closing the browser must not interrupt an action halfway.
             return Answer(await target.CallAsync(request, lifetime.ApplicationStopping));
-        }).Needs(Rights.For(read(_ => "", "").Operation));
+        }).Needs(Rights.For(read(_ => "", "").Operation)).ForClients();
 
     /// <summary>The action of a proposal that waits, or null.</summary>
     internal static async Task<string?> ActionOfAsync(IServer target, string incident, string proposal, CancellationToken cancellation)

@@ -545,6 +545,7 @@ On the page "All servers" you can ask about all of them. The LLM of the hub then
 log lines, go to that LLM**. What it suggests always waits for your approval.
 
 **Groups.** With servers of several customers or places, "Put servers in groups" on that page gives each server a group. The groups are shown together, and you can ask the AI about one.
+A group only sorts the page. To let a customer in, use a [client](#clients).
 
 **Security updates on several servers.** "Look for updates" on that page asks every server with `manage` what it would install. You choose the servers,
 and they follow one after the other. After each, the hub watches it for five minutes, and a new problem stops the rest. No server reboots by itself.
@@ -589,7 +590,17 @@ page of each problem name who approved something.
 - **Telegram** too: set `account` in `telegram` to the name of an account. Without it, the chat may do everything.
 - **With a hub,** an account of the hub counts for all its servers, as far as each server lets the hub act. The dashboard of each server has accounts of its own.
 
-There is no sign-in with the accounts of a company (SSO), and no account that sees only some of the servers.
+There is no sign-in with the accounts of a company (SSO).
+
+### Clients
+
+If you look after servers of other companies, add each company as a client on the page "People" of the hub, choose its servers, and give its people accounts. They
+[see only the servers of their client](docs/install.md#give-clients-a-look-at-their-servers), and change nothing. Accounts without a client belong to your team and see all servers.
+
+- **They see everything about their servers:** also older problems, log lines, the answers of the AI, notes, and who of your team approved what.
+- **They learn nothing of the rest:** no other server or client, not the server of the hub, no questions about all servers, no weekly summary, and no list of status pages.
+- **Their own servers go on as before.** Your team approves the fixes. When the AI looks at one server of a client, it gets no results from servers of another client.
+- **Alerts go to your team only.** The phone app works for clients, without alerts.
 
 ## On your phone
 

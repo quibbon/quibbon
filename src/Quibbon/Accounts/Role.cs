@@ -51,7 +51,7 @@ public static class Rights
     /// <summary>What this route needs. A route that changes something and does not say what it needs is for administrators.</summary>
     internal static Needs Of(Endpoint? endpoint, string method) => endpoint?.Metadata.GetMetadata<Needs>() ?? new Needs(HttpMethods.IsGet(method) ? Role.Viewer : Role.Administrator);
 
-    /// <summary>Checks the role before every route of the group, and writes down who changed something.</summary>
+    /// <summary>Checks the role before every route of the group, and whether it is there for clients, and writes down who changed something.</summary>
     public static RouteGroupBuilder CheckRights(this RouteGroupBuilder group)
     {
         group.AddEndpointFilter(async (call, next) =>
@@ -59,6 +59,7 @@ public static class Rights
             var context = call.HttpContext;
             var needs = Of(context.GetEndpoint(), context.Request.Method);
             if (!May(context.User, needs.Role)) return Refuse(needs.Role);
+            if (Reach.IsClient(context.User) && context.GetEndpoint()?.Metadata.GetMetadata<ForClients>() is null) return TypedResults.Json(new { Message = Reach.Refusal }, IncidentStore.Json, statusCode: StatusCodes.Status403Forbidden);
             if (needs is { Role: not Role.Viewer, IsRecorded: true }) context.RequestServices.GetService<AuditLog>()?.Write("request", new { by = context.User.Identity?.Name, path = context.Request.Path.Value });
             return await next(call);
         });

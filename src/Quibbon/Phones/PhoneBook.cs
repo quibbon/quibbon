@@ -43,13 +43,16 @@ public sealed class PhoneBook : IUserPasskeyStore<Phone>
     public Phone? Find(string id) => Look(id)?.Phone;
 
     /// <summary>What the phone may do now, and its name for the audit logs. A phone without an account is as good as an administrator, but phones can do less.</summary>
-    public (Phone Phone, Role Role, string By)? Look(string id)
+    public (Phone Phone, Role Role, string By, Account? Account)? Look(string id)
     {
         if (_allowed.FirstOrDefault(p => p.Code == id) is not { } allowed) return null;
         var (phone, by) = (new Phone(allowed.Code, allowed.Name), $"phone {allowed.Name}");
-        if (allowed.Account.Length == 0) return (phone, Role.Administrator, by);
-        return _accounts?.Find(allowed.Account) is { } account ? (phone, account.Role, $"{account.Name} ({by})") : null;
+        if (allowed.Account.Length == 0) return (phone, Role.Administrator, by, null);
+        return _accounts?.Find(allowed.Account) is { } account ? (phone, account.Role, $"{account.Name} ({by})", account) : null;
     }
+
+    /// <summary>Alerts are about all servers, so the phones of clients get none.</summary>
+    public bool MayHaveAlerts(string id) => Look(id) is { Account: null or { Client.Length: 0 } };
 
     /// <summary>The phone that may still be added with this code. A code works once.</summary>
     public Phone? Invited(string code)
@@ -80,7 +83,7 @@ public sealed class PhoneBook : IUserPasskeyStore<Phone>
     {
         get
         {
-            lock (_lock) return [.. from e in _entries where e.Push is not null let phone = Find(e.Phone) where phone is not null select (phone, e.Push)];
+            lock (_lock) return [.. from e in _entries where e.Push is not null let phone = Find(e.Phone) where phone is not null && MayHaveAlerts(e.Phone) select (phone, e.Push)];
         }
     }
 

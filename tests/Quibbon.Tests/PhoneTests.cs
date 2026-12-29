@@ -264,6 +264,36 @@ public sealed class PhoneTests
         Assert.That(await phone.SignInAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 
+    /// <summary>Alerts are about all servers.</summary>
+    [Test]
+    public void A_phone_of_a_client_gets_no_alerts()
+    {
+        using var accounts = new AccountBook(Path.Combine(_folder.Path, "accounts.json"), _clock);
+        var mia = accounts.Add("mia", Role.Viewer, "c1").Account;
+        PhoneSettings[] allowed = [new() { Name = "pixel", Code = "a", Until = _clock.Now.AddMinutes(10), Account = mia.Id }];
+        var book = new PhoneBook(Path.Combine(_folder.Path, "book.json"), allowed, _clock, accounts);
+        book.Add(new Phone("a", "pixel"), new Microsoft.AspNetCore.Identity.UserPasskeyInfo([1], [2], _clock.Now, 0, [], true, false, false, [], []));
+        book.SetPush("a", new PushAddress("https://push.example.test", "x", "y"));
+        Assert.That((book.Receivers.Count, book.IsAdded("a"), book.MayHaveAlerts("a")), Is.EqualTo((0, true, false)));
+    }
+
+    /// <summary>This phone app has no hub, so nothing here belongs to the client.</summary>
+    [Test]
+    public async Task A_phone_of_a_client_reaches_no_server_of_somebody_else()
+    {
+        await StopAsync();
+        _accounts = new AccountBook(Path.Combine(_folder.Path, "accounts.json"), _clock);
+        _settings.Phones[0].Account = _accounts.Add("mia", Role.Viewer, "c1").Account.Id;
+        await StartAsync();
+        using var phone = new Browser(_port);
+        Assert.That(await phone.AddAsync(Code), Is.EqualTo(HttpStatusCode.NoContent));
+        foreach (var path in new[] { "/api/servers/local/state", "/api/servers/local/incidents/i1", "/api/servers/fleet/state" }) Assert.That((await phone.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
+        Assert.That((await phone.GetAsync("/api/push")).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await phone.DecideAsync(Restart), Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(_services.Restarted, Is.Empty);
+        Assert.That(await (await phone.GetAsync("/api/servers")).Content.ReadAsStringAsync(), Does.Not.Contain("shop"));
+    }
+
     [Test]
     public void A_phone_of_a_removed_account_gets_no_alerts()
     {

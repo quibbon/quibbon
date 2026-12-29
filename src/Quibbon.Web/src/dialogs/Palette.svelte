@@ -17,7 +17,8 @@
   const pages = $derived<[string, string, IconName][]>([
     ...(app.isFleet ? [] : Object.entries(tabs).filter(([id]) => id !== 'changes' || app.state?.hasTimeline).map(([id, name]) => [`${app.title}: ${name}`, link(app.at.server, id), 'right'] as [string, string, IconName])),
     ...(app.fleet.isHub ? [['Overview of all servers', link('fleet'), 'grid'], ['All problems', link('fleet', 'problems'), 'alert']] as [string, string, IconName][] : []),
-    ...(isPhone ? [] : [['Status pages', link('fleet', 'pages'), 'globe'], ['Weekly summary', link('fleet', 'week'), 'report'], [app.isAdmin ? 'People' : 'Your account', link('fleet', 'people'), 'person']] as [string, string, IconName][]),
+    ...(isPhone || app.isClient ? [] : [['Status pages', link('fleet', 'pages'), 'globe'], ['Weekly summary', link('fleet', 'week'), 'report']] as [string, string, IconName][]),
+    ...(isPhone ? [] : [[app.isAdmin ? 'People' : 'Your account', link('fleet', 'people'), 'person']] as [string, string, IconName][]),
   ].filter(([name]) => has(name as string)) as [string, string, IconName][]);
 
   async function question(server: string) {
@@ -41,7 +42,7 @@
       {:else if asked.length > 0}<p class="part quiet">Type a question, for example: {app.isFleet ? 'is anything wrong anywhere?' : 'why is the website slow?'}</p>{/if}
       {#if servers.length > 0}
         <Command.Group><Command.GroupHeading>Servers</Command.GroupHeading><Command.GroupItems>
-          {#each servers as s (s.name)}<Command.Item value="server {s.name}" onSelect={() => to(link(s.name))}><i class="lamp {health(s).kind}" aria-hidden="true"></i><span class="grow">{labelOf(s)}</span><span class="quiet">{health(s, app.now).text}</span></Command.Item>{/each}
+          {#each servers as s (s.name)}<Command.Item value="server {s.name}" onSelect={() => to(link(s.name))}><i class="lamp {health(s).kind}" aria-hidden="true"></i><span class="grow">{labelOf(s)}</span><span class="quiet">{app.say(health(s, app.now).text)}</span></Command.Item>{/each}
         </Command.GroupItems></Command.Group>
       {/if}
       {#if pages.length > 0}

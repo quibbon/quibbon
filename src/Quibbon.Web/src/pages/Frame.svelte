@@ -10,8 +10,9 @@
 
   const at = $derived(app.at), fleet = $derived(app.fleet);
   const places = $derived<[string, IconName, string, number][]>([...(fleet.isHub ? [['overview', 'grid', 'Overview', 0], ['problems', 'alert', 'Problems', app.waiting]] as [string, IconName, string, number][] : []),
-    ...(isPhone ? [] : [['pages', 'globe', 'Status pages', 0], ['week', 'report', 'Weekly summary', 0], ['people', 'person', app.isAdmin ? 'People' : 'Your account', 0]] as [string, IconName, string, number][])]);
-  const version = $derived(fleet.servers[0]?.version);
+    ...(isPhone || app.isClient ? [] : [['pages', 'globe', 'Status pages', 0], ['week', 'report', 'Weekly summary', 0]] as [string, IconName, string, number][]),
+    ...(isPhone ? [] : [['people', 'person', app.isAdmin ? 'People' : 'Your account', 0]] as [string, IconName, string, number][])]);
+  const version = $derived(app.version);
   const isAt = (tab: string) => app.isFleet && at.tab === tab ? 'page' : undefined;
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -35,12 +36,12 @@
       {#each inGroups() as [group, servers] (group)}
         <h2>{group || (isGrouped() ? 'Other servers' : fleet.isHub ? 'Servers' : 'This server')}</h2>
         {#each servers as s (s.name)}
-          <a class="place" href={link(s.name)} aria-current={at.server === s.name ? 'page' : undefined} title={health(s, app.now).text}><i class="lamp {health(s).kind}" aria-hidden="true"></i><span>{labelOf(s)}</span>
-            {#if !s.online}<small>offline</small>{/if}{#if s.waiting > 0}<span class="count">{s.waiting} <span class="unseen">need you</span></span>{/if}</a>
+          <a class="place" href={link(s.name)} aria-current={at.server === s.name ? 'page' : undefined} title={app.say(health(s, app.now).text)}><i class="lamp {health(s).kind}" aria-hidden="true"></i><span>{labelOf(s)}</span>
+            {#if !s.online}<small>offline</small>{/if}{#if s.waiting > 0}<span class="count">{s.waiting} <span class="unseen">{app.say('need you')}</span></span>{/if}</a>
         {/each}
       {/each}
       {#if fleet.isHub && app.isAdmin}<button type="button" class="place quiet" onclick={() => { app.isMenuOpen = false; open(AddServer); }}><Icon name="plus" /><span>Add a server</span></button>{/if}
-      <div class="foot">{#if app.me?.hasAccount}<span>Signed in as {app.me.name}</span>{/if}<div><span>{#if version}Version {version}{/if}</span><button type="button" onclick={leave}>Sign out</button></div><a href={source} target="_blank" rel="noopener noreferrer">Source code, AGPL-3.0</a></div>
+      <div class="foot">{#if app.me?.hasAccount}<span>Signed in as {app.me.name}{app.me.client ? `, ${app.me.client}` : ''}</span>{/if}<div><span>{#if version}Version {version}{/if}</span><button type="button" onclick={leave}>Sign out</button></div><a href={source} target="_blank" rel="noopener noreferrer">Source code, AGPL-3.0</a></div>
     </nav>
     <button type="button" class="shade" aria-label="Close the menu" tabindex="-1" onclick={() => { app.isMenuOpen = false; }}></button>
   {/if}

@@ -52,7 +52,11 @@ public sealed partial class Hub
     /// <summary>All servers together, on the dashboard.</summary>
     public const string All = "fleet";
 
-    private sealed record Registration(string Name, string Peer, bool HasConnected);
+    private sealed record Registration(string Name, string Peer, bool HasConnected)
+    {
+        /// <summary>The id of the client it belongs to. Empty: only the team sees it.</summary>
+        public string Client { get; init; } = "";
+    }
 
     private readonly string _path;
     private readonly TimeProvider _clock;
@@ -131,6 +135,42 @@ public sealed partial class Hub
             if (group.Length == 0) _groups.TryRemove(name, out _);
             else _groups[name] = group;
             OwnFile.Write(_groupsPath, _groups);
+            return true;
+        }
+    }
+
+    /// <returns>The id of the client that the server belongs to, or empty.</returns>
+    public string ClientOf(string name)
+    {
+        lock (_lock) return _registrations.GetValueOrDefault(name)?.Client ?? "";
+    }
+
+    /// <returns>The server, if it belongs to this client. The hub's own server never does.</returns>
+    public Member? FindOf(string client, string name)
+    {
+        // Under one lock, so that a server that takes over the name of another one is not mistaken for it.
+        lock (_lock) return client.Length > 0 && _registrations.GetValueOrDefault(name)?.Client == client ? Find(name) : null;
+    }
+
+    public IReadOnlyList<Member> MembersOf(string client)
+    {
+        lock (_lock) return [.. Members.Where(m => FindOf(client, m.Name) is not null)];
+    }
+
+    /// <summary>Gives a server to a client, whose people see it from now on.</summary>
+    /// <param name="client">Empty: none, so only the team sees it.</param>
+    /// <returns>False when there is no such server. The hub's own can belong to nobody.</returns>
+    /// <exception cref="RejectedException">It belongs to another client.</exception>
+    public bool SetClient(string name, string client)
+    {
+        lock (_lock)
+        {
+            if (_registrations.GetValueOrDefault(name) is not { } registration) return false;
+            if (registration.Client == client) return true;
+            // In two steps, because a slip here would show the server of one client to another.
+            if (registration.Client.Length > 0 && client.Length > 0) throw new RejectedException($"{name} belongs to another client. Take it away there first.");
+            _registrations[name] = registration with { Client = client };
+            Save();
             return true;
         }
     }
