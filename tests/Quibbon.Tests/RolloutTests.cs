@@ -33,7 +33,7 @@ public class RolloutTests
         {
             Assert.That(request.Name, Is.EqualTo("install_security_updates"));
             calls.Add($"{request.Operation} {name}");
-            if (request.Operation == ServerOperation.Plan) return Preview.Length > 0 ? ServerResponse.Of(new ActionPreview(Preview)) : ServerResponse.BadRequest with { Message = "No security updates are waiting." };
+            if (request.Operation == ServerOperation.Plan) return Preview is not { Length: 0 } ? ServerResponse.Of(new ActionPreview(Preview)) : ServerResponse.BadRequest with { Message = "No security updates are waiting." };
             Assert.That(request.Text, Is.EqualTo(Preview), "exactly what the person saw");
             if (Hold is not null) await Hold.Task.WaitAsync(cancellation);
             Executed();
@@ -199,5 +199,25 @@ public class RolloutTests
         using var again = New();
         Assert.That(Steps(again), Is.EqualTo("web1:Failed web2:NotStarted"));
         Assert.That(again.State!.FinishedAt, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task A_server_that_answers_oddly_ends_nothing_but_its_own_update()
+    {
+        var odd = new FakeServer("aaa", _calls) { Result = new ActionResult(true, null!), Preview = "x" };
+        _hub.Put(new Member("aaa", odd) { Summary = Summary(), LastSeen = _clock.Now });
+        Add("bbb");
+        using var rollout = New();
+        await rollout.StartAsync(default);
+        var plan = await rollout.PlanAsync(default);
+        Assert.That(rollout.Start(plan.Id, ["aaa", "bbb"]), Is.Null);
+        for (var i = 0; i < 200 && rollout.State is { FinishedAt: null }; i++) await Task.Delay(20);
+        Assert.That(rollout.State!.Servers.Select(s => s.Step), Is.EqualTo(new[] { RolloutStep.Done, RolloutStep.Done }));
+        for (var i = 0; i < 100 && _announcements.All.Count == 0; i++) await Task.Delay(20);
+        Assert.That(rollout.ExecuteTask!.IsFaulted, Is.False, "the hub would stop with it");
+        Assert.That(_announcements.All.Single().Text, Does.Contain("bbb: 2 of 2"));
+
+        odd.Preview = null!;
+        Assert.That((await rollout.PlanAsync(default)).Offers.Select(o => (o.Name, o.Problem.Length == 0)), Is.EqualTo(new[] { ("aaa", false), ("bbb", true) }));
     }
 }

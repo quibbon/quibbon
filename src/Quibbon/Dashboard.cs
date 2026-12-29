@@ -42,7 +42,8 @@ public static class DashboardAuth
 
     /// <param name="id">Of this Quibbon.</param>
     /// <param name="accounts">Null: there is only the token.</param>
-    public static void AddTo(IServiceCollection services, string id, string token, AccountBook? accounts = null)
+    /// <param name="signIns">Null: they end with this process.</param>
+    public static void AddTo(IServiceCollection services, string id, string token, AccountBook? accounts = null, SignIns? signIns = null)
     {
         var keys = new Keys(token, accounts);
         services.AddSingleton(keys);
@@ -60,14 +61,7 @@ public static class DashboardAuth
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return Task.CompletedTask;
             };
-            options.Events.OnValidatePrincipal = context =>
-            {
-                // From the account as it is now: a role that changed counts at once, and who was removed is out.
-                if (Current(context.Principal!, keys) is not { } current) context.RejectPrincipal();
-                else context.ReplacePrincipal(current);
-
-                return Task.CompletedTask;
-            };
+            (signIns ?? new SignIns(null, TimeProvider.System)).Guard(options, user => Current(user, keys));
         });
         // Versions without roles let everybody do everything. So they cannot read these sign-ins, should somebody go back to one.
         services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme).Configure<IDataProtectionProvider>((options, keeper) => options.TicketDataFormat = new TicketDataFormat(keeper.CreateProtector("Quibbon.SignIn.WithRole")));

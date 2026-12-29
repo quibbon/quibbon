@@ -93,6 +93,10 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
         {
             return new Visit(member, site, null, e.Message);
         }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return new Visit(member, site, null, "Its address cannot be used from here.");
+        }
     }
 
     /// <summary>People hear of it already: the server is gone, or it found the problem itself and investigates.</summary>

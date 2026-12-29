@@ -198,7 +198,7 @@ var services = builder.Services;
 ServerParts.Add(services, settings, data);
 services.AddSingleton(settings.Telegram);
 services.AddDataProtection().SetApplicationName("quibbon").PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(data, "keys")));
-DashboardAuth.AddTo(services, identity.Id, token, accounts);
+DashboardAuth.AddTo(services, identity.Id, token, accounts, new SignIns(Path.Combine(data, "sign-ins.json"), TimeProvider.System));
 
 services.AddSingleton<IMetricsReader, MetricsReader>();
 services.AddSingleton(new WebsiteChecker(WebsiteChecker.CreateClient()));
