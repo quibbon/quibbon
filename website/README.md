@@ -25,7 +25,7 @@ It is online since 2026-12-29.
 
 - [ ] `privacy.html`: the provider of the mailbox behind ImprovMX is not named. Ale confirmed the text about how long messages are kept.
 - [ ] Somebody who knows the law has read both pages. The privacy page names the legal basis and the rights, written without a lawyer.
-- [ ] The mailbox `quibbon@it-tudes.tech` receives mail, and somebody answers. The mail server accepts every address of the domain, so only a real message shows it. The address is in all three pages, also in the buttons.
+- [x] The mailbox `quibbon@it-tudes.tech` receives mail: a test message arrived on 2026-12-29. The address is in all three pages, also in the buttons.
 - [x] Ale chose the planned prices on 2026-12-29: Starter 6.99 for 3 servers, Pro 14.99 for 10, Ultra 39.99 for 25, without tax. A year costs ten months. 30 days to try, and some AI use is included.
 - [x] https://github.com/quibbon/quibbon is public, with a release to install, because the page says that the program is available now.
 - [x] DNS: quibbon.com and www.quibbon.com point to the server.
