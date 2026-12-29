@@ -129,6 +129,8 @@ public class ClientPortTests
                 var code = await ShellAsync($"python3 /root/drive.py invite client-{visitor} {visitor}");
                 Assert.That(await ShellAsync(From(visitor, $"python3 /root/passkey.py care.shop.test {address} {code}")), Does.Contain($"\"client\":\"client-{visitor}\"").Or.Contain($"\"client\": \"client-{visitor}\""));
                 Assert.That(await ShellAsync($"{Audit} | grep '\"signed_in\"' | grep {visitor}"), Does.Contain($"\"{real}\"").And.Not.Contain("127.0.0.1"));
+                // In the log of this client only, which nobody but the service reads.
+                Assert.That(await ShellAsync($"for f in $(grep -l 'signed in with' /var/lib/quibbon/client-log/*.jsonl | xargs grep -l '\"{visitor}\"'); do stat -c '%U %a' $f; grep -c 'signed in with' $f; done"), Is.EqualTo("quibbon 600\n1"));
             }
 
             // One visitor uses up the attempts, and the other can still sign in.
