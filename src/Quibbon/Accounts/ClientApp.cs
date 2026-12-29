@@ -207,6 +207,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         {
             var me = Of(context);
             if (!await IsMeAsync(Purpose(Set, me, me.Client), wanted.Ticket, wanted.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
+            if (!clients.HasAccess(me.Client)) return Problem("Your access has ended, so no key is needed.", 409);
             // Whoever was removed while Anthropic answered changes nothing any more.
             var key = await aiKeys.SetAsync(me.Client, wanted.Key ?? "", () => _people.Find(me.Id) is { } now && now.Stamp == me.Stamp && now.Client == me.Client, context.RequestAborted);
             Main.GetService<AuditLog>()?.Write("client_ai_key", new { id = me.Client, name = ClientOf(me), key.LastFour, by = me.Name, from = AddressOf(context) });

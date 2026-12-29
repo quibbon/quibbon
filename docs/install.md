@@ -187,6 +187,11 @@ In the menu beside a client under "People", choose "Limits". Everything there is
   - The key goes only to `api.anthropic.com`. It is in the file `client-ai-keys.json` in the data folder of the hub, which only the service and root can read. Nobody sees it again on a page: only the last
     four characters are shown. If you copy the data folder for a backup, the key is in there.
   - The model is the one of the hub if the hub uses the API of Anthropic too, or else Claude Haiku. `hub.clientKeyModel` sets another one.
+- **Last day with access.** For a trial, for example. Your team hears of it 7 days and 1 day before, and the people of the client 7 days before. After the day, in UTC:
+  - the people of the client can still sign in, and read that their access has ended. They see no servers and get no alerts.
+  - the hub gives their servers no AI, also not with a key of the client. The servers go on watching themselves, and your team sees and hears everything.
+  - nothing is deleted. When you set a later day, or none, everything is back at once.
+  - The page tells people to ask those who look after their servers. To name an address there, set `"contact": "help@example.com"` in `clientAccess`.
 - **What counts** is the use as it is paid, not the plain number of tokens. The settings of the hub can change it, because it follows the prices of one model, Claude Haiku 5.5:
 
   ```json

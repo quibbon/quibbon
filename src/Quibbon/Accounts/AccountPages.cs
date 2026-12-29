@@ -12,7 +12,7 @@ internal static class AccountPages
     private sealed record NewEmail(string? Email);
     private sealed record Named(string? Name);
     private sealed record NewOwner(string? Client);
-    private sealed record NewLimits(int? MostServers, long? MonthlyAi);
+    private sealed record NewLimits(int? MostServers, long? MonthlyAi, DateOnly? LastDay);
     private sealed record MoreAi(long Amount);
     private sealed record NewKey(string? Key);
     private sealed record NewRole(Role Role);
@@ -64,9 +64,14 @@ internal static class AccountPages
     }
 
     /// <summary>Who is signed in, for the page.</summary>
-    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null };
+    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null, Access = AccessFor(context) };
 
     private static Client? ClientOf(HttpContext context) => Reach.ClientOf(context.User) is { } id ? context.RequestServices.GetService<ClientBook>()?.Find(id) : null;
+
+    /// <summary>For somebody of a client: until when, and whom to ask.</summary>
+    /// <returns>Null when it does not end.</returns>
+    private static object? AccessFor(HttpContext context) => ClientOf(context) is { LastDay: { } last } client
+        ? new { LastDay = last, HasEnded = !context.RequestServices.GetRequiredService<ClientBook>().HasAccess(client.Id), Ask = context.RequestServices.GetService<Settings>()?.ClientAccess.Contact ?? "" } : null;
 
     /// <summary>What somebody of a client learns about the AI: a share and a day, and no numbers.</summary>
     /// <returns>Null when there is no limit.</returns>
@@ -151,7 +156,7 @@ internal static class AccountPages
         var amount = use is null ? null : client.AmountIn(use.Month);
         return new
         {
-            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi, AiKey = keys?.Of(client.Id),
+            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi, client.LastDay, AiKey = keys?.Of(client.Id),
             Ai = use is null ? null : new { use.Counted, use.Answers, use.IsEstimated, use.ResetsOn, Amount = amount, Granted = amount - client.MonthlyAi, Percent = amount is { } most ? use.PercentOf(most) : (int?)null },
         };
     }
@@ -182,10 +187,14 @@ internal static class AccountPages
         })).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/limits", IResult (string id, NewLimits wanted, HttpContext context) => Try(() =>
         {
-            if (clients.SetLimits(id, wanted.MostServers, wanted.MonthlyAi) is not { } client) return TypedResults.NotFound();
-            Record(context.RequestServices, "client_limits", new { client.Id, client.Name, client.MostServers, client.MonthlyAi, by = context.User.Identity!.Name });
+            if (clients.SetLimits(id, wanted.MostServers, wanted.MonthlyAi, wanted.LastDay) is not { } client) return TypedResults.NotFound();
+            Record(context.RequestServices, "client_limits", new { client.Id, client.Name, client.MostServers, client.MonthlyAi, client.LastDay, by = context.User.Identity!.Name });
             var has = hub.MembersOf(id).Count;
-            return Json(new { Warning = has > client.MostServers ? $"{client.Name} has {has} servers, which is more than {client.MostServers}. It keeps them all, and gets no further one." : "" });
+            return Json(new { Warning = string.Join(' ', new[]
+            {
+                has > client.MostServers ? $"{client.Name} has {has} servers, which is more than {client.MostServers}. It keeps them all, and gets no further one." : "",
+                clients.HasAccess(id) ? "" : "The last day is over, so this client has no access now.",
+            }.Where(w => w.Length > 0)) });
         })).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/more-ai", IResult (string id, MoreAi wanted, HttpContext context) => Try(() =>
         {

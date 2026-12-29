@@ -127,7 +127,7 @@ const people = () => ({
     { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: false, passkeys: 2, codeUntil: null, isMe: false, email: 'erik@example.com', mailOn: true, browsers: 1 },
     { id: 'a5', name: 'frida', role: 'viewer', client: 'c1', addedAt: ago(120), lastSignIn: null, hasPassword: false, passkeys: 0, codeUntil: ago(-60 * 70), isMe: false, email: 'frida@example.com', mailOn: false, browsers: 0 },
   ],
-  clients: [{ id: 'c1', name: 'Miller', servers: ['shop', 'mail', 'staging'], mostServers: 5, monthlyAi: 4e6, ai: { counted: 3412000, answers: 118, isEstimated: false, resetsOn: '2026-04-01', amount: 4e6, granted: 0, percent: 85 } }], entrance: 'https://care.example.com', hasAlerts: true, hasMail: true,
+  clients: [{ id: 'c1', name: 'Miller', servers: ['shop', 'mail', 'staging'], mostServers: 5, monthlyAi: 4e6, lastDay: '2026-03-18', ai: { counted: 3412000, answers: 118, isEstimated: false, resetsOn: '2026-04-01', amount: 4e6, granted: 0, percent: 85 } }], entrance: 'https://care.example.com', hasAlerts: true, hasMail: true,
   phones: [{ name: 'ben-phone', hasOwner: true, owner: 'ben' }, { name: 'spare', hasOwner: false, owner: null }], telegram: { hasOwner: true, owner: 'anna' },
 });
 const code = { name: 'dora', role: 'operator', code: '00112233445566778899aabbccddeeff', until: ago(-60 * 72) };
@@ -136,7 +136,7 @@ const passkeys = () => [{ id: 'k1', name: 'Windows PC', addedAt: ago(60 * 24 * 3
 const question = { ticket: 'demo', options: JSON.stringify({ challenge: 'AAAA', rp: { name: 'Quibbon' }, user: { id: 'AAAA', name: 'erik', displayName: 'erik' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] }) };
 
 const ofMiller = ['shop', 'mail', 'staging'];
-const servers = role => role === 'client' ? { isHub: true, me: { name: 'erik', role: 'viewer', hasAccount: true, isClient: true, client: 'Miller', ai: { percent: 85, resetsOn: '2026-04-01', isNone: false } }, phone: '', id: '', port: 0, waiting: 0, updates: null, version: machines.map(card)[0].version, servers: machines.map(card).filter(s => ofMiller.includes(s.name)).map(s => ({ ...s, group: '', tokens: null })) } : ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
+const servers = (role, cookies = '') => role === 'client' ? { isHub: true, me: { name: 'erik', role: 'viewer', hasAccount: true, isClient: true, client: 'Miller', ai: { percent: 85, resetsOn: '2026-04-01', isNone: false }, access: { lastDay: '2026-03-18', hasEnded: /demo-ended=yes/.test(cookies), ask: 'help@example.com' } }, phone: '', id: '', port: 0, waiting: 0, updates: null, version: machines.map(card)[0].version, servers: /demo-ended=yes/.test(cookies) ? [] : machines.map(card).filter(s => ofMiller.includes(s.name)).map(s => ({ ...s, group: '', tokens: null })) } : ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
 
 const actions = [
   ['restart_service', 'Restarts a service or container, or starts it when it is stopped.', 'ask'], ['reload_service', 'Has a web server read its configuration and certificates again, without an interruption. The configuration is tested first.', 'auto'],
@@ -272,7 +272,7 @@ http.createServer((request, response) => {
   if (url === '/api/me/passkeys/add') return send(200, {});
   // Quibbon answers a client in the same way for a server of somebody else and for one that does not exist.
   if (roleOf(request) === 'client' && ((parts[2] === 'servers' && parts[3] && !ofMiller.includes(parts[3])) || ['/api/status', '/api/week', '/api/week/plan'].includes(url))) return send(404, {});
-  if (url === '/api/servers') return send(200, servers(roleOf(request)));
+  if (url === '/api/servers') return send(200, servers(roleOf(request), request.headers.cookie));
   if (url === '/api/week/plan' && request.method === 'GET') return send(200, { isOn: true, day: 'monday', at: '08:00' });
   if (url === '/api/status' && request.method === 'GET') return send(200, statusPages);
   if (url === '/api/week' && request.method === 'GET') return send(200, lastWeek());

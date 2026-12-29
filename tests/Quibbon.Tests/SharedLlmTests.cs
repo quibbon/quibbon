@@ -57,7 +57,7 @@ public class SharedLlmTests
         (_folder, _cleanup, _clock.Now) = (new TempFolder(), [], new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
         _hubKey = Key("hub");
         _hub = new Hub(Path.Combine(_folder.Path, "servers.json"), null, _clock);
-        (_clients, _use) = (new ClientBook(Path.Combine(_folder.Path, "clients.json")), new ClientUse(Path.Combine(_folder.Path, "client-use.json"), _clock));
+        (_clients, _use) = (new ClientBook(Path.Combine(_folder.Path, "clients.json"), _clock), new ClientUse(Path.Combine(_folder.Path, "client-use.json"), _clock));
     }
 
     [TearDown]

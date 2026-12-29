@@ -29,7 +29,7 @@ public class ClientAiTests
     public void SetUp()
     {
         (_folder, _clock.Now) = (new TempFolder(), new DateTimeOffset(2026, 12, 31, 23, 0, 0, TimeSpan.Zero));
-        (_hub, _clients, _use) = (new Hub(In("servers.json"), null, _clock), new ClientBook(In("clients.json")), OpenUse());
+        (_hub, _clients, _use) = (new Hub(In("servers.json"), null, _clock), new ClientBook(In("clients.json"), _clock), OpenUse());
         _anthropic = new AnthropicReceiver();
         _keys = OpenKeys();
         (_miller, _jones) = (_clients.Add("Miller"), _clients.Add("Jones"));
@@ -446,6 +446,66 @@ public class ClientAiTests
         // What would answer there.
         _ = listener.GetContextAsync().ContinueWith(t => t.Result.Response.Close(), TaskContinuationOptions.OnlyOnRanToCompletion);
         Assert.That((await answer.WaitAsync(TimeSpan.FromSeconds(20))).StatusCode, Is.EqualTo(HttpStatusCode.Redirect));
+    }
+
+    /// <summary>What counts is whose the server is when the question leaves, and not when it began to wait.</summary>
+    [Test]
+    public async Task A_server_that_moves_while_it_waits_counts_for_its_new_client()
+    {
+        var (model, turn) = (Uses(500, 0), new SemaphoreSlim(0));
+        var waiting = new ClientAi(_hub, _clients, _use, _keys, new AiCounting(), () => model, turn, NullLogger<ClientAi>.Instance).For(_hub.Find("bikes")!).AnswerAsync(Request, default);
+        _hub.SetClient("bikes", null);
+        _hub.SetClient("bikes", _jones);
+        turn.Release();
+        await waiting;
+        Assert.That((model.Owner, Counted(_miller), Counted(_jones)), Is.EqualTo((_jones.Id, 0L, 500L)));
+    }
+
+    [Test]
+    public async Task After_the_last_day_the_hub_gives_no_AI_and_a_new_day_brings_it_back()
+    {
+        await KeepAsync(_jones, AnthropicReceiver.Key('b'));
+        foreach (var client in new[] { _miller, _jones }) _clients.SetLimits(client.Id, null, null, new DateOnly(2026, 12, 31));
+        var model = Uses(1, 1);
+        // The last second of the last day, in UTC.
+        _clock.Now = new DateTimeOffset(2027, 1, 1, 0, 59, 59, TimeSpan.FromHours(1));
+        foreach (var server in new[] { "bikes", "law", "ours" }) await For(server, model).AnswerAsync(Request, default);
+        _clock.Now = _clock.Now.AddSeconds(1);
+        _anthropic.Asked.Clear();
+        foreach (var server in new[] { "bikes", "law" })
+            Assert.That(() => For(server, model).AnswerAsync(Request, default), Throws.TypeOf<NoAiException>().With.Message.EqualTo("The access of this client has ended, so the hub gives its servers no AI."), server);
+        await For("ours", model).AnswerAsync(Request, default);
+        Assert.That((model.Asked, _anthropic.Asked.Count), Is.EqualTo((3, 0)), "also not with the key of the client");
+
+        _clients.SetLimits(_miller.Id, null, null, new DateOnly(2027, 1, 1));
+        await For("bikes", model).AnswerAsync(Request, default);
+        Assert.That(() => For("law", model).AnswerAsync(Request, default), Throws.TypeOf<NoAiException>());
+    }
+
+    [Test]
+    public void The_team_hears_7_days_and_1_day_before_the_end()
+    {
+        var team = new Announcer();
+        void LookOn(int month, int day)
+        {
+            _clock.Now = new DateTimeOffset(2027, month, day, 12, 0, 0, TimeSpan.Zero);
+            for (var i = 0; i < 2; i++) new ClientCare(_clients, _use, _keys, new Told(In("told.json")), [team], null, _clock, NullLogger<ClientCare>.Instance).Look();
+        }
+
+        _clients.SetLimits(_miller.Id, null, null, new DateOnly(2027, 3, 20));
+        LookOn(3, 12);
+        Assert.That(team.Texts, Is.Empty);
+        for (var day = 13; day < 19; day++) LookOn(3, day);
+        Assert.That(team.Texts, Has.Count.EqualTo(1).And.One.Contains("The access of the client Miller lasts until 20 March 2027 (UTC), 7 more days."));
+        for (var day = 19; day < 31; day++) LookOn(3, day);
+        Assert.That(team.Texts, Has.Count.EqualTo(2).And.One.Contains("which is tomorrow"));
+
+        // Another day is news again, and a hub that was off tells it late, once.
+        _clients.SetLimits(_miller.Id, null, null, new DateOnly(2027, 4, 10));
+        LookOn(4, 1);
+        LookOn(4, 10);
+        LookOn(4, 11);
+        Assert.That(team.Texts, Has.Count.EqualTo(3).And.One.Contains("which is today"));
     }
 
     /// <summary>

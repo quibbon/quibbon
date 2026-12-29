@@ -344,7 +344,7 @@ public partial class FleetTests
             "POST /api/me/ai-key/ask", "POST /api/me/ai-key", "POST /api/me/ai-key/remove"];
         Assert.That(routes, Is.EquivalentTo(ofServers.Concat(own).Concat(ForStrangers.Select(r => $"POST {r}"))), "Nothing else exists here. Whoever adds a route thinks about strangers first.");
 
-        static async Task<(HttpStatusCode Status, string Text)> TryAsync(Visitor who, string route, string server)
+        async Task<(HttpStatusCode Status, string Text)> TryAsync(Visitor who, string route, string server)
         {
             var (method, path) = (route.Split(' ')[0], route.Split(' ')[1].Replace("{server}", server, StringComparison.Ordinal).Replace("{id}", "i1", StringComparison.Ordinal));
             using var response = method == "GET" ? await who.GetAsync(path) : await who.PostAsync(path, new { text = "law-files" });
@@ -360,6 +360,23 @@ public partial class FleetTests
         }
 
         Assert.That((await TryAsync(mia, ofServers[4], "bikes")).Status, Is.EqualTo(HttpStatusCode.Forbidden), "asking the AI, also about the own server");
+        // After the last day, its own server is like one that does not exist, on every route.
+        Clients.SetLimits(care.Miller.Id, null, null, Clients.Today.AddDays(-1));
+        foreach (var route in ofServers) Assert.That(await TryAsync(mia, route, "bikes"), Is.EqualTo(await TryAsync(mia, route, "nowhere")), route);
+        foreach (var route in own.Where(r => r != "POST /api/logout"))
+        {
+            var (status, text) = await TryAsync(mia, route, "");
+            Assert.That(text, Does.Not.Contain("\"bikes").And.Not.Contain("\"machine"), $"{route}: {status}");
+        }
+
+        var ended = (await (await mia.GetAsync("/api/servers")).Content.ReadFromJsonAsync<JsonNode>())!;
+        Assert.That((ended["servers"]!.AsArray().Count, (bool)ended["me"]!["access"]!["hasEnded"]!), Is.EqualTo((0, true)));
+        Assert.That((await mia.SetAiKeyAsync(AnthropicReceiver.Key('z'))).StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+        // The team sees it as before, and a new day brings it back at once, with the same sign-in.
+        using (var owner = await SignInWithTokenAsync(care.Dashboard)) Assert.That((await ReadAsync(owner, "/api/servers")).ToJsonString(), Does.Contain("\"bikes\""));
+        Clients.SetLimits(care.Miller.Id, null, null, Clients.Today);
+        Assert.That((await TryAsync(mia, ofServers[0], "bikes")).Status, Is.EqualTo(HttpStatusCode.OK));
+
         Assert.That((care.Hub.SetClient("bikes", null), care.Hub.SetClient("bikes", care.Jones)), Is.EqualTo((true, true)));
         Assert.That((await TryAsync(mia, ofServers[0], "bikes")).Status, Is.EqualTo(HttpStatusCode.NotFound), "at once, when it belongs to somebody else");
     }

@@ -91,6 +91,12 @@ async function checkEntrance(browser, wrong) {
       await button(page, 'Remove').click();
       await page.getByRole('alertdialog', { name: 'Remove Windows PC?' }).waitFor();
       await look('remove');
+      await context.addCookies([{ name: 'demo-ended', value: 'yes', url: base }]);
+      await page.goto('about:blank');
+      await page.goto(`${base}/clients#fleet`);
+      await page.getByText('Your access has ended.').waitFor();
+      if (await page.getByText('shop').count() > 0) say('a server is shown after the end');
+      await look('ended');
     } catch (e) { say(e.message.split('\n')[0]); }
     await context.close();
   })));

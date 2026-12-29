@@ -90,7 +90,7 @@ public partial class FleetTests
     private AnthropicReceiver Anthropic { get; } = new();
     private AiKeys Keys => _keys ??= new AiKeys(Path.Combine(_folder.Path, "client-ai-keys.json"), "claude-x", 60, new HttpClient(Anthropic, disposeHandler: false), _clock);
 
-    private ClientBook Clients => _clients ??= new ClientBook(ClientsPath);
+    private ClientBook Clients => _clients ??= new ClientBook(ClientsPath, _clock);
 
     private async Task<string> ServeAsync(Hub hub, LocalServer local, FleetLead lead, ITerminals? terminals = null)
     {

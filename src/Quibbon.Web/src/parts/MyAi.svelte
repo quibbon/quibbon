@@ -16,11 +16,11 @@
     await refresh();
   }
 </script>
-{#if ai || key || isEntrance}<section class="card"><header><h2>AI for your servers</h2></header><div class="body">
+{#if key || (!app.me?.access?.hasEnded && (ai || isEntrance))}<section class="card"><header><h2>AI for your servers</h2></header><div class="body">
   {#if key}<p>Your servers use your own key of Anthropic, which ends with <b>{key.lastFour}</b>.</p>
     {#if key.problem}<p class="bad">It did not work the last time, so no AI looks at your problems. {key.problem}</p>{/if}
   {:else if !ai}<p class="quiet">The AI of this page looks into the problems of your servers.</p>
   {:else if ai.isNone}<p>This page gives your servers no AI. Problems are still found and shown.</p>
   {:else}<div class="measure"><span>{ai.percent}% used this month</span><Meter value={ai.percent} /></div>
     <p class="quiet">{ai.percent >= 100 ? 'Problems are still found and shown, but no AI looks at them until then.' : 'It looks into the problems of your servers.'} It starts again on {day(ai.resetsOn)}.</p>{/if}
-  {#if isEntrance}<div class="row"><button type="button" onclick={set}>{key ? 'Set another key' : 'Use your own AI key'}</button>{#if key}<Act kind="" run={remove}>Remove the key</Act>{/if}</div>{/if}</div></section>{/if}
+  {#if isEntrance}<div class="row"><button type="button" onclick={set} disabled={app.me?.access?.hasEnded}>{key ? 'Set another key' : 'Use your own AI key'}</button>{#if key}<Act kind="" run={remove}>Remove the key</Act>{/if}</div>{/if}</div></section>{/if}

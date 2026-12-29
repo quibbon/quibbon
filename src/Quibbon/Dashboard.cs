@@ -224,15 +224,15 @@ public static class Dashboard
     /// <param name="phone">The name of the phone that asks, or empty.</param>
     internal static IResult ServersOf(IServiceProvider services, string phone, HttpContext context) => Json(
         // Of the hub itself, clients learn nothing. When it is no hub any more, there is nothing for them.
-        Reach.IsClient(context.User) ? new { IsHub = true, Phone = phone, Me = AccountPages.Me(context), Terminal = false, Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, LocalServer.Version, Servers = services.GetService<Hub>() is { } ofClients ? Cards(ofClients, context) : [] }
-        : services.GetService<Hub>() is { } hub ? new { IsHub = true, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, LocalServer.Version, Servers = Cards(hub, context) }
+        Reach.IsClient(context.User) ? new { IsHub = true, Phone = phone, Me = AccountPages.Me(context), Terminal = false, Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, LocalServer.Version, Servers = services.GetService<Hub>() is { } ofClients ? Cards(services, ofClients, context) : [] }
+        : services.GetService<Hub>() is { } hub ? new { IsHub = true, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), services.GetRequiredService<Identity>().Id, Port = services.GetRequiredService<HubSettings>().AcceptCalls ? services.GetRequiredService<Settings>().Port : 0, services.GetRequiredService<FleetLead>().Waiting, Updates = services.GetRequiredService<Rollout>().State, LocalServer.Version, Servers = Cards(services, hub, context) }
         : new { IsHub = false, Phone = phone, Me = AccountPages.Me(context), Terminal = HasTerminal(services, phone, context), Id = "", Port = 0, Waiting = 0, Updates = (RolloutState?)null, LocalServer.Version, Servers = new List<object> { Card(Hub.Local, true, DateTimeOffset.UtcNow, true, services.GetRequiredService<LocalServer>().Summary()) } });
 
     private static bool HasTerminal(IServiceProvider services, string phone, HttpContext context) => phone.Length == 0 && Rights.May(context.User, Role.Administrator) && services.GetRequiredService<Settings>().Terminal.Enabled;
 
     /// <summary>The groups are notes of the team, so clients do not see them.</summary>
-    private static List<object> Cards(Hub hub, HttpContext context) =>
-        [.. Reach.Members(hub, context.User).Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name)))];
+    private static List<object> Cards(IServiceProvider services, Hub hub, HttpContext context) =>
+        [.. Reach.Members(services, hub, context.User).Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name)))];
 
     internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
         : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)

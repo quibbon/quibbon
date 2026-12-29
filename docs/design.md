@@ -259,6 +259,8 @@ a route that changes something and does not say what it needs. A test tries ever
   version would take them for people of the team.
 - **The AI keeps clients apart where it looks at one server.** `FleetHarness` gives a server only results from servers of the same client. A question about all servers still puts the overviews
   of all of them into one prompt. Only the team can ask it and read the answer, and each action waits for approval of its full text.
+- **The last day of a client** is checked where the border is: in `Reach`, in the last step before an alert leaves, and in `ClientAi`. Nothing else knows of it. So the servers, their history and the sign-ins
+  stay as they are, and a new day counts from the next request on.
 - **The number of servers** is checked in `Hub.SetClient`, under the lock of the list. It is the only way in which a client gets a server.
 - **The AI of a client is counted in one place.** Every server gets the LLM of the hub from `ClientAi`, which looks up its client right before each question. `ClientUse` writes an estimate to the disk before
   the question leaves, and corrects it afterwards. So questions at the same time each hold their place, and a hub that stops halfway has counted what was running. When the estimate cannot be written, nothing is

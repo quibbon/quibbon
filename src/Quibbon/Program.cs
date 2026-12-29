@@ -294,7 +294,7 @@ if (settings.Hub.Enabled)
     var fleetStore = new IncidentStore(Path.Combine(data, "fleet.json"));
     services.AddKeyedSingleton("fleet", fleetStore);
     services.AddSingleton(settings.Hub).AddSingleton<HubLinks>().AddSingleton<ICallee>(p => p.GetRequiredService<HubLinks>()).AddHostedService(p => p.GetRequiredService<HubLinks>()).AddHostedService<HubService>();
-    services.AddSingleton(new ClientBook(ClientBook.FileIn(data))).AddSingleton(new ClientUse(ClientUse.FileIn(data), TimeProvider.System));
+    services.AddSingleton(new ClientBook(ClientBook.FileIn(data), TimeProvider.System)).AddSingleton(new ClientUse(ClientUse.FileIn(data), TimeProvider.System));
     var modelForKeys = settings.Hub.ClientKeyModel is { Length: > 0 } chosen ? chosen : settings.LlmProvider == "claude" ? settings.Llm.Model : LlmSettings.UsualClaude;
     services.AddSingleton(_ => new AiKeys(AiKeys.FileIn(data), modelForKeys, settings.Llm.TimeoutSeconds, AiKeys.CreateClient(), TimeProvider.System));
     services.AddSingleton(p => new ClientAi(p.GetRequiredService<Hub>(), p.GetRequiredService<ClientBook>(), p.GetRequiredService<ClientUse>(), p.GetRequiredService<AiKeys>(), settings.Hub.AiCounting, ownModel ? () => NewModel(p) : null, turn, p.GetRequiredService<ILogger<ClientAi>>()));

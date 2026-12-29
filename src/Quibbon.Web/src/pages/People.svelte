@@ -8,6 +8,7 @@
   import Chip from '../parts/Chip.svelte';
   import Icon from '../parts/Icon.svelte';
   import Menu from '../parts/Menu.svelte';
+  import MyAccess from '../parts/MyAccess.svelte';
   import MyAi from '../parts/MyAi.svelte';
   import MyAlerts from '../parts/MyAlerts.svelte';
   import Passkeys from '../parts/Passkeys.svelte';
@@ -40,6 +41,8 @@
     await read();
   }
   const clientOf = (a: Account) => a.client ? all?.clients?.find(c => c.id === a.client)?.name ?? 'A client that is gone' : '';
+  /** Days, 0 on the last one. Both are days in UTC. */
+  const leftOf = (last: string) => (Date.parse(last) - Date.parse(new Date(app.now).toISOString().slice(0, 10))) / 864e5;
   const setKey = (c: Client) => open(SetAiKey, { whose: `the servers of ${c.name}`, keep: async (key: string) => {
     const response = await call(`/clients/${c.id}/ai-key`, { key });
     if (!response.ok) throw new Error(await message(response));
@@ -76,7 +79,7 @@
 <section class="card"><header><h2>You</h2>{#if app.me?.hasAccount && !isEntrance}<button type="button" class="small" onclick={() => open(ChangePassword)}>Change password</button>{/if}</header><div class="body">
   {#if app.me?.hasAccount}<p><b>{app.me.name}</b>, {roles[app.me.role].name.toLowerCase()}</p><p class="quiet">{app.isClient ? `You see the servers of ${app.me.client ?? 'your company'}, and change nothing.` : roles[app.me.role].own}</p>
   {:else}<p>You signed in with the token of the dashboard.</p><p class="quiet">It may do everything and always works, so nobody can be locked out. Whoever is root on the server can read it. In a team, give everybody an account, and keep the token for emergencies.</p>{/if}</div></section>
-{#if app.isClient}<MyAi />{/if}
+{#if app.isClient}<MyAccess /><MyAi />{/if}
 {#if isEntrance}<MyAlerts /><Passkeys />{/if}
 {#if app.isAdmin}
   <section class="card"><header><h2>Accounts</h2></header><div class="body">
@@ -86,7 +89,7 @@
     <dl class="facts">{#each Object.values(roles) as r (r.name)}<dt><b>{r.name}</b></dt><dd>{r.text}</dd>{/each}</dl></div></section>
   {#if all?.clients}<section class="card"><header><h2>Clients</h2><button type="button" class="small" onclick={() => edit(null)}>Add a client</button></header><div class="body">
     {#if all.clients.length === 0}<p class="quiet">If you look after servers of other companies, add them here. The people of a client see only its servers, and can only look.</p>{:else}
-      <ul class="items">{#each all.clients as c (c.id)}<li><div><b>{c.name}</b><p class="quiet">Servers{c.mostServers != null ? ` (${c.servers.length} of ${c.mostServers} at most)` : ''}: {c.servers.map(nameOf).join(', ') || 'none'}</p><p class="quiet">People: {peopleOf(c).join(', ') || 'none'}</p>{#if c.aiKey}<p class="quiet">AI: its own key, which ends with {c.aiKey.lastFour}</p>{#if c.aiKey.problem}<p class="bad">The key does not work. {c.aiKey.problem}</p>{/if}{:else if c.ai && (c.ai.amount != null || c.ai.counted > 0)}<p class={c.ai.amount && c.ai.percent! >= 80 ? 'warn' : 'quiet'}>AI: {aiOf(c.ai)}</p>{/if}</div>
+      <ul class="items">{#each all.clients as c (c.id)}<li><div><b>{c.name}</b><p class="quiet">Servers{c.mostServers != null ? ` (${c.servers.length} of ${c.mostServers} at most)` : ''}: {c.servers.map(nameOf).join(', ') || 'none'}</p><p class="quiet">People: {peopleOf(c).join(', ') || 'none'}</p>{#if c.lastDay}<p class={leftOf(c.lastDay) < 0 ? 'bad' : leftOf(c.lastDay) <= 7 ? 'warn' : 'quiet'}>{leftOf(c.lastDay) < 0 ? `The access ended after ${day(c.lastDay)}.` : `Access until ${day(c.lastDay)}`}</p>{/if}{#if c.aiKey}<p class="quiet">AI: its own key, which ends with {c.aiKey.lastFour}</p>{#if c.aiKey.problem}<p class="bad">The key does not work. {c.aiKey.problem}</p>{/if}{:else if c.ai && (c.ai.amount != null || c.ai.counted > 0)}<p class={c.ai.amount && c.ai.percent! >= 80 ? 'warn' : 'quiet'}>AI: {aiOf(c.ai)}</p>{/if}</div>
         <div class="row"><button type="button" class="small" onclick={() => edit(c)}>Change</button><Menu label="More for {c.name}" items={[{ text: 'Limits', run: () => { open(ClientLimits, { client: c, done: read }); } }, { text: c.aiKey ? 'Set another AI key' : 'Set an own AI key', run: () => { setKey(c); } }, ...(c.aiKey ? [{ text: 'Remove the AI key', run: () => removeKey(c) }] : []), { text: 'Add a person', run: () => add(c.id) }, { text: 'Remove', run: () => removeClient(c), isDangerous: true }]} /></div></li>{/each}</ul>
       <p class="quiet">The people of a client see only its servers, and can only look. Accounts without a client belong to your team and see all servers.</p>{/if}
     {#if all.entrance}<p class="quiet">They sign in with a passkey at <b>{all.entrance}</b>.</p>{/if}</div></section>{/if}

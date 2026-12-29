@@ -8,6 +8,7 @@
   import Meter from '../parts/Meter.svelte';
   import Urgent from '../parts/Urgent.svelte';
   import Problems from '../parts/Problems.svelte';
+  import MyAccess from '../parts/MyAccess.svelte';
   import Tokens from '../parts/Tokens.svelte';
   import Wave from '../parts/Wave.svelte';
   import Updates from '../parts/Updates.svelte';
@@ -30,7 +31,7 @@
   <div class="head"><div><h1>Overview</h1><p class="about">{connected} of {count(servers.length, 'server')} connected, {app.say(waiting.length === 0 ? 'nothing needs you' : waiting.length === 1 ? '1 problem needs you' : `${waiting.length} problems need you`)}</p></div>
     {#if app.isAdmin}<div class="row"><button type="button" onclick={() => open(Groups)}>{isGrouped() ? 'Change groups' : 'Put servers in groups'}</button><button type="button" onclick={() => open(AddServer)}><Icon name="plus" />Add a server</button></div>{/if}</div>
 {:else}<h1 class="unseen">Servers</h1>{/if}
-{#if app.isClient && servers.length === 0}<section class="card"><div class="body"><p>There are no servers for you here yet.</p><p class="quiet">Whoever runs this {product} adds them. They appear here by themselves.</p></div></section>{/if}
+{#if app.me?.access?.hasEnded}<MyAccess />{:else if app.isClient && servers.length === 0}<section class="card"><div class="body"><p>There are no servers for you here yet.</p><p class="quiet">Whoever runs this {product} adds them. They appear here by themselves.</p></div></section>{/if}
 <Urgent list={waiting} />
 {#if !isPhone}
   <section class="card figures" aria-label="In short">

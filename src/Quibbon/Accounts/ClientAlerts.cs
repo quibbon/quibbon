@@ -277,7 +277,7 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
     /// <summary>The border between the clients. Whoever changes it changes who learns of which server.</summary>
     /// <returns>The person as they are now, if this message is for them now.</returns>
     private Account? Receiver(string id, ClientMessage message) =>
-        book.Find(id) is { Client.Length: > 0 } account && account.Client == message.Client && clients.Find(account.Client) is not null
+        book.Find(id) is { Client.Length: > 0 } account && account.Client == message.Client && clients.HasAccess(account.Client)
         && (message.Server.Length == 0 || hub.FindOf(account.Client, message.Server)?.Peer?.Id == message.Peer) ? account : null;
 
     private async Task<bool> MailAsync(Account account, ClientMessage message, CancellationToken cancellation)
@@ -328,6 +328,7 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
     /// <exception cref="RejectedException">There is nowhere to send it, or it was too often.</exception>
     public async Task<string?> TestAsync(string id, CancellationToken cancellation)
     {
+        if (book.Find(id) is { Client.Length: > 0 } ended && !clients.HasAccess(ended.Client)) throw new RejectedException("Your access has ended, so there are no alerts.");
         if (book.Find(id) is not { Client.Length: > 0 } account || WaysOf(account).ToList() is not { Count: > 0 } ways) throw new RejectedException("Your alerts are off.");
         lock (_lock)
         {

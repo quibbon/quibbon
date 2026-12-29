@@ -5,7 +5,7 @@ using Quibbon.Phones;
 
 namespace Quibbon.Accounts;
 
-public enum ClientNews { Offline, Back, WaitsForApproval, NeedsPerson, Closed, AiSoon, More, Test }
+public enum ClientNews { Offline, Back, WaitsForApproval, NeedsPerson, Closed, AiSoon, EndSoon, More, Test }
 
 /// <summary>Something about one server for the people of its client.</summary>
 /// <param name="Peer">The id of the key of the server, because another one may get its name.</param>
@@ -15,7 +15,7 @@ public sealed record ClientMessage(ClientNews News, string Client, string Server
     /// <summary>How much of the AI of this month is used.</summary>
     public int Percent { get; init; }
 
-    /// <summary>When it begins again, in UTC.</summary>
+    /// <summary>When it begins again, or the last day with access, in UTC.</summary>
     public DateOnly Day { get; init; }
 }
 
@@ -45,6 +45,7 @@ internal static class ClientWords
             ClientNews.NeedsPerson => Problem("Needs a person."),
             ClientNews.Closed => Problem("This problem is closed.", isGood: true),
             ClientNews.AiSoon => new Words(string.Create(CultureInfo.InvariantCulture, $"{message.Percent}% of the AI for this month is used"), $"When all of it is used, problems are still found and shown, but no AI looks at them until {ClientAi.Day(message.Day)}.", $"{page}#fleet/people", "ai", false),
+            ClientNews.EndSoon => new Words($"Your access lasts until {ClientAi.Day(message.Day)}", "After that day, this page shows no servers, and you get no alerts. If you want to keep it, ask the people who look after your servers.", $"{page}#fleet/people", "end", false),
             ClientNews.More => new Words("There is more on the page", "You got many alerts in the last hour. The page shows everything.", page, "more", false),
             _ => new Words("This is a test", "Alerts about your servers arrive here.", page, "test", true),
         };

@@ -15,6 +15,9 @@ public sealed record Client(string Id, string Name)
     /// <summary>How much the LLM of the hub does for its servers in a month, in counted tokens. Null: no limit. 0: nothing.</summary>
     public long? MonthlyAi { get; init; }
 
+    /// <summary>The last day on which the client has access, in UTC, for example of a trial. Null: it does not end.</summary>
+    public DateOnly? LastDay { get; init; }
+
     /// <summary>What an administrator granted on top, for one month.</summary>
     public AiExtra? Extra { get; init; }
 
@@ -26,7 +29,7 @@ public sealed record Client(string Id, string Name)
 public sealed record AiExtra(string Month, long Amount);
 
 /// <summary>The clients of a hub. Which servers they have is in <see cref="Hub"/>, and their people are in <see cref="AccountBook"/>.</summary>
-public sealed class ClientBook(string path)
+public sealed class ClientBook(string path, TimeProvider clock)
 {
     private const int MostClients = 500, LongestName = 60, MostServers = 100_000;
     private const long MostAi = 1_000_000_000_000_000;
@@ -70,10 +73,12 @@ public sealed class ClientBook(string path)
     /// <param name="ai">Counted tokens in a month. Null: no limit.</param>
     /// <returns>Null when there is no such client.</returns>
     /// <exception cref="RejectedException">These numbers are not possible.</exception>
-    public Client? SetLimits(string id, int? servers, long? ai)
+    /// <param name="lastDay">Null: the access does not end.</param>
+    public Client? SetLimits(string id, int? servers, long? ai, DateOnly? lastDay = null)
     {
+        if (lastDay is { Year: < 2020 or > 2999 }) throw new RejectedException("This is not a possible last day.");
         if (servers is < 0 or > MostServers || ai is < 0 or > MostAi) throw new RejectedException("A limit is a number from 0 on, or empty for none.");
-        return Change(id, c => c with { MostServers = servers, MonthlyAi = ai });
+        return Change(id, c => c with { MostServers = servers, MonthlyAi = ai, LastDay = lastDay });
     }
 
     /// <summary>Adds to the amount of one month. What is granted twice counts twice.</summary>
@@ -85,6 +90,12 @@ public sealed class ClientBook(string path)
         var sum = (c.Extra?.Month == month ? c.Extra.Amount : 0) + amount;
         return amount > 0 && sum is > 0 and <= MostAi ? c with { Extra = new AiExtra(month, sum) } : throw new RejectedException("Grant a number above 0.");
     });
+
+    /// <summary>Whether the client is there and its last day is not over. After it, its people see no server and get no alerts, and the hub gives no AI. The team goes on as before.</summary>
+    public bool HasAccess(string id) => Find(id) is { } client && (client.LastDay is not { } last || Today <= last);
+
+    /// <summary>In UTC.</summary>
+    public DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
 
     private Client? Change(string id, Func<Client, Client> change)
     {
@@ -147,13 +158,16 @@ public static class Reach
     {
         var hub = services.GetService<Hub>();
         // All servers together, and the hub's own, belong to no client.
-        if (ClientOf(user) is { } client) return hub?.FindOf(client, server)?.Server;
+        if (ClientOf(user) is { } client) return HasAccess(services, client) ? hub?.FindOf(client, server)?.Server : null;
         if (hub is null) return server == Hub.Local ? services.GetRequiredService<LocalServer>() : null;
         return server == Hub.All ? services.GetRequiredService<FleetLead>() : hub.Find(server)?.Server;
     }
 
     /// <summary>The servers of a hub that somebody sees.</summary>
-    public static IReadOnlyList<Member> Members(Hub hub, ClaimsPrincipal user) => ClientOf(user) is { } client ? hub.MembersOf(client) : hub.Members;
+    public static IReadOnlyList<Member> Members(IServiceProvider services, Hub hub, ClaimsPrincipal user) => ClientOf(user) is not { } client ? hub.Members : HasAccess(services, client) ? hub.MembersOf(client) : [];
+
+    /// <summary>Without the list of the clients, nobody knows, so nothing is shown.</summary>
+    private static bool HasAccess(IServiceProvider services, string client) => services.GetService<ClientBook>()?.HasAccess(client) == true;
 
     public static TBuilder ForClients<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder => builder.WithMetadata(new ForClients());
 }

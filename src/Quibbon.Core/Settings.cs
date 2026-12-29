@@ -124,6 +124,9 @@ public sealed class ClientAccess : EntranceAccess
     /// this port, still encrypted and with the PROXY protocol, which says who the caller is. 0: Quibbon has the port itself.</summary>
     public int BehindPort { get; set; }
 
+    /// <summary>Whom the people of a client ask when their access has ended, such as an e-mail address. Empty: the page names nobody.</summary>
+    public string Contact { get; set; } = "";
+
     public override int? LocalPort => BehindPort == 0 ? null : BehindPort;
 }
 

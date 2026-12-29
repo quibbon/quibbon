@@ -174,7 +174,7 @@ public partial class FleetTests
         Assert.That(hub.MembersOf(miller.Id), Has.Count.EqualTo(2));
         Assert.That(await PostAsync(owner, $"/api/clients/{miller.Id}/limits", new { mostServers = -1 }), Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await PostAsync(owner, "/api/clients/0123/limits", new { mostServers = 1 }), Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That((new ClientBook(ClientsPath).Find(miller.Id)!.MostServers, AuditText.Contains("client_limits", StringComparison.Ordinal)), Is.EqualTo(((int?)1, true)));
+        Assert.That((new ClientBook(ClientsPath, _clock).Find(miller.Id)!.MostServers, AuditText.Contains("client_limits", StringComparison.Ordinal)), Is.EqualTo(((int?)1, true)));
     }
 
     [Test]
@@ -197,6 +197,24 @@ public partial class FleetTests
             }
         });
         Assert.That((hub.MembersOf(miller.Id).Count, refused), Is.EqualTo((5, 19)));
+    }
+
+    /// <summary>On the dashboard too, where somebody of a client can sign in when there is no address of their own.</summary>
+    [Test]
+    public async Task After_the_last_day_a_client_sees_no_servers()
+    {
+        var (url, hub, miller, jones) = await ServeClientsAsync();
+        using var owner = await SignInWithTokenAsync(url);
+        using var mia = await SignInAsync(url, "mia", miller);
+        using var jo = await SignInAsync(url, "jo", jones);
+        async Task<string> SetAsync(string? day) => (string)(await (await owner.PostAsJsonAsync($"/api/clients/{miller.Id}/limits", new { lastDay = day })).Content.ReadFromJsonAsync<JsonNode>())!["warning"]!;
+        async Task<int> CountAsync(HttpClient who) => (await ReadAsync(who, "/api/servers"))["servers"]!.AsArray().Count;
+        var today = Clients.Today;
+        Assert.That((await SetAsync($"{today:yyyy-MM-dd}"), await CountAsync(mia)), Is.EqualTo(("", 1)));
+        Assert.That((await SetAsync($"{today.AddDays(-1):yyyy-MM-dd}"), await CountAsync(mia), await CountAsync(jo)), Is.EqualTo(("The last day is over, so this client has no access now.", 0, 1)));
+        Assert.That((await mia.GetAsync("/api/servers/bikes/state")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((hub.MembersOf(miller.Id).Count, await SetAsync(null), await CountAsync(mia)), Is.EqualTo((1, "", 1)));
+        Assert.That(await PostAsync(owner, $"/api/clients/{miller.Id}/limits", new { lastDay = "1970-01-01" }), Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
     /// <summary>A share and a day, and never how much it is.</summary>
@@ -234,7 +252,7 @@ public partial class FleetTests
         var miller = Clients.Add(Miller);
         hub.SetClient("bikes", miller);
         var again = NewHub();
-        Assert.That((again.ClientOf("bikes"), new ClientBook(ClientsPath).Find(miller.Id)?.Name), Is.EqualTo((miller.Id, Miller)));
+        Assert.That((again.ClientOf("bikes"), new ClientBook(ClientsPath, _clock).Find(miller.Id)?.Name), Is.EqualTo((miller.Id, Miller)));
 
         // Another server with the same name is not that of the client.
         again.Remove("bikes");

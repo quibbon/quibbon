@@ -38,7 +38,9 @@ public sealed class ClientAi(Hub hub, ClientBook clients, ClientUse use, AiKeys 
         var id = hub.ClientOf(member.Name);
         // Another server may have its name by now.
         if (hub.Find(member.Name) != member) throw new NoAiException("This server is not on the hub any more.");
-        return id.Length == 0 ? null : clients.Find(id) ?? throw new NoAiException("This server belongs to a client that the hub does not know, so it gets no AI.");
+        if (id.Length == 0) return null;
+        var client = clients.Find(id) ?? throw new NoAiException("This server belongs to a client that the hub does not know, so it gets no AI.");
+        return clients.HasAccess(id) ? client : throw new NoAiException("The access of this client has ended, so the hub gives its servers no AI.");
     }
 
     private sealed class Lent(ClientAi ai, ILanguageModel? model, Func<Client?> clientNow, bool mayUseKey) : ILanguageModel

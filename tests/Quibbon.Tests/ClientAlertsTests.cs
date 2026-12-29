@@ -44,7 +44,7 @@ public class ClientAlertsTests
     public async Task SetUpAsync()
     {
         (_folder, _mail, _push, _clock.Now) = (new TempFolder(), new MailReceiver(), new PushReceiver(), new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
-        (_book, _clients) = (new AccountBook(In("accounts.json"), _clock), new ClientBook(In("clients.json")));
+        (_book, _clients) = (new AccountBook(In("accounts.json"), _clock), new ClientBook(In("clients.json"), _clock));
         (_miller, _jones) = (_clients.Add("Miller Bikes"), _clients.Add("Jones Law"));
         File.WriteAllText(In("servers.json"), JsonSerializer.Serialize(new[] { ("bikes", _miller.Id), ("law", _jones.Id), ("ours", "") }.Select(s => new { Name = s.Item1, Peer = PeerOf(s.Item1), HasConnected = true, Client = s.Item2 })));
         _hub = new Hub(In("servers.json"), null, _clock);
@@ -189,6 +189,49 @@ public class ClientAlertsTests
         care.Look();
         await _alerts.WhenSentAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.That((Take().Count, team.Texts.Count), Is.EqualTo((0, 2)), "only the team hears of the end");
+    }
+
+    [Test]
+    public async Task After_the_last_day_a_client_gets_no_alerts_and_the_other_one_does()
+    {
+        _clients.SetLimits(_miller.Id, null, null, new DateOnly(2026, 12, 23));
+        await LookAsync();
+        Put("bikes", Problem("i1", "last day"));
+        await LookAsync();
+        Assert.That(Take(), Is.EqualTo(OfMiller("bikes: last day")));
+
+        _clock.Now = new DateTimeOffset(2026, 12, 24, 0, 0, 0, TimeSpan.Zero);
+        Put("bikes", Problem("i2", "too late"));
+        Put("law", Problem("i1", "law"));
+        await LookAsync();
+        Assert.That(Take(), Is.EqualTo(OfJones("law: law")));
+        Assert.That(() => _alerts.TestAsync(_mia.Id, default), Throws.TypeOf<RejectedException>());
+
+        // What happened in the meantime does not come all at once.
+        _clients.SetLimits(_miller.Id, null, null);
+        await LookAsync();
+        Assert.That(Take(), Is.Empty);
+        Put("bikes", Problem("i2", "too late"), Problem("i3", "new"));
+        await LookAsync();
+        Assert.That(Take(), Is.EqualTo(OfMiller("bikes: new")));
+    }
+
+    [Test]
+    public async Task The_people_of_a_client_hear_once_that_their_access_ends()
+    {
+        var team = new Heard();
+        _clients.SetLimits(_miller.Id, null, null, new DateOnly(2026, 12, 30));
+        foreach (var day in new[] { 22, 23, 24, 29, 30, 31 })
+        {
+            _clock.Now = new DateTimeOffset(2026, 12, day, 8, 0, 0, TimeSpan.Zero);
+            using var keys = new AiKeys(In("keys.json"), "m", 60, new HttpClient(), _clock);
+            using var care = new ClientCare(_clients, new ClientUse(In("client-use.json"), _clock), keys, new Told(In("told.json")), [team], _alerts, _clock, NullLogger<ClientCare>.Instance);
+            care.Look();
+            await _alerts.WhenSentAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.That(Take(), Is.EqualTo(day == 23 ? OfMiller("Your access lasts until 30 December 2026 (UTC)") : []), $"{day}");
+        }
+
+        Assert.That(team.Texts, Has.Count.EqualTo(2));
     }
 
     [Test]
