@@ -11,7 +11,7 @@ public sealed class PhoneKeys : PasskeyQuestions<Phone>
     /// <param name="url">The one address under which phones open the dashboard.</param>
     public PhoneKeys(PhoneBook book, Uri url, TimeProvider clock) : base(book, url, clock) => _book = book;
 
-    public Task<PasskeyQuestion> AskForNewAsync(Phone phone, HttpContext context) => AskForNewAsync($"add {phone.Id}", phone.Id, phone.Name, false, context);
+    public Task<PasskeyQuestion> AskForNewAsync(Phone phone, HttpContext context) => AskForNewAsync($"add {phone.Id}", phone.Id, phone.Name, context);
 
     /// <returns>Whether the phone is added now.</returns>
     public async Task<bool> AddAsync(Phone phone, string ticket, string credential, HttpContext context) =>

@@ -99,7 +99,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         api.MapPost("/invited", async Task<IResult> (Code code, HttpContext context) =>
         {
             if (_people.Invited(code.Value ?? "") is not { } account) return Problem(NoCode, 404);
-            var question = await _keys.AskForNewAsync(First(account), account.Id, account.Name, false, context);
+            var question = await _keys.AskForNewAsync(First(account), account.Id, account.Name, context);
             return Json(new { account.Name, question.Ticket, question.Options });
         });
         api.MapPost("/join", async Task<IResult> (Added wanted, HttpContext context) =>
@@ -147,7 +147,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         {
             var me = Of(context);
             if (!await IsMeAsync(Purpose("confirm", me), answer.Ticket, answer.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
-            return Json(await _keys.AskForNewAsync(Purpose("add", me), me.Id, me.Name, true, context));
+            return Json(await _keys.AskForNewAsync(Purpose("add", me), me.Id, me.Name, context));
         }).Needs(Role.Viewer);
         api.MapPost("/add", async Task<IResult> (Added wanted, HttpContext context) => await TryAsync(async () =>
         {

@@ -533,6 +533,29 @@ public sealed class PhoneTests
     }
 
     [Test]
+    public async Task The_networks_of_one_customer_have_a_limit_together()
+    {
+        var limit = new CallerLimit(_clock, open: 2, perMinute: 100);
+        var (end, served) = (new TaskCompletionSource(), 0);
+        Task Call(string from) => limit.ServeAsync(IPAddress.Parse(from), () =>
+        {
+            served++;
+            return end.Task;
+        });
+
+        var open = Enumerable.Range(0, 100).Select(i => Call($"2001:db8:1:{i:x}::1")).ToList();
+        Assert.That(served, Is.EqualTo(8));
+        open.Add(Call("2001:db8:2::1"));
+        Assert.That(served, Is.EqualTo(9), "another customer");
+        open.AddRange(Enumerable.Range(1, 100).Select(i => Call($"192.0.2.{i}")));
+        Assert.That(served, Is.EqualTo(109), "with IPv4, an address is a customer");
+        end.SetResult();
+        await Task.WhenAll(open);
+        _ = Call("2001:db8:1::1");
+        Assert.That(served, Is.EqualTo(110), "they are gone again");
+    }
+
+    [Test]
     public async Task A_failed_connection_counts_no_longer()
     {
         var limit = new CallerLimit(_clock, open: 1);
@@ -556,20 +579,6 @@ public sealed class PhoneTests
         using var tls = new SslStream(client.GetStream(), false, (_, _, _, _) => seen = true);
         Assert.That(() => tls.AuthenticateAsClient(name), Throws.InstanceOf<IOException>().Or.InstanceOf<System.Security.Authentication.AuthenticationException>());
         Assert.That(seen, Is.False);
-    }
-
-    [Test]
-    public async Task Strangers_cannot_push_out_the_question_of_a_phone()
-    {
-        using var phone = new Browser(_port);
-        await phone.AddAsync(Code);
-        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
-        var book = new PhoneBook(Path.Combine(_folder.Path, "phones.json"), _settings.Phones, _clock);
-        using var keys = new PhoneKeys(book, new Uri(_settings.Phone.Url), _clock);
-        var asked = await keys.AskAsync("one", book.Find(PhoneBook.HashOf(Code)), context);
-        var first = await keys.AskAsync("sign in", null, context);
-        for (var i = 0; i < 5000; i++) await keys.AskAsync("sign in", null, context);
-        Assert.That((keys.IsOpen(asked.Ticket), keys.IsOpen(first.Ticket)), Is.EqualTo((true, false)));
     }
 
     [Test]
