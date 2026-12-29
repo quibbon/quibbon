@@ -19,16 +19,15 @@ Do this when the dashboard looks different. If a picture gets another size, chan
 
 The page says "full in about 9 days" about the disk. That is what the demo shows for it. The colours in `style.css` come from `src/Quibbon.Web/src/app.css`.
 
-## Before the "coming soon" page goes online
+## Still open for the "coming soon" page
 
-- [ ] `legal.html`: `[name]`, `[address]`, `[tax number]`, and what else the law asks for.
-- [ ] `privacy.html`: `[e-mail provider]`, how long messages are kept, `[name]`, `[address]`, and the legal basis,
-      rights and authority for complaints.
-- [ ] Somebody who knows the law has read both pages. They contain only facts, and no legal text.
+- [ ] `legal.html`: the tax number and the full address with the street are missing. Ale gave the name and the town on 2026-12-29.
+- [ ] `privacy.html`: the provider of the mailbox behind ImprovMX is not named, and there is no fixed time after which messages are deleted.
+- [ ] Somebody who knows the law has read both pages. The privacy page names the legal basis and the rights, written without a lawyer.
 - [ ] The mailbox `quibbon@it-tudes.tech` exists and receives mail, and somebody answers. The address is in all three pages, also in the buttons.
 - [ ] The planned prices and "without tax" are confirmed.
-- [ ] https://github.com/quibbon/quibbon is public, and the installation from there works, because the page says that the program is available now.
-- [ ] DNS: quibbon.com and www.quibbon.com point to the server.
+- [x] https://github.com/quibbon/quibbon is public, with a release to install, because the page says that the program is available now.
+- [x] DNS: quibbon.com and www.quibbon.com point to the server.
 - [ ] The certificate for both names is there and renews by itself.
 
 ## Put it on a server
