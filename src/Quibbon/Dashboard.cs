@@ -180,6 +180,7 @@ public static class Dashboard
         MapCall(server.MapPost, "/automations/{name}/delete", (route, _) => new(ServerOperation.DeleteAutomation, route("name")));
         MapCall(server.MapPost, "/automations/{name}/pause", (route, text) => new(ServerOperation.PauseAutomation, route("name")) { Text = text });
         MapCall(server.MapPost, "/auto-block", (_, text) => new(ServerOperation.SwitchAutoBlock) { Text = text });
+        MapCall(server.MapPost, "/actions/{name}/mode", (route, text) => new(ServerOperation.ChooseMode, route("name")) { Text = text });
         MapCall(server.MapPost, "/alerts/{name}", (route, text) => new(ServerOperation.SwitchAlerts, route("name")) { Text = text });
         MapCall(server.MapPost, "/look", (_, _) => new(ServerOperation.LookAround));
         MapCall(server.MapPost, "/new/{key}/leave", (route, _) => new(ServerOperation.LeaveNew, route("key")));

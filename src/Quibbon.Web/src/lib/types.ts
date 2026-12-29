@@ -62,11 +62,14 @@ export interface Found {
   backups?: { backup: Backup; isRecent: boolean; text: string }[]; notes?: string[]; webLogs?: { name: string; requests: number }[]; attackGuard?: string;
 }
 
+/** An action and its mode: ask, auto or off. */
+export interface Choice { name: string; description: string; mode: string; alwaysAsks?: boolean; isFixed?: boolean }
+
 export interface State {
   llm?: string; hasTimeline?: boolean; hasTrends?: boolean; dryRun?: boolean; timeZone?: string; helperProblem?: string; isBlockingBroken?: boolean; blockingProblem?: string; blocksByItself?: boolean | null; updateNotice?: string;
   now?: Now | null; history: Measured[]; incidents: Problem[]; automations: Automation[];
   alerts?: { alertsItself: boolean; topics: { id: string; title: string; isOn: boolean }[]; problems: { id: string; title: string }[] };
-  blocks: { address: string; until: string }[]; changes?: { id: string; title: string; at: string }[]; actions: { name: string; description: string; mode: string }[]; memory?: Memory | null; watched?: Watched | null;
+  blocks: { address: string; until: string }[]; changes?: { id: string; title: string; at: string }[]; actions: Choice[]; choices?: Choice[]; memory?: Memory | null; watched?: Watched | null;
 }
 
 export interface Change { at: string; lastAt: string; kind: string; title: string; items: string[]; total: number; times: number }

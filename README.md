@@ -301,7 +301,7 @@ The setup turns this on, except where fail2ban, CrowdSec or Homunculus.Sec alrea
 switch it on and off. It finds the web logs itself: those with visitors from the internet, also of containers. Behind a proxy, only the log of the proxy
 shows who the visitors are. What you choose there counts instead of the settings file.
 
-**Blocking without asking** is off. Under "Safety", the dashboard can switch it on for one server: "Block clear attackers for 24 hours without asking". Clear are
+**Blocking without asking** is off. Under "Safety", the dashboard can switch it on for one server, as an exception below `block_address`: "Except clear attackers: block them for 24 hours without asking". A fixed rule finds them, so this also works while `block_address` asks first. Clear are
 an address with 20 failed logins in a day, and one that tried 5 or more known weak spots of websites, such as `/.env`, and got none of them. The AI is not asked,
 which also saves its tokens, and `maxPerHour` does not count for them. It never blocks an address that signed in during the last day, one of Cloudflare, one in
 `harness.firewall.neverBlock`, or a range, and at most 60 in an hour. You find each block under "Safety", where you can take it back, and in the audit log.
@@ -331,7 +331,8 @@ Who you unblock is not blocked by itself again for a day. With `"dryRun": true` 
 | your own | `harness.custom`: a fixed program with checked values in marked places |
 
 `harness.modes` sets each one to `ask` (the default), `auto` or `off`. `stop_service`, `reboot_server`, `end_process`, `trim_container_log`, `update_container`, those for new ways into the server, and
-the risky actions of kits always ask. After every action, Quibbon measures again and tells you whether it helped. The files in
+the risky actions of kits always ask. An administrator can also choose the mode under "Safety" on the dashboard, one action and one server at a time. That choice
+counts instead of the settings file and needs no restart, but what the file sets to `off` stays off. `"changeOnDashboard": false` in `harness` leaves it all to the file. After every action, Quibbon measures again and tells you whether it helped. The files in
 [deploy](deploy) show every setting. For an action that needs more than one command, implement `IServerAction` and register it in
 `ServerParts.cs`.
 

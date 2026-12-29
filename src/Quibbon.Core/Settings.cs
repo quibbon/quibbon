@@ -167,7 +167,7 @@ public sealed class MonitorSettings
     public List<string> Services { get; set; } = [];
     public List<WebsiteSettings> Websites { get; set; } = [];
 
-    /// <summary>Whether what is watched can also be changed on the dashboard. What Quibbon may do needs this file.</summary>
+    /// <summary>Whether what is watched can also be changed on the dashboard. For the modes of the actions, see <see cref="HarnessSettings.ChangeOnDashboard"/>.</summary>
     public bool ChangeOnDashboard { get; set; } = true;
 
     /// <summary>Whether you are told when something new runs here that is not watched.</summary>
@@ -572,6 +572,9 @@ public sealed class HarnessSettings
 
     /// <summary>Per action name: <c>ask</c> (the default), <c>auto</c> or <c>off</c>.</summary>
     public Dictionary<string, string> Modes { get; set; } = [];
+
+    /// <summary>Whether an administrator can choose the modes on the dashboard too. What is <c>off</c> here stays off.</summary>
+    public bool ChangeOnDashboard { get; set; } = true;
 
     /// <summary>How many actions may run without a person's approval per hour. Further ones ask.</summary>
     public int MaxAutoPerHour { get; set; } = 3;

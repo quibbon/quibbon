@@ -82,6 +82,26 @@ public class HelperTests
     }
 
     [Test]
+    public async Task What_the_dashboard_switched_off_does_not_reach_the_helper()
+    {
+        var (open, _, client) = Start(Live(), Live());
+        var nginx = Args.Of(("service", "nginx"));
+        var context = new ActionContext([]);
+        var plan = await open.PlanAsync("restart_service", nginx, context, default);
+        var settings = Live();
+        using var known = new Harness([new RestartServiceAction(settings, _services)], settings.Harness, Audit, _clock, new ActionModes(null));
+        var harness = new RemoteHarness(known, client);
+        harness.Choose("restart_service", ActionMode.Off, "ale");
+        var before = _services.Restarted.Count;
+
+        Assert.That(() => harness.PlanAsync("restart_service", nginx, context, default), Throws.TypeOf<RejectedException>());
+        Assert.That((await harness.ExecuteAsync("restart_service", nginx, plan.Preview, context, "ale", default)).Message, Does.StartWith("Not run:"));
+        Assert.That(_services.Restarted, Has.Count.EqualTo(before));
+        harness.Choose("restart_service", ActionMode.Ask, "ale");
+        Assert.That((await harness.ExecuteAsync("restart_service", nginx, plan.Preview, context, "ale", default)).Succeeded, Is.True);
+    }
+
+    [Test]
     public async Task The_helper_validates_by_itself_what_the_service_sends()
     {
         var (harness, _, client) = Start(Live(), Live());

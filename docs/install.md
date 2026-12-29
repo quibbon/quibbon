@@ -328,6 +328,9 @@ had an older Quibbon than the hub for an hour.
 
 ## Update
 
+**From a version before 0.50.0:** nothing changes by itself. Under "Safety", administrators can now choose for each action whether it asks first, runs by itself or is switched off.
+To leave that to the settings file, set `"changeOnDashboard": false` in `harness`. The switch for clear attackers is now below `block_address`.
+
 **From a version before 0.49.0:** three things can need a change:
 
 - If a reverse proxy of your own passes the dashboard on under your domain, add the domain to the settings: `"dashboard": { "hosts": ["care.example.com"] }`. The dashboard now refuses

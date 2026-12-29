@@ -82,10 +82,13 @@ public sealed class RemoteHarness(Harness known, HelperClient helper) : IHarness
     public bool DryRun => known.DryRun;
     public IReadOnlyList<IServerAction> Available => known.Available;
     public ActionMode Mode(string action) => known.Mode(action);
+    public IReadOnlyList<ActionChoice> Choices => known.Choices;
+    public void Choose(string action, ActionMode mode, string by) => known.Choose(action, mode, by);
     public bool TryTakeAutomaticRun(string action, IReadOnlyDictionary<string, string> arguments) => known.TryTakeAutomaticRun(action, arguments);
 
     public async Task<ActionPreview> PlanAsync(string name, IReadOnlyDictionary<string, string> arguments, ActionContext context, CancellationToken cancellation)
     {
+        RequireOn(name);
         try
         {
             var response = await helper.SendAsync(new HelperRequest(HelperOperation.Plan, "", name) { Arguments = new(arguments), Evidence = [.. context.Evidence] }, cancellation);
@@ -101,6 +104,7 @@ public sealed class RemoteHarness(Harness known, HelperClient helper) : IHarness
     {
         try
         {
+            RequireOn(name);
             var response = await helper.SendAsync(new HelperRequest(HelperOperation.Execute, "", name)
             {
                 Arguments = new(arguments), Evidence = [.. context.Evidence], Preview = approvedPreview, By = approvedBy,
@@ -119,6 +123,12 @@ public sealed class RemoteHarness(Harness known, HelperClient helper) : IHarness
         {
             known.HasActed();
         }
+    }
+
+    /// <summary>The helper only knows the settings file, not what was switched off on the dashboard.</summary>
+    private void RequireOn(string action)
+    {
+        if (Mode(action) == ActionMode.Off) throw new RejectedException($"The action '{Text.OneLine(action, 60)}' is switched off.");
     }
 }
 
