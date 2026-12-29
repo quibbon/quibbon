@@ -102,4 +102,7 @@ On 2026-12-29 these points were open:
 - [ ] The limits under "Your server has the last word" still fit the code (`Server.CallAsync`, `Harness.Choose`, `FleetLink.HandleAsync`).
 - [ ] A link "Sign in" to https://app.quibbon.com is in the navigation, as soon as something answers there.
 
-The font is Inter, under the SIL Open Font License in `fonts/inter-OFL.txt`. Keep that file beside it.
+The font is Inter, under the SIL Open Font License in `fonts/inter-OFL.txt`. Keep that file beside it. It is the version with the axis for large sizes, from `@fontsource-variable/inter`.
+The icons are those of the dashboard, from `src/Quibbon.Web/src/parts/Icon.svelte`.
+
+The story under "How it works" is one list. On a wide screen its pictures lie on each other and appear while the steps scroll by, with scroll-driven CSS and no script. Where a browser does not know that, on small screens and with reduced motion, each step has its picture beside or below it.
