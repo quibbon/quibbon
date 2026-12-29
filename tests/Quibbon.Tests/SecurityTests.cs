@@ -60,6 +60,32 @@ public class SecurityTests
     }
 
     [Test]
+    public async Task The_port_for_clients_is_no_news_also_when_systemd_opened_it_but_another_program_there_is()
+    {
+        const string Systemd = ",(\"systemd\",pid=1,fd=49)";
+        foreach (var (url, port, systemd) in new[] { ("https://care.example.com:5444", 5444, ""), ("https://care.example.com", 443, Systemd), ("https://care.example.com:443", 443, "") })
+        {
+            using var folder = new TempFolder();
+            var known = new KnownAccess(Path.Combine(folder.Path, "access.json"));
+            _watch = new SecurityWatch(new Settings { ClientAccess = { Url = url } }, _reader, known, _changes);
+            var before = _ports;
+            await _watch.ReadAsync(default);
+            _ports = $"{before}LISTEN 0 5 *:{port} *:* users:((\"quibbon\",pid=9,fd=4){systemd})\n";
+            Assert.That(await TitlesAsync(), Is.Empty, url);
+            foreach (var other in new[] { "((\"nc\",pid=8,fd=4))", "((\"systemd\",pid=1,fd=49))", "((\"nc\",pid=8,fd=4),(\"quibbon\",pid=9,fd=4))" })
+            {
+                _ports = $"{before}LISTEN 0 5 *:{port} *:* users:{other}\n";
+                Assert.That(await TitlesAsync(), Is.EqualTo(new[] { $"Port {port} is open now" }), other);
+            }
+
+            // Its own port only, and not every port that systemd opens for it.
+            _ports = $"{before}LISTEN 0 5 *:8443 *:* users:((\"quibbon\",pid=9,fd=4){systemd})\n";
+            Assert.That(await TitlesAsync(), Is.EqualTo(new[] { "Port 8443 is open now" }));
+            _ports = before;
+        }
+    }
+
+    [Test]
     public async Task What_is_there_at_first_is_known_and_everything_after_it_is_new()
     {
         var first = await _watch.ReadAsync(default);

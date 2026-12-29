@@ -45,7 +45,8 @@ public sealed class TestServer
     }
 
     /// <summary>Waits until Quibbon has looked at everything once, which it does again after each restart.</summary>
-    public static Task KnownAsync() => UntilAsync(async () => (await StateAsync())["now"]?["watches"]?.AsArray().All(w => (bool)w!["isKnown"]!) == true);
+    public static Task KnownAsync() => UntilAsync(async () => (await StateAsync())["now"]?["watches"]?.AsArray().All(w => (bool)w!["isKnown"]!) == true,
+        async () => $"Not known: {string.Join(", ", (await StateAsync())["now"]?["watches"]?.AsArray().Where(w => !(bool)w!["isKnown"]!).Select(w => w!.ToJsonString()) ?? ["everything"])}");
 
     [OneTimeTearDown]
     public async Task StopAsync()

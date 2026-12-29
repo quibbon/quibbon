@@ -4,6 +4,7 @@ using Quibbon.Accounts;
 using Quibbon.Actions;
 using Quibbon.Alerts;
 using Quibbon.Attacks;
+using Quibbon.Entrances;
 using Quibbon.Fleet;
 using Quibbon.Helper;
 using Quibbon.History;
@@ -25,7 +26,7 @@ using Quibbon.Watches;
 const string EnvironmentPrefix = "QUIBBON_";
 const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", MarkedSince = "--marked-since=", View = "--view", ViewPort = "--view=";
 string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, MarkedSince, ViewPort];
-string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", "--set-ai", "--set-claude", "--set-telegram", "--test-ai", View, "--no-browser", .. withValue];
+string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", "--set-ai", "--set-claude", "--set-telegram", "--test-ai", "--client-port", View, "--no-browser", .. withValue];
 if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !options.Contains(a) && !withValue.Any(o => a.StartsWith(o, StringComparison.Ordinal))) is { } unknown)
 {
     Console.Error.WriteLine($"There is no option {unknown}. Options: {string.Join(", ", options)}.");
@@ -96,8 +97,21 @@ if (Value(AddPhone) is { } phone)
     return TrustCommand.AddPhone(path, settings, phone, TimeProvider.System, Console.Out, Value(PhoneFor), known);
 }
 
+if (args.Contains("--client-port"))
+{
+    // For install.sh and "quibbon restart".
+    if (EntrancePort.ForSystemd(settings) is { } low) Console.WriteLine(low);
+    return 0;
+}
+
 if (checkOnly)
 {
+    if (await EntrancePort.TakenAsync(settings, new ProcessRunner(), CancellationToken.None) is { } taken)
+    {
+        Console.Error.WriteLine(taken);
+        return 2;
+    }
+
     Console.WriteLine("The settings are valid.");
     return 0;
 }

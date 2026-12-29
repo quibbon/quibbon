@@ -548,6 +548,22 @@ public partial class FleetTests
         Assert.That(await mia.LookAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 
+    [TestCase("", null), TestCase("https://care.example.test", 443), TestCase("https://care.example.test:1023", 1023), TestCase("https://care.example.test:1024", null), TestCase("https://care.example.test:5444", null)]
+    public void Systemd_opens_only_a_port_for_clients_that_the_service_may_not_open(string url, int? port) =>
+        // The one for phones stays as it is.
+        Assert.That(EntrancePort.ForSystemd(new Settings { ClientAccess = { Url = url }, Phone = { Url = "https://sre.example.test:444" } }), Is.EqualTo(port));
+
+    [Test]
+    public void Another_program_at_the_port_for_clients_is_named()
+    {
+        const string Quibbon = "LISTEN 0 512 *:443 *:* users:((\"quibbon\",pid=9,fd=3),(\"systemd\",pid=1,fd=49))\nLISTEN 0 5 127.0.0.1:5088 0.0.0.0:* users:((\"quibbon\",pid=9,fd=5))\nLISTEN 0 5 *:1443 *:* users:((\"nc\",pid=7,fd=5))\n";
+        Assert.That(EntrancePort.TakenBy(443, Quibbon), Is.Null);
+        Assert.That(EntrancePort.TakenBy(443, "LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:((\"nginx\",pid=4,fd=6),(\"nginx\",pid=5,fd=6))\nLISTEN 0 511 [::]:443 [::]:* users:((\"nginx\",pid=4,fd=7))\n"),
+            Is.EqualTo("Port 443, which clientAccess.url needs, is already used on this server by nginx. Give clientAccess.url another port, or free this one."));
+        // Also one that only this server reaches is in the way.
+        Assert.That(EntrancePort.TakenBy(443, "LISTEN 0 5 127.0.0.1:443 0.0.0.0:* users:((\"python3\",pid=4,fd=6))"), Does.Contain("by python3."));
+    }
+
     [Test]
     public async Task The_address_for_clients_needs_a_hub_a_name_a_certificate_and_a_port_of_its_own()
     {

@@ -75,6 +75,8 @@ switch() {
             new="/etc/systemd/system/$to${unit#"$from"}.d"
             rm -rf "$new"
             cp -a "/etc/systemd/system/$unit.d" "$new"
+            # Only Quibbon has an address for clients.
+            rm -f "$new/client-port.conf"
             find "$new" -type f | while IFS= read -r file; do new_names "$file"; done
         fi
     done
@@ -118,6 +120,7 @@ finish_names() {
 
 remove_units() {
     for unit in $(units_of "$from"); do rm -rf "/etc/systemd/system/$unit" "/etc/systemd/system/$unit.d"; done
+    rm -f "/etc/systemd/system/$from-clients.socket"
     systemctl daemon-reload
     systemctl reset-failed $(units_of "$from") 2>/dev/null || true
 }

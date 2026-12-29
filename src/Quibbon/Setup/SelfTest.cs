@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Quibbon.Accounts;
@@ -73,7 +74,7 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
         if (settings.Fleet.Enabled) await HubAsync(Peer.Parse(settings.Fleet.Hub)!, cancellation);
         if (settings.Hub.Enabled) await ServersAsync(cancellation);
         if (settings.Phone.Enabled) await PhoneAsync();
-        if (settings.ClientAccess.Enabled) await ClientsAsync();
+        if (settings.ClientAccess.Enabled) await ClientsAsync(cancellation);
         foreach (var device in settings.Devices) await PortAsync($"the PC {device.Name}", cancellation);
 
         await output.WriteLineAsync(_failures == 0 ? "\nEverything works." : $"\nNot working: {_failures}.");
@@ -98,9 +99,37 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
             return Task.CompletedTask;
         });
 
-    private async Task ClientsAsync()
+    private async Task ClientsAsync(CancellationToken cancellation)
     {
         await CertificateAsync("clients", settings.ClientAccess);
+        await TryAsync("The address for clients answers on this server", async () =>
+        {
+            using var handler = new SocketsHttpHandler
+            {
+                // Here and not where the name leads, which may be a router that lets nobody in from this side.
+                ConnectCallback = async (call, stop) =>
+                {
+                    var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+                    try
+                    {
+                        await socket.ConnectAsync(IPAddress.Loopback, call.DnsEndPoint.Port, stop);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
+                },
+            };
+            // Nothing is sent that matters, and the certificate has its own line above.
+#pragma warning disable CA5359
+            handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+#pragma warning restore CA5359
+            using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+            var page = await http.GetStringAsync(settings.ClientAccess.Url, cancellation);
+            if (!page.Contains("<body class=\"client\">", StringComparison.Ordinal)) throw new IOException("Another program answers there.");
+        });
         Note($"The people of your clients sign in at {settings.ClientAccess.Url}, from everywhere. The port must be open in every firewall in between.");
         if (!services.GetRequiredService<AccountBook>().All.Any(a => a.Client.Length > 0)) Note("No client has an account yet. An administrator adds clients and their people on the dashboard, under People.");
     }

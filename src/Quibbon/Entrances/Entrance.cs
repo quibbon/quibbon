@@ -78,7 +78,8 @@ public abstract class Entrance(Settings settings, EntranceAccess access, Entranc
         catch (Exception e) when (e is IOException or SocketException)
         {
             // The rest of Quibbon goes on without it.
-            logger.LogError("The dashboard is not open for {Who}, because port {Port} cannot be used: {Error}", kind.Who, Url.Port, e.Message);
+            logger.LogError("The dashboard is not open for {Who}, because port {Port} cannot be used: {Error}{Hint}", kind.Who, Url.Port, e.Message,
+                e is SocketException { SocketErrorCode: SocketError.AccessDenied } && OperatingSystem.IsLinux() ? ". Run this, so that systemd opens it: sudo quibbon restart" : "");
         }
     }
 
@@ -107,6 +108,7 @@ public abstract class Entrance(Settings settings, EntranceAccess access, Entranc
             o.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
             o.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(1);
             if (LinkPort.OnlyThisComputer) o.Listen(IPAddress.Loopback, Url.Port, Answer);
+            else if (EntrancePort.Passed(Url.Port) is { } opened) o.ListenHandle(opened, Answer);
             else o.ListenAnyIP(Url.Port, Answer);
 
             void Answer(ListenOptions l)

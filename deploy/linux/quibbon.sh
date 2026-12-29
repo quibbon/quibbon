@@ -5,6 +5,7 @@ set -eu
 settings=/etc/quibbon/quibbon.json
 fleet=/etc/quibbon/quibbon.fleet.json
 fail() { echo "$1" >&2; exit 1; }
+. /opt/quibbon/client-port.sh
 
 usage() {
     cat <<EOF
@@ -50,6 +51,8 @@ own_kits() {
 restart() {
     own_kits
     run root --check || fail "Quibbon was not restarted. Correct $settings first."
+    port=$(run root --client-port) || fail "Quibbon was not restarted, because the port for clients could not be read."
+    set_client_port "$port"
     systemctl restart quibbon-helper.socket quibbon.service || fail "Quibbon did not start. Look at: quibbon logs"
 }
 
@@ -182,9 +185,10 @@ case $command in
         run root --unblock-all || fail "Quibbon stays installed, because its firewall blocks could not be removed. See: quibbon status"
         systemctl disable --quiet --now quibbon.service quibbon-helper.socket
         systemctl stop quibbon-helper.service
+        close_client_port
         rm -f /etc/systemd/system/quibbon.service /etc/systemd/system/quibbon-helper.service /etc/systemd/system/quibbon-helper.socket
         systemctl daemon-reload
-        rm -rf /opt/quibbon/quibbon /opt/quibbon/get.sh /opt/quibbon/from-guardkeep.sh /opt/quibbon/licenses /opt/quibbon/guardkeep
+        rm -rf /opt/quibbon/quibbon /opt/quibbon/get.sh /opt/quibbon/from-guardkeep.sh /opt/quibbon/client-port.sh /opt/quibbon/licenses /opt/quibbon/guardkeep
         rmdir /opt/quibbon 2>/dev/null || true
         if [ "${2:-}" = --purge ]; then
             rm -rf /etc/quibbon /var/lib/quibbon /var/lib/quibbon-helper

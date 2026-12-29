@@ -59,6 +59,8 @@ install -o root -g root -m 0755 "$source/quibbon" /opt/quibbon/quibbon
 install -o root -g root -m 0755 "$source/quibbon.sh" /usr/local/bin/quibbon
 # For "quibbon update".
 install -o root -g root -m 0755 "$source/get.sh" /opt/quibbon/get.sh
+# For "quibbon restart", as here.
+install -o root -g root -m 0644 "$source/client-port.sh" /opt/quibbon/client-port.sh
 # For "quibbon back-to-guardkeep".
 install -o root -g root -m 0644 "$source/from-guardkeep.sh" /opt/quibbon/from-guardkeep.sh
 install -d -o root -g root -m 0755 /opt/quibbon/licenses
@@ -67,6 +69,9 @@ for unit in quibbon.service quibbon-helper.service quibbon-helper.socket; do
     install -o root -g root -m 0644 "$source/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
+port=$(systemd-run --quiet --pipe --wait --collect --property=EnvironmentFile=/etc/quibbon/quibbon.env /opt/quibbon/quibbon "$settings" --client-port) || fail "The port for clients could not be read from $settings."
+. "$source/client-port.sh"
+set_client_port "$port"
 systemctl enable --quiet quibbon.service quibbon-helper.socket
 systemctl restart quibbon-helper.socket quibbon.service || fail "Quibbon did not start. Look at: journalctl -u quibbon -u quibbon-helper"
 [ -z "$former" ] || finish

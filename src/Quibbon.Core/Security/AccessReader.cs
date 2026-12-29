@@ -131,9 +131,15 @@ public sealed partial class AccessReader(IProcessRunner runner, DockerClient doc
         {
             var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (fields.Length < 4 || fields[3].LastIndexOf(':') is not (> 0 and var colon) || IsLocal(fields[3][..colon]) || !int.TryParse(fields[3].AsSpan(colon + 1), CultureInfo.InvariantCulture, out var port)) continue;
-            yield return new OpenPort(port, string.Join(", ", ProgramName().Matches(line).Select(m => m.Groups[1].Value).Distinct().Order(StringComparer.Ordinal)), "");
+            yield return new OpenPort(port, string.Join(", ", ProgramsIn(line)), "");
         }
     }
+
+    /// <summary>The programs that listen at this port, also those that only this server itself can reach.</summary>
+    public static IEnumerable<string> ProgramsAt(int port, string output) =>
+        output.Split('\n').Where(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 3 } fields && fields[3].EndsWith($":{port}", StringComparison.Ordinal)).SelectMany(ProgramsIn).Distinct();
+
+    private static IEnumerable<string> ProgramsIn(string line) => ProgramName().Matches(line).Select(m => m.Groups[1].Value).Distinct().Order(StringComparer.Ordinal);
 
     [GeneratedRegex("""\("([^"]+)",pid=""")]
     private static partial Regex ProgramName();

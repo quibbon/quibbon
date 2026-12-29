@@ -1,12 +1,12 @@
 using System.Globalization;
 using System.IO.Pipes;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using Quibbon.Platform;
 
 namespace Quibbon.Helper;
 
@@ -63,20 +63,15 @@ public static class HelperTransport
 }
 
 /// <summary>The socket that systemd opened for the service's account, or, without systemd, one for the own account only.</summary>
-internal sealed partial class SocketListener : IHelperListener
+internal sealed class SocketListener : IHelperListener
 {
-    private const int FirstPassedDescriptor = 3;
-    private const int SetDescriptorFlags = 2;
-    private const int CloseOnExec = 1;
     private readonly Socket _socket;
 
     public SocketListener(string path)
     {
-        if (Environment.GetEnvironmentVariable("LISTEN_PID") == Environment.ProcessId.ToString(CultureInfo.InvariantCulture) && Environment.GetEnvironmentVariable("LISTEN_FDS") == "1")
+        if (PassedSockets.Take() is [var passed])
         {
-            // The programs that actions start must not inherit it.
-            if (SetDescriptor(FirstPassedDescriptor, SetDescriptorFlags, CloseOnExec) != 0) throw new IOException("The socket from systemd cannot be used.");
-            _socket = new Socket(new SafeSocketHandle(FirstPassedDescriptor, ownsHandle: true));
+            _socket = PassedSockets.Open(passed, owned: true);
             return;
         }
 
@@ -90,9 +85,6 @@ internal sealed partial class SocketListener : IHelperListener
     public async Task<Stream> AcceptAsync(CancellationToken cancellation) => new NetworkStream(await _socket.AcceptAsync(cancellation), ownsSocket: true);
 
     public void Dispose() => _socket.Dispose();
-
-    [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
-    private static partial int SetDescriptor(int descriptor, int command, int value);
 }
 
 /// <summary>A pipe for the account of the service <c>quibbon</c>, administrators, and the account this runs under.</summary>
