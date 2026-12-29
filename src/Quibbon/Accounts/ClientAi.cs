@@ -62,6 +62,7 @@ public sealed class ClientAi(Hub hub, ClientBook clients, ClientUse use, AiKeys 
 
         public async Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
         {
+            request = request with { Owner = clientNow()?.Id ?? "" };
             // It does not wait for others, and others do not wait for it.
             if (OwnOf(clientNow()) is { } own) return await own.AnswerAsync(request, cancellation);
             return model is null ? throw new NoAiException("The hub has no LLM. Choose one in the settings of the hub, or one for this server.") : await ai.AnswerAsync(model, clientNow, OwnOf, request, cancellation);
@@ -81,6 +82,7 @@ public sealed class ClientAi(Hub hub, ClientBook clients, ClientUse use, AiKeys 
         {
             // Only now, because everything may have changed while it waited.
             var client = clientNow();
+            request = request with { Owner = client?.Id ?? "" };
             if (ownOf(client) is { } own) return await own.AnswerAsync(request, cancellation);
             return client is null ? await model.AnswerAsync(request, cancellation) : await CountAsync(model, client, request, cancellation);
         }

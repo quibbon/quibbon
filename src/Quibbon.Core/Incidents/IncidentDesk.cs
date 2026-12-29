@@ -422,7 +422,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             var mustConclude = left == 1 || circling;
             var schema = NextStep.Schema(checks, actions, mustConclude);
             var its = modelFor?.Invoke(incident) ?? model;
-            var request = new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(its.ContextTokens, system, schema)), schema);
+            var request = new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(its.ContextTokens, system, schema)), schema) { IsLast = mustConclude };
             var answer = await its.AnswerAsync(request, cancellation);
             var use = TokenCount.Of(request, answer);
             tokens?.Add(use);

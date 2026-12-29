@@ -1,10 +1,19 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Quibbon.Llm;
 
 /// <param name="Schema">The JSON schema of the answer.</param>
-public sealed record LlmRequest(string System, string Prompt, JsonObject Schema);
+public sealed record LlmRequest(string System, string Prompt, JsonObject Schema)
+{
+    /// <summary>The investigation ends with the answer, so nobody asks again with the same beginning.</summary>
+    public bool IsLast { get; init; }
+
+    /// <summary>Whose servers this is about. A model server never uses the cache of one owner for another. A server cannot name its owner itself, so it does not travel.</summary>
+    [JsonIgnore]
+    public string Owner { get; init; } = "";
+}
 
 /// <param name="Input">All that the model read, including what it took from a cache.</param>
 /// <param name="Output">All that it wrote, including its thinking.</param>

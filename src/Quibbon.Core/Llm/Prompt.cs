@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Quibbon.Actions;
 using Quibbon.Incidents;
 using Quibbon.Probes;
@@ -8,7 +9,7 @@ using Quibbon.Probes;
 namespace Quibbon.Llm;
 
 /// <summary>Writes the prompt from the incident's history. The same history always gives the same text, which lets a model server reuse its cache.</summary>
-public static class Prompt
+public static partial class Prompt
 {
     /// <summary>In characters. More costs a lot, because every step sends it again, and seldom helps.</summary>
     private const int MaxHistory = 60_000;
@@ -20,6 +21,8 @@ public static class Prompt
     /// <summary>English has about four, but logs are full of numbers and names. A question that is too long loses its beginning without a word on some servers.</summary>
     private const int CharactersPerToken = 3;
     private const int MostForAnswer = 4000;
+    private const int MaxParts = 200;
+    private const string Conclude = "Now give your diagnosis, with what you know.", GoOn = "Answer with your next step.";
     private const string Cut = "\n… (shortened) …\n";
 
     /// <summary>How every question of a Quibbon begins.</summary>
@@ -91,9 +94,30 @@ public static class Prompt
         }
 
         if (leftOut > 0) text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"({leftOut} older entries are left out, because they do not fit.)");
-        text.AppendLine().Append(mustConclude ? "Now give your diagnosis, with what you know." : "Answer with your next step.");
+        text.AppendLine().Append(mustConclude ? Conclude : GoOn);
         return text.ToString();
     }
+
+    /// <summary>Cuts a history where its entries begin, and before the line that asks for an answer. Together, the parts are the same text. The parts of a history are also the first ones of a longer one.</summary>
+    internal static IReadOnlyList<string> Parts(string history)
+    {
+        var parts = new List<string>();
+        var from = 0;
+        foreach (var match in PartBegins().EnumerateMatches(history))
+        {
+            // The model server allows no empty part, and finds a mark again only within a few parts.
+            if (match.Index == from || parts.Count >= MaxParts) continue;
+            parts.Add(history[from..match.Index]);
+            from = match.Index;
+        }
+
+        parts.Add(history[from..]);
+        return parts;
+    }
+
+    /// <summary>What the model reads can contain such a line too. Then there is one more part, and nothing else changes.</summary>
+    [GeneratedRegex(@"(?<=\n)\r?\n(?=## (?:Problem found by monitoring|Scheduled task from the operator|Message from the operator|Result of check|Your last answer was not accepted|Your diagnosis|Action|Note)|(?:" + GoOn + "|" + Conclude + @")\z)", RegexOptions.CultureInvariant)]
+    private static partial Regex PartBegins();
 
     /// <summary>Shortens what matters least first: older check results, then the newest one, then the rest. The first entry says what it is all about, so it goes last.</summary>
     /// <returns>The text of each entry, or null for one that is left out.</returns>

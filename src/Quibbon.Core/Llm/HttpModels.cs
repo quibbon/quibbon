@@ -52,7 +52,11 @@ public sealed class OpenAiCompatibleModel(HttpClient http, LlmSettings settings)
     }
 }
 
-/// <summary>Claude through the Anthropic Messages API, with an API key.</summary>
+/// <summary>
+/// Claude through the Anthropic Messages API, with an API key. Each step of an investigation sends all earlier ones again, so these are marked for the
+/// cache of Anthropic, where they stay for five minutes. A question about something else never has the same beginning, because each incident has its own
+/// markers, and what comes before is kept apart by <see cref="LlmRequest.Owner"/>.
+/// </summary>
 public sealed class ClaudeModel(HttpClient http, LlmSettings settings) : ILanguageModel
 {
     // Thinking counts towards this limit, so it is far above the size of an answer.
@@ -66,14 +70,41 @@ public sealed class ClaudeModel(HttpClient http, LlmSettings settings) : ILangua
         {
             ["model"] = settings.Model,
             ["max_tokens"] = MaxTokens,
-            ["system"] = request.System,
-            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = request.Prompt }),
+            ["system"] = System(request),
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = Content(request) }),
             ["output_config"] = new JsonObject { ["format"] = new JsonObject { ["type"] = "json_schema", ["schema"] = request.Schema.DeepClone() } },
         };
         var json = await SendAsync(body, cancellation);
         if (json?["stop_reason"]?.ToString() is not "end_turn" and var reason) throw new LlmException($"Claude stopped without a complete answer ({reason}).") { Use = HttpModel.UseOf(json?["usage"]) };
         var text = string.Concat((json["content"] as JsonArray ?? []).Where(b => b?["type"]?.ToString() == "text").Select(b => b!["text"]!.ToString()));
         return text.Length > 0 ? new LlmAnswer(text, HttpModel.UseOf(json["usage"])) : throw new LlmException("Claude gave an empty answer.") { Use = HttpModel.UseOf(json["usage"]) };
+    }
+
+    private static JsonArray System(LlmRequest request)
+    {
+        // Only the same beginning is found again, so an owner at the very beginning keeps each one apart.
+        var blocks = new JsonArray();
+        if (request.Owner.Length > 0) blocks.Add(Block($"Reference: {request.Owner}"));
+        blocks.Add(Block(request.System, isCached: !request.IsLast));
+        return blocks;
+    }
+
+    /// <summary>
+    /// One block for each entry, because Anthropic only finds the end of a block again. The mark is on the last entry, and not on the line after it,
+    /// which the next step does not have in this place.
+    /// </summary>
+    private static JsonArray Content(LlmRequest request)
+    {
+        var parts = Prompt.Parts(request.Prompt);
+        // The last answer has another schema, which makes Anthropic forget what it kept. Writing it down once more would only cost.
+        return new JsonArray([.. parts.Select((p, i) => Block(p, isCached: !request.IsLast && i == parts.Count - 2))]);
+    }
+
+    private static JsonObject Block(string text, bool isCached = false)
+    {
+        var block = new JsonObject { ["type"] = "text", ["text"] = text };
+        if (isCached) block["cache_control"] = new JsonObject { ["type"] = "ephemeral" };
+        return block;
     }
 
     /// <summary>One very small question, to see whether the key and the model work.</summary>

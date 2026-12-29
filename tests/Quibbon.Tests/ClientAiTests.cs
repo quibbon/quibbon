@@ -60,10 +60,12 @@ public class ClientAiTests
     {
         private int _asked;
         public int Asked => _asked;
+        public string Owner { get; private set; } = "";
 
         public Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
         {
             Interlocked.Increment(ref _asked);
+            Owner = request.Owner;
             return answer(cancellation);
         }
     }
@@ -356,6 +358,18 @@ public class ClientAiTests
         Assert.That((_keys.Remove(_miller.Id), _keys.Remove(_miller.Id)), Is.EqualTo((true, false)));
         Assert.That(() => bikes.AnswerAsync(Request, default), Throws.TypeOf<NoAiException>().With.Message.EqualTo("The hub gives no AI to this server."));
         Assert.That((_anthropic.Asked.Count, ofHub.Asked), Is.EqualTo((2, 2)));
+    }
+
+    /// <summary>For the cache of the model server.</summary>
+    [Test]
+    public async Task Every_question_says_whose_it_is()
+    {
+        var model = Uses(1, 1);
+        foreach (var (server, owner) in new[] { ("bikes", _miller.Id), ("law", _jones.Id), ("ours", "") })
+        {
+            await For(server, model).AnswerAsync(Request with { Owner = "somebody else" }, default);
+            Assert.That(model.Owner, Is.EqualTo(owner));
+        }
     }
 
     /// <summary>Also when the hub has none itself.</summary>
