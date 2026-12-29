@@ -95,7 +95,7 @@ public sealed class Weekly : BackgroundService
     /// <summary>When this computer was off at the time, the summary still comes on the same day.</summary>
     private static readonly TimeSpan Late = TimeSpan.FromHours(16);
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
-    private const int LongestMessage = 3200;
+    private const int LongestMessage = 3200, LongestPart = 1500, LongestLine = 1000, MostLines = 50;
 
     private sealed record Kept(WeeklyPlan Plan, DateTimeOffset Last);
 
@@ -152,11 +152,16 @@ public sealed class Weekly : BackgroundService
         try
         {
             var response = await server.CallAsync(new ServerRequest(ServerOperation.Week), limit.Token);
-            return response.IsOk ? new ServerWeek(name, response.Read<List<WeekLine>>()) : new ServerWeek(name, [], response.Message.Length > 0 ? response.Message : "It did not answer.");
+            return response.IsOk ? new ServerWeek(name, [.. response.Read<List<WeekLine>>().Where(l => l is { Text: not null }).Take(MostLines).Select(l => l with { Text = Text.OneLine(l.Text, LongestLine) })])
+                : new ServerWeek(name, [], response.Message is { Length: > 0 } reason ? Text.OneLine(reason, LongestLine) : "It did not answer.");
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
             return new ServerWeek(name, [], "It did not answer.");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return new ServerWeek(name, [], "It sent something that this hub does not understand.");
         }
     }
 
@@ -178,6 +183,8 @@ public sealed class Weekly : BackgroundService
         for (var i = 0; i < others.Count; i++)
         {
             var part = $"\n{others[i].Name}\n{string.Concat(others[i].Lines.Select(l => $"• {l.Text}\n"))}{(others[i].Problem.Length > 0 ? $"• {others[i].Problem}\n" : "")}";
+            // So that one server alone does not fill the message.
+            if (part.Length > LongestPart) part = $"{Text.Truncate(part, LongestPart)}\n";
             if (text.Length + part.Length > LongestMessage)
             {
                 text.Append(CultureInfo.InvariantCulture, $"\nThe dashboard has {others.Count - i} more.");
