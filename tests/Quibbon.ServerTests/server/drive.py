@@ -1,4 +1,4 @@
-# Uses the dashboard as a person would. "state" and "timeline" show what it shows, "account" adds one, "invite" adds a client with a person and shows the code, "uninvite" removes both, "undo" takes changes back, "updates" installs them as a hub does, "approve" is for one incident; anything else is asked, and what is proposed is approved.
+# Uses the dashboard as a person would. "state" and "timeline" show what it shows, "account" adds one, "invite" adds a client with a person and shows the code, "uninvite" removes both, "give" adds a server to the hub and gives it to a client, "take" removes it, "right" lets a person approve fixes, "say" writes into the open problem of a server, "undo" takes changes back, "updates" installs them as a hub does, "approve" is for one incident; anything else is asked, and what is proposed is approved.
 import http.cookiejar, json, sys, time, urllib.error, urllib.request
 
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -29,6 +29,18 @@ elif sys.argv[1] == 'uninvite':
     for client in people['clients']:
         if client['name'] == sys.argv[2]:
             call(f"/clients/{client['id']}/remove", {})
+elif sys.argv[1] == 'give':
+    call('/hub/servers', {'name': sys.argv[2], 'line': sys.argv[3]})
+    call(f'/hub/servers/{sys.argv[2]}/client', {'client': next(c['id'] for c in call('/accounts')['clients'] if c['name'] == sys.argv[4])})
+elif sys.argv[1] == 'take':
+    call(f'/hub/servers/{sys.argv[2]}/remove', {})
+elif sys.argv[1] == 'right':
+    call('/accounts/' + next(a['id'] for a in call('/accounts')['accounts'] if a['name'] == sys.argv[2]) + '/approve', {'may': sys.argv[3] == 'yes'})
+elif sys.argv[1] == 'problems':
+    print(json.dumps(call(f'/servers/{sys.argv[2]}/state')['incidents']))
+elif sys.argv[1] == 'say':
+    incident = next(i for i in call(f'/servers/{sys.argv[2]}/state')['incidents'] if i['title'] == sys.argv[3])
+    call(f"/servers/{sys.argv[2]}/incidents/{incident['id']}/messages", {'text': sys.argv[4]})
 elif sys.argv[1] == 'undo':
     for change in call(server + '/state')['changes']:
         call(f"{server}/changes/{change['id']}/undo", {})
