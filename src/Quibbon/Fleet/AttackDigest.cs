@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using Quibbon.Attacks;
 using Quibbon.Incidents;
 using Quibbon.Updates;
@@ -72,7 +71,7 @@ public sealed class AttackDigest(LocalServer local, Hub? hub, Told told, IEnumer
             var response = await server.CallAsync(new ServerRequest(ServerOperation.AttackDay), limit.Token);
             return response.IsOk ? response.Read<AttackDay>() : null; // An older version does not know the question, and tells of each attack.
         }
-        catch (Exception e) when (e is JsonException || (e is OperationCanceledException && !cancellation.IsCancellationRequested))
+        catch (Exception e) when (e is not OperationCanceledException || !cancellation.IsCancellationRequested)
         {
             return null;
         }

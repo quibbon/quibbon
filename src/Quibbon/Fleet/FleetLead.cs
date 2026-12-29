@@ -37,14 +37,22 @@ internal static class FleetOffers
     }
 
     /// <summary>Takes the server out of the arguments.</summary>
-    public static (Member Server, Dictionary<string, string> Arguments) Split(Hub hub, IReadOnlyDictionary<string, string> arguments)
+    public static (Member Server, Dictionary<string, string> Arguments) Split(HubPart part, IReadOnlyDictionary<string, string> arguments)
     {
         var rest = new Dictionary<string, string>(arguments);
-        return rest.Remove(ServerParameter, out var name) && hub.Find(name) is { } server ? (server, rest) : throw new RejectedException($"There is no server '{Text.OneLine(name ?? "", 60)}'.");
+        return rest.Remove(ServerParameter, out var name) && part.Find(name) is { } server ? (server, rest) : throw new RejectedException($"There is no server '{Text.OneLine(name ?? "", 60)}'.");
     }
 }
 
-internal sealed class FleetProbe(Hub hub, Offer offer) : IProbe
+/// <summary>The servers that one investigation has to do with. It finds no others, whatever it is asked for.</summary>
+internal sealed class HubPart(Hub hub, Func<Member, bool>? has = null)
+{
+    public IEnumerable<Member> Members => hub.Members.Where(m => has?.Invoke(m) != false);
+
+    public Member? Find(string name) => hub.Find(name) is { } member && has?.Invoke(member) != false ? member : null;
+}
+
+internal sealed class FleetProbe(HubPart part, Offer offer) : IProbe
 {
     public string Name => offer.Name;
     public string Description => offer.Description;
@@ -52,7 +60,7 @@ internal sealed class FleetProbe(Hub hub, Offer offer) : IProbe
 
     public async Task<string> RunAsync(Arguments arguments, CancellationToken cancellation)
     {
-        var (server, rest) = FleetOffers.Split(hub, arguments.ToDictionary());
+        var (server, rest) = FleetOffers.Split(part, arguments.ToDictionary());
         var response = await server.Server.CallAsync(new ServerRequest(ServerOperation.Check, Name) { Arguments = rest }, cancellation);
         return response.IsOk ? response.Read<string>() : throw FleetHarness.Failure(server, response);
     }
@@ -62,7 +70,7 @@ internal sealed class FleetProbe(Hub hub, Offer offer) : IProbe
 /// The actions of the servers that let the hub manage them. It adds nothing and decides nothing: each request goes to the harness of the
 /// server, with that server's limits, dry run and audit log. Nothing here ever runs without a person.
 /// </summary>
-internal sealed class FleetHarness(Hub hub) : IHarness
+internal sealed class FleetHarness(HubPart part) : IHarness
 {
     private sealed class FleetAction(Offer offer) : IServerAction
     {
@@ -76,7 +84,7 @@ internal sealed class FleetHarness(Hub hub) : IHarness
     public bool DryRun => false;
 
     public IReadOnlyList<IServerAction> Available =>
-        FleetOffers.Merge(hub.Members.Where(m => m is { IsOnline: true, IsManaged: true }).Select(m => (m.Name, m.Summary!.Actions))).Select(o => new FleetAction(o)).ToList<IServerAction>();
+        FleetOffers.Merge(part.Members.Where(m => m is { IsOnline: true, IsManaged: true }).Select(m => (m.Name, m.Summary!.Actions))).Select(o => new FleetAction(o)).ToList<IServerAction>();
 
     public ActionMode Mode(string action) => ActionMode.Ask;
     public bool TryTakeAutomaticRun(string action, IReadOnlyDictionary<string, string> arguments) => false;
@@ -85,7 +93,7 @@ internal sealed class FleetHarness(Hub hub) : IHarness
     {
         var action = Available.FirstOrDefault(a => a.Name == name)
             ?? throw new RejectedException($"There is no action '{Text.OneLine(name, 60)}'. Actions: {string.Join(", ", Available.Select(a => a.Name))}.");
-        var (server, rest) = FleetOffers.Split(hub, Arguments.Check(action.Parameters, arguments).ToDictionary());
+        var (server, rest) = FleetOffers.Split(part, Arguments.Check(action.Parameters, arguments).ToDictionary());
         var response = await server.Server.CallAsync(new ServerRequest(ServerOperation.Plan, name) { Arguments = rest, Evidence = [.. context.Evidence] }, cancellation);
         if (!response.IsOk) throw Failure(server, response) is RejectedException refused ? refused : new RejectedException($"{server.Name} cannot prepare it: {response.Message}");
         var preview = response.Read<ActionPreview>();
@@ -96,7 +104,7 @@ internal sealed class FleetHarness(Hub hub) : IHarness
     {
         try
         {
-            var (server, rest) = FleetOffers.Split(hub, arguments);
+            var (server, rest) = FleetOffers.Split(part, arguments);
             if (!approvedPreview.StartsWith(Prefix(server), StringComparison.Ordinal)) return new ActionResult(false, "Not run: something else was approved.");
             var response = await server.Server.CallAsync(new ServerRequest(ServerOperation.Execute, name)
             {
@@ -128,9 +136,15 @@ public sealed class FleetLead(Hub hub, IncidentStore store, IncidentDesk desk, s
     /// <summary>What the investigations of a hub consist of.</summary>
     public static IncidentDesk CreateDesk(Hub hub, IncidentStore store, Llm.ILanguageModel model, LlmSettings llm, IEnumerable<INotifier> notifiers, TimeProvider clock, Llm.TokenBook? tokens = null)
     {
-        var probes = new ProbeCatalog(() => FleetOffers.Merge(hub.Members.Where(m => m.IsOnline).Select(m => (m.Name, m.Summary!.Checks))).Select(o => new FleetProbe(hub, o)).ToList<IProbe>());
-        return new IncidentDesk(store, probes, new FirstChecks(new Settings()), new FleetHarness(hub), model, llm, notifiers, clock, () => Describe(hub), tokens: tokens);
+        var all = ReachOf(new HubPart(hub));
+        return new IncidentDesk(store, all.Probes, new FirstChecks(new Settings()), all.Harness, model, llm, notifiers, clock, all.Subject, tokens: tokens,
+            // What nobody asked for began with what one server said, so it is about that server and no other.
+            reachOf: incident => incident.RuleKey is { } key ? ReachOf(new HubPart(hub, m => m.Name == OutsideWatch.ServerOf(key))) : null);
     }
+
+    private static Reach ReachOf(HubPart part) => new(
+        new ProbeCatalog(() => FleetOffers.Merge(part.Members.Where(m => m.IsOnline).Select(m => (m.Name, m.Summary!.Checks))).Select(o => new FleetProbe(part, o)).ToList<IProbe>()),
+        new FleetHarness(part), () => Describe(part));
 
     /// <summary>How many incidents of the hub need a person.</summary>
     public int Waiting => store.All.Count(i => i.State is IncidentState.WaitingForApproval or IncidentState.NeedsYou);
@@ -151,15 +165,16 @@ public sealed class FleetLead(Hub hub, IncidentStore store, IncidentDesk desk, s
 
     public Incident Ask(string question) => desk.Ask(question, Overview(hub));
 
-    private static string Describe(Hub hub) =>
-        $"these servers: {string.Join(", ", hub.Members.Select(m => $"{m.Name} ({(m.IsOnline ? $"{m.Summary!.System}{(m.IsManaged ? "" : ", you can look but not act")}" : "offline, so it cannot be checked")})"))}. " +
+    private static string Describe(HubPart part) =>
+        $"these servers: {string.Join(", ", part.Members.Select(m => $"{m.Name} ({(m.IsOnline ? $"{m.Summary!.System}{(m.IsManaged ? "" : ", you can look but not act")}" : "offline, so it cannot be checked")})"))}. " +
         "Every check and action needs the server it is for. Compare the servers, and say in the summary which one you mean";
 
     /// <summary>The state of all servers, which saves the AI a check on each.</summary>
-    internal static string Overview(Hub hub)
+    /// <param name="server">Only this one.</param>
+    internal static string Overview(Hub hub, string? server = null)
     {
         var text = new StringBuilder();
-        foreach (var member in hub.Members)
+        foreach (var member in hub.Members.Where(m => server is null || m.Name == server))
         {
             text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"== {member.Name}{(hub.GroupOf(member.Name) is { Length: > 0 } group ? $" (group {Text.OneLine(group, 40)})" : "")}{(member.IsOnline ? "" : $": OFFLINE, last seen {member.LastSeen:u}")}");
             if (member is not { IsOnline: true, Summary: { } summary }) continue;

@@ -141,7 +141,13 @@ public sealed record ServerResponse(int Status, string Json = "", string Message
 
     public static ServerResponse Of<T>(T value) => new(200, JsonSerializer.Serialize(value, IncidentStore.Json));
 
-    public T Read<T>() => JsonSerializer.Deserialize<T>(Json, IncidentStore.Json) ?? throw new JsonException("The answer is empty.");
+    /// <exception cref="JsonException">It is something else, or nothing.</exception>
+    public T Read<T>() => JsonSerializer.Deserialize<T>(Json ?? "", IncidentStore.Json) ?? throw new JsonException("The answer is empty.");
+
+    /// <summary>As it is used after it came from another server.</summary>
+    internal ServerResponse Checked() => Json is not null && Message is { Length: <= LongestMessage } ? this : this with { Json = Json ?? "", Message = Text.Truncate(Message ?? "", LongestMessage) };
+
+    private const int LongestMessage = 4000;
 }
 
 public interface IServer
@@ -206,6 +212,35 @@ public sealed record ServerSummary(string Machine, string System, bool DryRun, d
 
     /// <summary>Why its Quibbon needs an update, or empty.</summary>
     public string UpdateNotice { get; init; } = "";
+
+    /// <summary>A longer one is not read at all.</summary>
+    internal const int LongestJson = 1024 * 1024;
+
+    private const int MostOpen = 50, MostOffers = 200, MostParameters = 20, MostChoices = 1000, MostWebsites = 50, MostReports = 20, MostSteps = 200;
+
+    /// <summary>
+    /// What a hub keeps of it. Everything is there and of a sensible size after this, so nobody who uses it has to think of what else a server could send.
+    /// </summary>
+    /// <returns>Null when it is no summary.</returns>
+    internal ServerSummary? Checked() => Open is null || Checks is null || Actions is null || Overview is null ? null : this with
+    {
+        Machine = Line(Machine, 200), System = Line(System, 200), Version = Line(Version, 40), Os = Line(Os, 200), Overview = Text.Truncate(Text.Clean(Overview), 20_000), UpdateNotice = Line(UpdateNotice, 1000),
+        Open = [.. Open.Where(i => i is { Title: not null } && IsId(i.Id)).DistinctBy(i => i.Id).Take(MostOpen).Select(i => i with { Title = Line(i.Title, 500), Diagnosis = Text.Truncate(Text.Clean(i.Diagnosis ?? ""), 4000) })],
+        Checks = Checked(Checks), Actions = Checked(Actions),
+        Websites = [.. (Websites ?? []).Where(s => s is { Name: not null, Url: not null }).Select(s => s with { Name = Line(s.Name, 100) }).DistinctBy(s => s.Name).Take(MostWebsites)],
+        Reports = [.. (Reports ?? []).Where(r => r is { Name: not null, Text: not null }).Take(MostReports).Select(r => r with { Name = Line(r.Name, 100), Text = Text.Truncate(Text.Clean(r.Text), 4000) })],
+        Trend = [.. (Trend ?? []).Take(MostSteps)],
+    };
+
+    /// <summary>For the AI, and for the harness that asks a person.</summary>
+    private static List<Offer> Checked(IReadOnlyList<Offer> offers) => [.. offers.Where(o => o is { Name: { Length: > 0 and <= 60 } }).DistinctBy(o => o.Name).Take(MostOffers).Select(o => new Offer(Text.Clean(o.Name), Text.Truncate(Text.Clean(o.Description ?? ""), 2000),
+        [.. (o.Parameters ?? []).Where(p => p is { Name: { Length: > 0 and <= 60 } } && p.Name != FleetOffers.ServerParameter).DistinctBy(p => p.Name).Take(MostParameters)
+            .Select(p => new Parameter(Text.Clean(p.Name), Text.Truncate(Text.Clean(p.Description ?? ""), 2000), p.Choices is null ? null : [.. p.Choices.Where(c => c is { Length: <= 1000 }).Take(MostChoices)], p.Required))]))];
+
+    /// <summary>One word, because the hub keeps them in a list of words.</summary>
+    private static bool IsId(string? id) => id is { Length: > 0 and <= 64 } && !id.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+
+    private static string Line(string? text, int most) => Text.OneLine(text ?? "", most);
 }
 
 /// <param name="At">When it was ready.</param>

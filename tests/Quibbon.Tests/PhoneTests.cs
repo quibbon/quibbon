@@ -220,8 +220,19 @@ public sealed class PhoneTests
         Assert.That(await second.AddAsync(Code), Is.EqualTo(HttpStatusCode.NotFound));
         Assert.That(await second.SignInAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
 
+        // Signing out also ends every copy of the cookie.
+        var cookie = (await phone.PostAsync("/api/phone/sign-in", await phone.SignAsync(await phone.PostAsync("/api/phone/ask")))).Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        async Task<HttpStatusCode> WithCopyAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/servers");
+            request.Headers.Add("Cookie", cookie);
+            return (await second.SendAsync(request)).StatusCode;
+        }
+
+        Assert.That(await WithCopyAsync(), Is.EqualTo(HttpStatusCode.OK));
         await phone.PostAsync("/api/logout");
         Assert.That((await phone.GetAsync("/api/servers")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That(await WithCopyAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
         phone.LooksAtFace = false;
         Assert.That(await phone.SignInAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
         (phone.LooksAtFace, phone.SignedOrigin) = (true, "https://sre.example.evil");

@@ -331,6 +331,9 @@ had an older Quibbon than the hub for an hour.
 **From a version before 0.50.0:** nothing changes by itself. Under "Safety", administrators can now choose for each action whether it asks first, runs by itself or is switched off.
 To leave that to the settings file, set `"changeOnDashboard": false` in `harness`. The switch for clear attackers is now below `block_address`.
 
+**From a version before 0.49.1:** nothing to do, but everybody signs in once more, on the dashboard and on the phones. Signing out now ends a sign-in everywhere. When the hub looks into a problem
+by itself, its AI looks only at the server that has it. The hub sends at most 30 messages an hour about one server, and then says so.
+
 **From a version before 0.49.0:** three things can need a change:
 
 - If a reverse proxy of your own passes the dashboard on under your domain, add the domain to the settings: `"dashboard": { "hosts": ["care.example.com"] }`. The dashboard now refuses

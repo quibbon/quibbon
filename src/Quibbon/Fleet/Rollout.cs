@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading.Channels;
 using Quibbon.Actions;
 using Quibbon.Platform;
@@ -42,6 +43,13 @@ public sealed class Rollout : BackgroundService
 
     /// <summary>The server's Quibbon may be among what restarts.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(10);
+
+    /// <summary>The installation itself ends after 40 minutes on the server.</summary>
+    private static readonly TimeSpan Longest = TimeSpan.FromMinutes(90);
+
+    private const int LongestPreview = 100_000;
+    private const string NotUnderstood = "It sent something that this hub does not understand.";
+
     /// <summary>Older ones do not say which open incidents are problems that a rule found.</summary>
     private static readonly Version TellsItsProblems = new(0, 12, 0);
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(5);
@@ -91,8 +99,16 @@ public sealed class Rollout : BackgroundService
     private static async Task<RolloutOffer> AskAsync(Member member, CancellationToken cancellation)
     {
         if (ProblemOf(member) is { } problem) return new RolloutOffer(member.Name, "", problem);
-        var response = await member.Server.CallAsync(new ServerRequest(ServerOperation.Plan, InstallSecurityUpdatesAction.ActionName), cancellation);
-        return response.IsOk ? new RolloutOffer(member.Name, response.Read<ActionPreview>().Preview, "") : new RolloutOffer(member.Name, "", response.Message.Length > 0 ? response.Message : "It did not answer.");
+        try
+        {
+            var response = await member.Server.CallAsync(new ServerRequest(ServerOperation.Plan, InstallSecurityUpdatesAction.ActionName), cancellation);
+            if (!response.IsOk) return new RolloutOffer(member.Name, "", response.Message is { Length: > 0 } reason ? reason : "It did not answer.");
+            return response.Read<ActionPreview>().Preview is { Length: > 0 and <= LongestPreview } preview ? new RolloutOffer(member.Name, preview, "") : new RolloutOffer(member.Name, "", NotUnderstood);
+        }
+        catch (JsonException)
+        {
+            return new RolloutOffer(member.Name, "", NotUnderstood);
+        }
     }
 
     private static string? ProblemOf(Member member) =>
@@ -169,9 +185,21 @@ public sealed class Rollout : BackgroundService
         if (ProblemOf(member) is { } problem) return problem;
         var before = member.Summary!.Open.Select(i => i.Id).ToHashSet();
         Set(name, RolloutStep.Installing);
-        var response = await member.Server.CallAsync(new ServerRequest(ServerOperation.Execute, InstallSecurityUpdatesAction.ActionName) { Text = preview, By = "dashboard" }, cancellation);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(Longest);
+        ServerResponse response;
+        try
+        {
+            response = await member.Server.CallAsync(new ServerRequest(ServerOperation.Execute, InstallSecurityUpdatesAction.ActionName) { Text = preview, By = "dashboard" }, limit.Token);
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return $"It has not finished in {Longest.TotalMinutes:0} minutes. The updates may have been installed.";
+        }
+
         if (!response.IsOk) return response.Status == ServerResponse.Lost ? $"{response.Message} The updates may have been installed." : response.Message;
         var result = response.Read<ActionResult>();
+        result = result with { Message = Text.Truncate(result.Message ?? "", 4000) };
         if (!result.Succeeded) return result.Message;
 
         if (!member.Summary.DryRun)

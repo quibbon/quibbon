@@ -31,7 +31,7 @@ public sealed class RemoteServer : IServer
             while (true)
             {
                 var message = await link.ReceiveAsync(cancellation);
-                if (message.Response is { } response && _waiting.TryRemove(message.Id, out var waiting)) waiting.TrySetResult(response);
+                if (message.Response is { } response && _waiting.TryRemove(message.Id, out var waiting)) waiting.TrySetResult(response.Checked());
             }
         }
         catch (Exception e) when (e is IOException or JsonException or OperationCanceledException)
