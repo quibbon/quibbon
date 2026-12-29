@@ -65,6 +65,32 @@ internal static class ClientWords
         return mail;
     }
 
+    /// <summary>The link for a first passkey, or for a new one after the old ones were lost.</summary>
+    /// <param name="code">Works once. It is only in the link.</param>
+    public static MailMessage Invitation(string name, string code, DateTimeOffset until, bool isNew, Uri url, string from, string to)
+    {
+        var page = url.GetLeftPart(UriPartial.Authority);
+        var mail = new MailMessage
+        {
+            From = new MailAddress(from), Subject = isNew ? "Your access to your servers" : "A new link to sign in", SubjectEncoding = Encoding.UTF8, BodyEncoding = Encoding.UTF8,
+            Body = string.Create(CultureInfo.InvariantCulture, $"""
+                Hello {name},
+
+                {(isNew ? $"you can now see how your servers are at {page}." : $"you get a new passkey for {page}. The old ones do not work any more.")}
+                Open this link on the device that you want to use. There you create a passkey, which signs you in with your face, finger or screen lock:
+
+                {page}/#join/{code}
+
+                The link works once, until {until.UtcDateTime:yyyy-MM-dd HH:mm} UTC. Do not pass it on, because whoever opens it first gets your access.
+                If you did not expect this, do not open it, and tell the people who look after your servers.
+
+                """).ReplaceLineEndings("\n"),
+        };
+        mail.To.Add(new MailAddress(to));
+        mail.Headers.Add("Auto-Submitted", "auto-generated");
+        return mail;
+    }
+
     /// <summary>For the notification of a browser. The screen lock shows it to everybody, so addresses are left out, as on the phones of the team.</summary>
     public static PhoneAlerts.PushText Push(ClientMessage message, Uri url)
     {

@@ -32,7 +32,7 @@
     await read();
     return response?.ok ? response : null;
   }
-  const add = (client = '') => open(AddPerson, { invitation: null, clients: all?.clients ?? [], client, entrance: all?.entrance ?? '', hasAlerts: all?.hasAlerts === true, done: read });
+  const add = (client = '') => open(AddPerson, { invitation: null, clients: all?.clients ?? [], client, entrance: all?.entrance ?? '', hasAlerts: all?.hasAlerts === true, hasMail: all?.hasMail === true, done: read });
   const edit = (client: Client | null) => open(EditClient, { client, others: (all?.clients ?? []).filter(c => c.id !== client?.id), done: read });
   async function removeClient(c: Client) {
     if (!await ask(`Remove ${c.name}?`, 'This only works when the client has no people and no servers any more.', 'Remove', true)) return;
@@ -61,6 +61,11 @@
     const response = await send(a, 'code', {});
     if (response) open(AddPerson, { invitation: await response.json(), clients: [], client: a.client ?? '', entrance: all?.entrance ?? '', done: read });
   }
+  async function mailLink(a: Account) {
+    if (!await ask(`Send ${a.name} a new link?`, `It goes to ${a.email}, works once, and for three days. ${a.passkeys ? 'All passkeys of this account stop working now, and every browser of it is signed out.' : 'A link from before stops working.'}`, 'Send the link', !!a.passkeys)) return;
+    const response = await send(a, 'code', { mail: true });
+    if (response) open(AddPerson, { invitation: await response.json(), clients: [], client: a.client ?? '', entrance: all?.entrance ?? '', done: read });
+  }
   async function remove(a: Account) {
     if (await ask(`Remove ${a.name}?`, 'They are signed out at once. Phones and the Telegram chat of this account stop working too.', 'Remove', true)) await send(a, 'remove', {});
   }
@@ -72,7 +77,7 @@
     const off = a.email && !mail ? `${a.email} is not used, because ${all?.hasMail ? `${a.name} has not switched e-mails on` : 'this hub sends no e-mail'}.` : '';
     return [mail || here ? `Gets alerts ${[mail, here].filter(Boolean).join(' and ')}.` : 'Gets no alerts.', off].filter(Boolean).join(' ');
   }
-  const items = (a: Account) => [{ text: a.passkeys ? 'Lost passkey' : a.hasPassword ? 'Forgotten password' : 'New code', run: () => invite(a) }, ...(a.client && all?.hasAlerts ? [{ text: 'E-mail for alerts', run: () => { open(EditEmail, { account: a, hasMail: all?.hasMail === true, done: read }); } }] : []), { text: 'Remove', run: () => remove(a), isDangerous: true }];
+  const items = (a: Account) => [{ text: a.passkeys ? 'Lost passkey' : a.hasPassword ? 'Forgotten password' : 'New code', run: () => invite(a) }, ...(usesLink(a) && all?.hasMail && a.email ? [{ text: a.passkeys ? 'Lost passkey, by e-mail' : 'Send a link by e-mail', run: () => mailLink(a) }] : []), ...(a.client && all?.hasAlerts ? [{ text: 'E-mail for alerts', run: () => { open(EditEmail, { account: a, hasMail: all?.hasMail === true, done: read }); } }] : []), { text: 'Remove', run: () => remove(a), isDangerous: true }];
   const ownerOf = (w: WayIn) => !w.hasOwner ? 'belongs to no account, so no role limits it' : w.owner ? `belongs to ${w.owner}, and may do what ${w.owner} may` : 'belonged to an account that is gone, so it does nothing any more';
 </script>
 <div class="head"><div><h1>{app.isAdmin ? 'People' : 'Your account'}</h1>{#if app.isAdmin}<p class="about">Who may sign in to this dashboard, and what each of them may do.</p>{/if}</div>{#if app.isAdmin}<button type="button" class="primary" onclick={() => add()}><Icon name="plus" />Add a person</button>{/if}</div>

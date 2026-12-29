@@ -92,7 +92,7 @@ public partial class FleetTests
 
     private ClientBook Clients => _clients ??= new ClientBook(ClientsPath, _clock);
 
-    private async Task<string> ServeAsync(Hub hub, LocalServer local, FleetLead lead, ITerminals? terminals = null)
+    private async Task<string> ServeAsync(Hub hub, LocalServer local, FleetLead lead, ITerminals? terminals = null, ClientAlerts? alerts = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders().AddProvider(new Logged(_logged)).SetMinimumLevel(LogLevel.Debug);
@@ -103,6 +103,7 @@ public partial class FleetTests
         builder.Services.AddSingleton<IAnnouncer>(_announced).AddSingleton(new AuditLog(Path.Combine(_folder.Path, "requests.jsonl"), _clock));
         builder.Services.AddSingleton(new Weekly(local, hub, true, Path.Combine(_folder.Path, "weekly.json"), [], _clock, NullLogger<Weekly>.Instance));
         DashboardAuth.AddTo(builder.Services, Key("hub").Id, DashboardToken, Accounts);
+        if (alerts is not null) builder.Services.AddSingleton(alerts);
         var app = builder.Build();
         app.Urls.Add("http://127.0.0.1:0");
         Dashboard.Map(app, DashboardToken);

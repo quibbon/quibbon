@@ -8,7 +8,10 @@ internal static class AccountPages
 {
     private sealed record Login(string? Token, string? Name, string? Password);
     private sealed record Joining(string? Code, string? Password);
-    private sealed record NewAccount(string? Name, Role Role, string? Client, string? Email);
+    private sealed record NewAccount(string? Name, Role Role, string? Client, string? Email, bool Mail);
+
+    /// <param name="Mail">Sends it to the person, instead of showing it here.</param>
+    private sealed record NewCode(bool Mail);
     private sealed record NewEmail(string? Email);
     private sealed record Named(string? Name);
     private sealed record NewOwner(string? Client);
@@ -113,13 +116,14 @@ internal static class AccountPages
             Phones = settings.Phone.Enabled ? settings.Phones.Select(p => new { p.Name, HasOwner = p.Account.Length > 0, Owner = book.Find(p.Account)?.Name }) : [],
             Telegram = settings.Telegram.Enabled ? new { HasOwner = settings.Telegram.Account.Length > 0, Owner = book.FindByName(settings.Telegram.Account)?.Name } : null,
         })).Needs(Role.Administrator);
-        accounts.MapPost("", IResult (NewAccount wanted, HttpContext context) => Try(() =>
+        accounts.MapPost("", async Task<IResult> (NewAccount wanted, HttpContext context) => await TryAsync(async () =>
         {
             // An unknown client must never become the team.
             var client = wanted.Client is { Length: > 0 } id ? clients?.Find(id) ?? throw new RejectedException("This client is not there any more.") : null;
+            if (wanted.Mail) CheckMail(client?.Id ?? "", (wanted.Email ?? "").Trim());
             var (account, code) = book.Add(wanted.Name ?? "", wanted.Role, client?.Id ?? "", wanted.Email ?? "");
             Changed(context, "account_added", account, $"added the account {account.Name}, as {Describe(account.Role)}{(client is null ? "" : $" of the client {client.Name}")}");
-            return Json(new { account.Id, account.Name, Code = code, Until = account.CodeUntil });
+            return await HandOutAsync(account, code, wanted.Mail, true, context);
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/role", IResult (string id, NewRole wanted, HttpContext context) => Try(() =>
         {
@@ -134,12 +138,15 @@ internal static class AccountPages
             Changed(context, "account_email", account, account.Email.Length > 0 ? $"wrote an e-mail address for the alerts of {account.Name}" : $"removed the e-mail address of {account.Name}");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
-        accounts.MapPost("/{id}/code", IResult (string id, Nothing _, HttpContext context) => Try(() =>
+        accounts.MapPost("/{id}/code", async Task<IResult> (string id, NewCode wanted, HttpContext context) => await TryAsync(async () =>
         {
             if (IsMe(context, id)) return Problem("Change your own password instead.", 409);
+            // Before the old passkeys end.
+            if (wanted.Mail && book.Find(id) is { } person) CheckMail(person.Client, person.Email);
+            var isNew = book.Find(id) is { Passkeys.Count: 0, LastSignIn: null };
             if (book.Invite(id) is not var (account, code)) return TypedResults.NotFound();
             Changed(context, "account_code", account, $"made a new code for {account.Name}, whose old {(account.Client.Length > 0 ? "password and passkeys no longer work" : "password no longer works")}");
-            return Json(new { account.Id, account.Name, Code = code, Until = account.CodeUntil });
+            return await HandOutAsync(account, code, wanted.Mail, isNew, context);
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/remove", IResult (string id, Nothing _, HttpContext context) => Try(() =>
         {
@@ -148,6 +155,35 @@ internal static class AccountPages
             Changed(context, "account_removed", account, $"removed the account {account.Name}");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
+
+        void CheckMail(string client, string email)
+        {
+            if (alerts is not { HasMail: true }) throw new RejectedException("This hub cannot send invitations. It needs \"email\" and \"clientAccess\" in its settings.");
+            if (client.Length == 0) throw new RejectedException("Only the people of clients get their invitation by e-mail.");
+            if (email.Length == 0) throw new RejectedException("There is no e-mail address for this person yet.");
+        }
+
+        // By mail, nobody but the person gets the code. When it cannot be sent, the administrator gets it, because there is no other way to it.
+        async Task<IResult> HandOutAsync(Account account, string code, bool byMail, bool isNew, HttpContext context)
+        {
+            var problem = "";
+            if (byMail)
+            {
+                try
+                {
+                    // Not tied to the request, because the code is made already.
+                    await alerts!.InviteAsync(account, code, isNew, CancellationToken.None);
+                    Record(context.RequestServices, "invitation_mailed", new { account.Name, to = account.Email, by = context.User.Identity!.Name });
+                    return Json(new { account.Id, account.Name, SentTo = account.Email, Until = account.CodeUntil });
+                }
+                catch (IOException e)
+                {
+                    problem = e.Message;
+                }
+            }
+
+            return Json(new { account.Id, account.Name, Code = code, Until = account.CodeUntil, Problem = problem });
+        }
     }
 
     private static object Describe(Client client, Hub hub, ClientUse? uses, AiKeys? keys)

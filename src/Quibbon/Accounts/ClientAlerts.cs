@@ -323,6 +323,21 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
 
     private static List<PushAddress> DevicesOf(Account? account) => [.. (account?.Passkeys ?? []).SelectMany(p => p.Devices).Select(d => d.Address)];
 
+    /// <summary>Sends somebody of a client the link that an administrator made for them, once and at once.</summary>
+    /// <exception cref="IOException">It was not delivered. The message does not hold the code.</exception>
+    public async Task InviteAsync(Account account, string code, bool isNew, CancellationToken cancellation)
+    {
+        using var mail = ClientWords.Invitation(account.Name, code, account.CodeUntil, isNew, _url, settings.Email.From, account.Email);
+        try
+        {
+            await MailPost.SendAsync(settings.Email, mail, cancellation, _url.IdnHost);
+        }
+        catch (IOException e)
+        {
+            throw new IOException(Text.OneLine(e.Message, 300).Replace(code, "(the code)", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     /// <summary>Sends a test to the person who asked for it, and to nobody else.</summary>
     /// <returns>What did not work, or null.</returns>
     /// <exception cref="RejectedException">There is nowhere to send it, or it was too often.</exception>

@@ -22,8 +22,9 @@ const dialogs = [
   ['fleet/people', 'Add a person', 'Add a person'], ['fleet/people', 'Change password', 'Change your password'], ['fleet/people', 'Add a client', 'Add a client'], ['fleet/people', p => p.locator('.card', { hasText: 'Miller' }).filter({ hasText: 'Add a client' }).getByRole('button', { name: 'Change', exact: true }).click(), 'Change Miller'], ['fleet/people', p => choose(p, 'More for Miller', 'Limits'), 'Limits of Miller'], ['fleet/people', p => choose(p, 'More for Miller', 'Set an own AI key'), 'Set an own AI key'], ['fleet/people', p => choose(p, 'More for ben', 'Remove'), 'Remove ben?'],
   ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Name').fill('dora'); await button(p, 'Add').click(); }, 'A code for dora'],
   ['fleet/people', p => choose(p, 'More for frida', 'New code'), 'A link for frida'], ['fleet/people', p => choose(p, 'More for erik', 'Lost passkey'), 'A new code for erik?'],
+  ['fleet/people', p => choose(p, 'More for frida', 'Send a link by e-mail'), 'Send frida a new link?'],
   ['fleet/people', p => choose(p, 'More for frida', 'E-mail for alerts'), 'E-mail for frida'],
-  ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address for alerts').waitFor(); }, 'Add a person'],
+  ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address').fill('dora@example.com'); await p.getByLabel('Send the link to sign in').check(); }, 'Add a person'],
 ];
 /** What a role must not be offered, on any page. The server refuses it too, which the unit tests check. */
 const forAdministrators = ['Add a server', 'Change groups', 'Look for updates', 'Add a page', 'Add a person', 'New task', 'Look for more', 'Add by name', 'Expect a job', 'Choose logs', 'Manage', 'Forget', 'Remove from the hub'];

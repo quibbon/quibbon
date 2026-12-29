@@ -311,6 +311,8 @@ limits for each network, TLS only for the right name, the check of the origin, a
   everything from before.
 - **A sign-in alone changes nothing that lasts.** Each passkey that is added or removed, and each browser that is to get alerts, is signed with a passkey that is there. The question for it belongs to this
   account and this change, works once and for two minutes. Without one, a person can only switch alerts off, or e-mails on, which go to an address that an administrator wrote.
+- **An invitation by e-mail** is made and sent in one step, so the code is only in the mail. The audit log names who sent it, and to which address. If the mail server refuses it, the administrator gets the link
+  instead. Whoever reads the mail first gets the account, as with every link, and the team is told when a passkey is added. Nobody can ask for a link without an administrator.
 - **A sign-in is checked for each request:** that the account and its client are there, that no new code was made, and that the passkey it began with was not removed. It ends after a day.
 - **It says little.** A passkey that nobody knows, one that was removed and a wrong signature get the same answer, and the question to sign in names nobody.
 - **It ends TLS itself.** So the address of a caller is the real one, and no header of a proxy has to be believed.

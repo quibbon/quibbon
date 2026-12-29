@@ -10,6 +10,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -259,6 +260,61 @@ public partial class FleetTests
         await OpenAsync(care.Settings);
         Assert.That((await mia.SignInAsync()).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That(await mia.LookAsync(), Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    /// <summary>The mail holds the only copy of the code, and it works like any other.</summary>
+    [Test]
+    public async Task An_invitation_goes_by_mail_and_nobody_else_sees_the_code()
+    {
+        var care = await OpenForClientsAsync();
+        await using var mail = new MailReceiver();
+        var settings = care.Settings;
+        (settings.Email.Host, settings.Email.Port, settings.Email.Encrypted, settings.Email.From, settings.Email.To) = ("127.0.0.1", mail.Port, false, "alerts@example.com", ["team@example.com"]);
+        var services = _running.OfType<WebApplication>().Single().Services;
+        using var alerts = new ClientAlerts(settings, care.Hub, Clients, Accounts, new WebPush(WebPush.LoadOrCreateKey(Path.Combine(_folder.Path, "client-push-key.pem")), new HttpClient(_pushes, disposeHandler: false), settings.ClientAccess.Url, _clock),
+            Path.Combine(_folder.Path, "invite-alerts.json"), _clock, NullLogger<ClientAlerts>.Instance);
+        var url = await ServeAsync(care.Hub, services.GetRequiredService<LocalServer>(), services.GetRequiredService<FleetLead>(), alerts: alerts);
+        using var owner = await SignInWithTokenAsync(url);
+
+        async Task<JsonNode> AskAsync(string path, object body) => (await (await owner.PostAsJsonAsync(path, body)).Content.ReadFromJsonAsync<JsonNode>())!;
+        string CodeOf(string body) => Regex.Match(body, $"^{Regex.Escape(settings.ClientAccess.Url)}/#join/([0-9a-f]{{32,}})$", RegexOptions.Multiline).Groups[1].Value;
+
+        // Without an address or for somebody of the team, nothing is made.
+        Assert.That(await PostAsync(owner, "/api/accounts", new { name = "mia", role = "viewer", client = care.Miller.Id, mail = true }), Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await PostAsync(owner, "/api/accounts", new { name = "anna", role = "viewer", mail = true }), Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That((Accounts.FindByName("mia"), Accounts.FindByName("anna"), mail.Mails.Count), Is.EqualTo(((Account?)null, (Account?)null, 0)));
+
+        var made = await AskAsync("/api/accounts", new { name = "mia", role = "viewer", client = care.Miller.Id, email = "mia@example.com", mail = true });
+        var first = mail.Mails.Single();
+        var code = CodeOf(first.Body.ReplaceLineEndings("\n"));
+        Assert.That((first.To, first.Subject, (string)made["sentTo"]!, code.Length), Is.EqualTo(("mia@example.com", "Your access to your servers", "mia@example.com", Accounts.Add("other", Role.Viewer).Code.Length)));
+        Assert.That(made.ToJsonString(), Does.Not.Contain(code));
+        Assert.That(first.Body, Does.Contain("Hello mia,").And.Contain("works once").And.Not.Contain("Miller").And.Not.Contain(Environment.MachineName));
+        using var mia = new Visitor(care.Port);
+        Assert.That((await mia.JoinAsync(code)).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        using var late = new Visitor(care.Port);
+        Assert.That((await late.JoinAsync(code)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "it works once");
+
+        // A lost passkey: the old one ends, and the link comes the same way.
+        var id = Accounts.FindByName("mia")!.Id;
+        mail.Mails.Clear();
+        made = await AskAsync($"/api/accounts/{id}/code", new { mail = true });
+        var second = CodeOf(mail.Mails.Single().Body.ReplaceLineEndings("\n"));
+        Assert.That((mail.Mails.Single().Subject, await mia.LookAsync(), second == code), Is.EqualTo(("A new link to sign in", HttpStatusCode.Unauthorized, false)));
+        Assert.That((await mia.JoinAsync(second)).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+
+        // When it cannot be sent, the administrator gets the link, as without mail.
+        settings.Email.Port = LinkTests.FreePort();
+        made = await AskAsync($"/api/accounts/{id}/code", new { mail = true });
+        Assert.That(((string)made["problem"]!).Length, Is.GreaterThan(0));
+        Assert.That(Accounts.Invited((string)made["code"]!)?.Name, Is.EqualTo("mia"));
+
+        Assert.That(AuditText, Does.Contain("invitation_mailed").And.Contain("mia@example.com").And.Not.Contain(code).And.Not.Contain(second));
+        foreach (var hidden in new[] { code, second, (string)made["code"]! })
+        {
+            Assert.That(string.Join('\n', _announced.Texts.Concat(_logged)), Does.Not.Contain(hidden));
+            foreach (var file in Directory.EnumerateFiles(_folder.Path, "*", SearchOption.AllDirectories)) Assert.That(await File.ReadAllTextAsync(file), Does.Not.Contain(hidden), file);
+        }
     }
 
     /// <summary>A sign-in alone is not enough, and neither is a signature for something else.</summary>

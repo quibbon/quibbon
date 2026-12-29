@@ -233,7 +233,7 @@ examples, the address is `care.example.com`. Choose the name well: passkeys belo
    Do not put a web server or another proxy in front, except [in this way](#share-port-443-with-websites). Quibbon answers the callers itself, and counts the attempts of each network.
    When you save, Quibbon checks the settings and restarts. If another program has the port, it names that program and goes on with the settings from before.
 5. **Check.** `sudo quibbon check` tells whether the certificate fits, and whether the address answers on the hub. Then open it on a phone without your Wi-Fi, to see that the firewalls let it through.
-6. **Invite somebody.** Under "People", add a person to a client, and send them the link that appears. It works once, for three days. They open it, create a passkey on their device, and are signed in.
+6. **Invite somebody.** Under "People", add a person to a client, and send them the link that appears. If the hub [sends e-mail](../README.md#e-mail-and-webhooks) and you enter an address, it can send the link itself, and then nobody else sees it. It works once, for three days. They open it, create a passkey on their device, and are signed in.
    You get a message when they did.
 
 Good to know:
