@@ -22,6 +22,7 @@ const dialogs = [
   ['fleet/people', 'Add a person', 'Add a person'], ['fleet/people', 'Change password', 'Change your password'], ['fleet/people', 'Add a client', 'Add a client'], ['fleet/people', p => p.locator('.card', { hasText: 'Miller' }).filter({ hasText: 'Add a client' }).getByRole('button', { name: 'Change', exact: true }).click(), 'Change Miller'], ['fleet/people', p => choose(p, 'More for Miller', 'Limits'), 'Limits of Miller'], ['fleet/people', p => choose(p, 'More for Miller', 'Set an own AI key'), 'Set an own AI key'], ['fleet/people', p => choose(p, 'More for ben', 'Remove'), 'Remove ben?'],
   ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Name').fill('dora'); await button(p, 'Add').click(); }, 'A code for dora'],
   ['fleet/people', p => choose(p, 'More for frida', 'New code'), 'A link for frida'], ['fleet/people', p => choose(p, 'More for erik', 'Lost passkey'), 'A new code for erik?'],
+  ['fleet/people', p => choose(p, 'More for Miller', 'What happened'), 'What happened with Miller'],
   ['fleet/people', p => choose(p, 'More for frida', 'Send a link by e-mail'), 'Send frida a new link?'],
   ['fleet/people', p => choose(p, 'More for frida', 'E-mail for alerts'), 'E-mail for frida'],
   ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address').fill('dora@example.com'); await p.getByLabel('Send the link to sign in').check(); }, 'Add a person'],
@@ -68,6 +69,10 @@ async function checkEntrance(browser, wrong) {
       await page.goto(`${base}/clients#fleet/people`);
       await page.getByText('Used here').waitFor();
       if (await page.getByRole('button', { name: 'Change password' }).count() > 0) say('a password is offered');
+      await page.getByText('Whoever looks after your servers approved an action').waitFor();
+      for (const text of ['ben', 'tokens', '203.0.113.7']) if (await page.getByText(text).count() > 0) say(`"${text}" of the team is in the log`);
+      await button(page, 'Show older ones').click();
+      await page.getByText('added the server shop').waitFor();
       await look('account');
       await button(page, 'Switch e-mails on').click();
       await page.getByText('E-mails go to erik@example.com.').waitFor();

@@ -605,6 +605,7 @@ If you look after servers of other companies, add each company as a client on th
   switches this on for themselves. It comes with the address on the internet below. All other alerts go to your team only.
 - **You can set limits** for each client, in its menu under "People": how many servers it may have, and [how much the AI of the hub does for them in a month](docs/install.md#limits-for-a-client). Without
   a number there is no limit. A client can also use an API key of its own.
+- **You can read what happened with each client:** who signed in, which passkeys were added, what your team approved on its servers, and more. The people of the client see their own part of it, without the names of your team.
 - **A trial can end by itself,** on a last day that you set. After it, the client sees no servers, and gets no alerts and no AI from the hub, until you set a later day. Nothing is deleted.
 - **They can have an address on the internet,** where they sign in with a passkey and without a password. [It is separate from your dashboard](docs/install.md#open-an-address-for-clients), which stays closed.
 

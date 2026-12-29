@@ -86,6 +86,12 @@ public sealed partial class Hub
     /// <summary>All servers but the local one, and from then on each new one.</summary>
     public IAsyncEnumerable<Member> ReadAddedAsync(CancellationToken cancellation) => _added.Reader.ReadAllAsync(cancellation);
 
+    /// <summary>
+    /// Hears of every request to another server before it leaves, with the name of the server, and returns what to do with the answer, or null. It sits where the
+    /// connection is, so no new way to a server can go around it.
+    /// </summary>
+    public Func<string, ServerRequest, Func<ServerResponse, Task>?>? Calling { get; set; }
+
     /// <summary>A server that was set up completely at least once. One that was only added is not missed.</summary>
     public bool HasConnected(string name)
     {
@@ -197,7 +203,7 @@ public sealed partial class Hub
 
     private void AddMember(string name, Peer peer)
     {
-        var member = new Member(name, new RemoteServer(), peer) { LastSeen = _clock.GetUtcNow() };
+        var member = new Member(name, new RemoteServer { Calling = r => Calling?.Invoke(name, r) }, peer) { LastSeen = _clock.GetUtcNow() };
         Put(member);
         _added.Writer.TryWrite(member);
     }

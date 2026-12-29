@@ -81,6 +81,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         MapPasskeys(api.MapGroup("/me/passkeys").ForClients());
         MapAlerts(api.MapGroup("/me/alerts").ForClients());
         MapAiKey(api.MapGroup("/me/ai-key").ForClients());
+        api.MapGet("/me/log", (HttpContext context, long? before) => AccountPages.LogOf(context, before)).ForClients();
     }
 
     private void MapSignIn(RouteGroupBuilder api)
@@ -211,6 +212,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
             // Whoever was removed while Anthropic answered changes nothing any more.
             var key = await aiKeys.SetAsync(me.Client, wanted.Key ?? "", () => _people.Find(me.Id) is { } now && now.Stamp == me.Stamp && now.Client == me.Client, context.RequestAborted);
             Main.GetService<AuditLog>()?.Write("client_ai_key", new { id = me.Client, name = ClientOf(me), key.LastFour, by = me.Name, from = AddressOf(context) });
+            Log(me, $"set an AI key, which ends with {key.LastFour}", context);
             Tell("🟠", $"{me.Name} of the client {ClientOf(me)} set an AI key, from {AddressOf(context)}. The servers of this client use it now, and not the AI of the hub.");
             return Json(key);
         })).Needs(Role.Viewer);
@@ -220,12 +222,20 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
             if (!await IsMeAsync(Purpose(Remove, me, me.Client), answer.Ticket, answer.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
             if (!aiKeys.Remove(me.Client)) return TypedResults.NotFound();
             Main.GetService<AuditLog>()?.Write("client_ai_key_removed", new { id = me.Client, name = ClientOf(me), by = me.Name, from = AddressOf(context) });
+            Log(me, "removed the AI key", context);
             Tell("🟠", $"{me.Name} of the client {ClientOf(me)} removed its AI key, from {AddressOf(context)}. The servers of this client use the AI of the hub again.");
             return TypedResults.NoContent();
         }).Needs(Role.Viewer);
     }
 
-    private void RecordAlerts(Account me, string what, HttpContext context) => Main.GetService<AuditLog>()?.Write("client_alerts", new { me.Name, client = ClientOf(me), what, from = AddressOf(context) });
+    /// <param name="what">Such as <c>mail on</c>.</param>
+    private void RecordAlerts(Account me, string what, HttpContext context)
+    {
+        Main.GetService<AuditLog>()?.Write("client_alerts", new { me.Name, client = ClientOf(me), id = me.Client, what, from = AddressOf(context) });
+        Log(me, $"switched alerts {(what.EndsWith("on", StringComparison.Ordinal) ? "on" : "off")}, {(what.StartsWith("mail", StringComparison.Ordinal) ? "by e-mail" : "in a browser")}", context);
+    }
+
+    private void Log(Account me, string what, HttpContext context) => Main.GetService<ClientLog>()?.Write(me.Client, me.Name, what, isTeam: false, detail: $"from {AddressOf(context)}");
 
     private async Task<bool> IsMeAsync(string purpose, string? ticket, string? credential, Account me, HttpContext context) =>
         await _keys.CheckAsync(purpose, ticket ?? "", credential ?? "", context) is var (account, _) && account.Id == me.Id;
@@ -234,8 +244,11 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
 
     private string ClientOf(Account account) => clients.Find(account.Client)?.Name ?? "";
 
-    private void Record(string kind, Account account, AccountPasskey passkey, HttpContext context) =>
-        Main.GetService<AuditLog>()?.Write(kind, new { account.Name, client = ClientOf(account), passkey = passkey.Name, from = AddressOf(context) });
+    private void Record(string kind, Account account, AccountPasskey passkey, HttpContext context)
+    {
+        Main.GetService<AuditLog>()?.Write(kind, new { account.Name, client = ClientOf(account), id = account.Client, passkey = passkey.Name, from = AddressOf(context) });
+        Log(account, $"{(kind switch { "signed_in" => "signed in with", "passkey_added" => "added", _ => "removed" })} the passkey {passkey.Name}", context);
+    }
 
     private static async Task<IResult> TryAsync(Func<Task<IResult>> change)
     {

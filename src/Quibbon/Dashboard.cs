@@ -287,7 +287,13 @@ public static class Dashboard
     private static void MapHub(RouteGroupBuilder api, Hub hub, Rollout updates)
     {
         api.MapPost("/hub/servers", IResult (NewServer added) => hub.Add(added.Name, added.Line) is { } message ? TypedResults.Conflict(new { message }) : TypedResults.NoContent());
-        api.MapPost("/hub/servers/{name}/remove", IResult (string name) => hub.Remove(name) ? TypedResults.NoContent() : TypedResults.NotFound());
+        api.MapPost("/hub/servers/{name}/remove", IResult (string name, HttpContext context) =>
+        {
+            var client = hub.ClientOf(name);
+            if (!hub.Remove(name)) return TypedResults.NotFound();
+            AccountPages.LogRemoved(context, client, name);
+            return TypedResults.NoContent();
+        });
         api.MapPost("/hub/servers/{name}/group", IResult (string name, Message group) => hub.SetGroup(name, group.Text ?? "") ? TypedResults.NoContent() : TypedResults.NotFound());
         api.MapPost("/hub/updates/look", async (IHostApplicationLifetime lifetime) =>
         {

@@ -296,10 +296,11 @@ if (settings.Hub.Enabled)
     services.AddSingleton(settings.Hub).AddSingleton<HubLinks>().AddSingleton<ICallee>(p => p.GetRequiredService<HubLinks>()).AddHostedService(p => p.GetRequiredService<HubLinks>()).AddHostedService<HubService>();
     services.AddSingleton(new ClientBook(ClientBook.FileIn(data), TimeProvider.System)).AddSingleton(new ClientUse(ClientUse.FileIn(data), TimeProvider.System));
     var modelForKeys = settings.Hub.ClientKeyModel is { Length: > 0 } chosen ? chosen : settings.LlmProvider == "claude" ? settings.Llm.Model : LlmSettings.UsualClaude;
+    services.AddSingleton(p => new ClientLog(ClientLog.FolderIn(data), p.GetRequiredService<Hub>(), TimeProvider.System, p.GetRequiredService<ILogger<ClientLog>>()));
     services.AddSingleton(_ => new AiKeys(AiKeys.FileIn(data), modelForKeys, settings.Llm.TimeoutSeconds, AiKeys.CreateClient(), TimeProvider.System));
     services.AddSingleton(p => new ClientAi(p.GetRequiredService<Hub>(), p.GetRequiredService<ClientBook>(), p.GetRequiredService<ClientUse>(), p.GetRequiredService<AiKeys>(), settings.Hub.AiCounting, ownModel ? () => NewModel(p) : null, turn, p.GetRequiredService<ILogger<ClientAi>>()));
     services.AddHostedService(p => new ClientCare(p.GetRequiredService<ClientBook>(), p.GetRequiredService<ClientUse>(), p.GetRequiredService<AiKeys>(), p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), p.GetService<ClientAlerts>(), TimeProvider.System, p.GetRequiredService<ILogger<ClientCare>>()));
-    services.AddSingleton(p => new Hub(Path.Combine(data, "servers.json"), p.GetRequiredService<LocalServer>(), TimeProvider.System));
+    services.AddSingleton(p => new Hub(Path.Combine(data, "servers.json"), p.GetRequiredService<LocalServer>(), TimeProvider.System) { Calling = (server, request) => p.GetRequiredService<ClientLog>().Calling(server, request) });
     services.AddKeyedSingleton("fleet", (p, _) => FleetLead.CreateDesk(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredService<ILanguageModel>(), settings.Llm, p.GetServices<INotifier>(), TimeProvider.System, p.GetRequiredService<TokenBook>(),
         incident => p.GetRequiredService<ClientAi>().ForProblem(OutsideWatch.ServerOf(incident.RuleKey))));
     services.AddSingleton(p => new FleetLead(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredKeyedService<IncidentDesk>("fleet"), LocalServer.DescribeLlm(settings)));

@@ -136,6 +136,17 @@ const passkeys = () => [{ id: 'k1', name: 'Windows PC', addedAt: ago(60 * 24 * 3
 const question = { ticket: 'demo', options: JSON.stringify({ challenge: 'AAAA', rp: { name: 'Quibbon' }, user: { id: 'AAAA', name: 'erik', displayName: 'erik' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] }) };
 
 const ofMiller = ['shop', 'mail', 'staging'];
+/** What happened with the client Miller. Its people see no names of the team. */
+function clientLog(forTeam, isOlder) {
+  const entry = (hour, by, what, more = {}) => ({ at: at(-hour * 3600), by, what, isTeam: false, server: '', detail: '', isForTeam: false, ...more }), team = { isTeam: true };
+  const all = isOlder ? [entry(200, 'anna', 'added the server shop', { ...team, server: 'shop' }), entry(201, 'anna', 'added the client Miller', { ...team, isForTeam: true })] : [
+    entry(2, 'erik', 'signed in with the passkey Laptop', { detail: 'from 203.0.113.7' }),
+    entry(5, 'ben', 'approved an action: Restart the service shop-web, or start it if it is stopped.', { ...team, server: 'shop' }),
+    entry(30, 'anna', 'changed the limits', { ...team, isForTeam: true, detail: 'servers: 5 at most, AI in a month: 4,000,000 tokens, last day: 18 March 2026 (UTC)' }),
+    entry(31, 'erik', 'switched alerts on, by e-mail', { detail: 'from 203.0.113.7' }),
+    entry(52, 'erik', 'added the passkey Laptop', { detail: 'from 203.0.113.7' })];
+  return { entries: all.filter(e => forTeam || !e.isForTeam).map(e => forTeam ? e : { ...e, by: e.isTeam ? '' : e.by, detail: '' }), older: isOlder ? null : 1200 };
+}
 const servers = (role, cookies = '') => role === 'client' ? { isHub: true, me: { name: 'erik', role: 'viewer', hasAccount: true, isClient: true, client: 'Miller', ai: { percent: 85, resetsOn: '2026-04-01', isNone: false }, access: { lastDay: '2026-03-18', hasEnded: /demo-ended=yes/.test(cookies), ask: 'help@example.com' } }, phone: '', id: '', port: 0, waiting: 0, updates: null, version: machines.map(card)[0].version, servers: /demo-ended=yes/.test(cookies) ? [] : machines.map(card).filter(s => ofMiller.includes(s.name)).map(s => ({ ...s, group: '', tokens: null })) } : ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
 
 const actions = [
@@ -264,6 +275,7 @@ http.createServer((request, response) => {
   if (url === '/api/me/alerts/mail') { response.setHeader('Set-Cookie', `demo-mail=${/demo-mail=on/.test(request.headers.cookie ?? '') ? 'off' : 'on'}; Path=/; SameSite=Strict`); return send(200, {}); }
   if (url === '/api/me/alerts/test') return send(200, {});
   if (parts[2] === 'accounts' && parts[4] === 'email' && roleOf(request) === 'administrator') return send(200, {});
+  if (url === '/api/me/log' || (parts[2] === 'clients' && parts[4] === 'log' && roleOf(request) === 'administrator')) return send(200, clientLog(url !== '/api/me/log', new URL(request.url, 'http://demo').searchParams.has('before')));
   if (parts[2] === 'clients' && parts[4] === 'limits' && roleOf(request) === 'administrator') return send(200, { warning: '' });
   if (url === '/api/me/ai-key/ask') return send(200, question);
   if (['/api/me/ai-key', '/api/me/ai-key/remove'].includes(url) || (parts[2] === 'clients' && parts[4] === 'ai-key' && roleOf(request) === 'administrator')) return send(200, {});

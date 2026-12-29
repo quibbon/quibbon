@@ -15,6 +15,9 @@ public sealed class RemoteServer : IServer
 
     public bool IsConnected => _link is not null;
 
+    /// <summary>Hears of each request before it leaves, and may take the answer. See <see cref="Hub.Calling"/>.</summary>
+    public Func<ServerRequest, Func<ServerResponse, Task>?>? Calling { get; init; }
+
     /// <summary>Serves this server's connection until it ends. A newer one takes over, because the old one is probably dead.</summary>
     public async Task RunAsync(Link link, CancellationToken cancellation)
     {
@@ -60,6 +63,21 @@ public sealed class RemoteServer : IServer
     }
 
     public async Task<ServerResponse> CallAsync(ServerRequest request, CancellationToken cancellation)
+    {
+        if (Calling?.Invoke(request) is not { } answered) return await SendAsync(request, cancellation);
+        var response = Lost;
+        try
+        {
+            return response = await SendAsync(request, cancellation);
+        }
+        finally
+        {
+            // Also when nobody waits any more, because the server may have done it.
+            await answered(response);
+        }
+    }
+
+    private async Task<ServerResponse> SendAsync(ServerRequest request, CancellationToken cancellation)
     {
         var id = Interlocked.Increment(ref _lastId);
         var answer = new TaskCompletionSource<ServerResponse>(TaskCreationOptions.RunContinuationsAsynchronously);

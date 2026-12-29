@@ -1,3 +1,4 @@
+using System.Globalization;
 using Quibbon.Fleet;
 using Quibbon.Incidents;
 
@@ -50,6 +51,7 @@ internal static class AccountPages
                 if (await book.CheckAsync(login.Name, login.Password ?? "", TellOfTries(context.RequestServices), context.RequestAborted) is not { } account) return Problem(NotRight, 401);
                 book.SignedIn(account.Id);
                 Record(context.RequestServices, "signed_in", new { account.Name });
+                Log(context.RequestServices)?.Write(account.Client, account.Name, "signed in", isTeam: false);
                 await DashboardAuth.SignInAsync(context, account);
                 return TypedResults.NoContent();
             });
@@ -61,6 +63,7 @@ internal static class AccountPages
             if (context.RequestServices.GetService<AccountBook>() is not { } book || await book.JoinAsync(joining.Code ?? "", joining.Password ?? "", context.RequestAborted) is not { } account) return Problem(NoCode, 404);
             Tell(context.RequestServices, $"{account.Name} chose a password and can sign in now, as {Describe(account.Role)}. If that was not {account.Name}, remove the account under People.");
             Record(context.RequestServices, "password_chosen", new { account.Name });
+            Log(context.RequestServices)?.Write(account.Client, account.Name, "chose a password", isTeam: false);
             await DashboardAuth.SignInAsync(context, account);
             return TypedResults.NoContent();
         }));
@@ -84,6 +87,7 @@ internal static class AccountPages
     public static void Map(RouteGroupBuilder api, IServiceProvider services)
     {
         api.MapGet("/me", (HttpContext context) => Json(Me(context))).ForClients();
+        api.MapGet("/me/log", (HttpContext context, long? before) => LogOf(context, before)).ForClients();
         if (services.GetService<AccountBook>() is not { } book) return;
 
         api.MapPost("/me/password", async Task<IResult> (NewPassword wanted, HttpContext context) => await TryAsync(async () =>
@@ -91,6 +95,7 @@ internal static class AccountPages
             if (DashboardAuth.AccountOf(context) is not { } me) return Problem("You signed in with the token, which has no password.", 409);
             if (await book.ChangePasswordAsync(me, wanted.Old ?? "", wanted.Password ?? "", TellOfTries(context.RequestServices), context.RequestAborted) is not { } changed) return Problem("The old password is not right.", 409);
             Record(context.RequestServices, "password_changed", new { changed.Name });
+            Log(context.RequestServices)?.Write(changed.Client, changed.Name, "changed their password", isTeam: false);
             // This browser stays signed in, and all others are out.
             await DashboardAuth.SignInAsync(context, changed);
             return TypedResults.NoContent();
@@ -174,6 +179,7 @@ internal static class AccountPages
                     // Not tied to the request, because the code is made already.
                     await alerts!.InviteAsync(account, code, isNew, CancellationToken.None);
                     Record(context.RequestServices, "invitation_mailed", new { account.Name, to = account.Email, by = context.User.Identity!.Name });
+                    LogTeam(context, account.Client, $"sent {account.Name} the link by e-mail", detail: account.Email);
                     return Json(new { account.Id, account.Name, SentTo = account.Email, Until = account.CodeUntil });
                 }
                 catch (IOException e)
@@ -203,13 +209,15 @@ internal static class AccountPages
         api.MapPost("/clients", IResult (Named wanted, HttpContext context) => Try(() =>
         {
             var client = clients.Add(wanted.Name ?? "");
-            Record(context.RequestServices, "client_added", new { client.Name, by = context.User.Identity!.Name });
+            Record(context.RequestServices, "client_added", new { client.Id, client.Name, by = context.User.Identity!.Name });
+            LogTeam(context, client.Id, $"added the client {client.Name}", isForTeam: true);
             return Json(client);
         })).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/name", IResult (string id, Named wanted, HttpContext context) => Try(() =>
         {
             if (clients.Rename(id, wanted.Name ?? "") is not { } client) return TypedResults.NotFound();
             Record(context.RequestServices, "client_renamed", new { client.Id, client.Name, by = context.User.Identity!.Name });
+            LogTeam(context, client.Id, $"named the client {client.Name}", isForTeam: true);
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/remove", IResult (string id, Nothing _, HttpContext context) => Try(() =>
@@ -218,13 +226,18 @@ internal static class AccountPages
             if (clients.Remove(id) is not { } client) return TypedResults.NotFound();
             context.RequestServices.GetService<ClientUse>()?.Forget(id);
             context.RequestServices.GetService<AiKeys>()?.Remove(id);
-            Record(context.RequestServices, "client_removed", new { client.Name, by = context.User.Identity!.Name });
+            Log(context.RequestServices)?.Forget(id);
+            Record(context.RequestServices, "client_removed", new { client.Id, client.Name, by = context.User.Identity!.Name });
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
+        api.MapGet("/clients/{id}/log", IResult (string id, long? before, HttpContext context) =>
+            clients.Find(id) is { } client && Log(context.RequestServices) is { } log ? Json(log.Read(client.Id, before, forTeam: true)) : TypedResults.NotFound()).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/limits", IResult (string id, NewLimits wanted, HttpContext context) => Try(() =>
         {
             if (clients.SetLimits(id, wanted.MostServers, wanted.MonthlyAi, wanted.LastDay) is not { } client) return TypedResults.NotFound();
             Record(context.RequestServices, "client_limits", new { client.Id, client.Name, client.MostServers, client.MonthlyAi, client.LastDay, by = context.User.Identity!.Name });
+            LogTeam(context, id, "changed the limits", isForTeam: true, detail: string.Create(CultureInfo.InvariantCulture,
+                $"servers: {(client.MostServers is { } most ? $"{most} at most" : "no limit")}, AI in a month: {(client.MonthlyAi is { } ai ? $"{ai:N0} tokens" : "no limit")}, last day: {(client.LastDay is { } last ? ClientAi.Day(last) : "none")}"));
             var has = hub.MembersOf(id).Count;
             return Json(new { Warning = string.Join(' ', new[]
             {
@@ -236,6 +249,7 @@ internal static class AccountPages
         {
             if (context.RequestServices.GetService<ClientUse>() is not { } use || clients.Grant(id, use.Month, wanted.Amount) is not { } client) return TypedResults.NotFound();
             Record(context.RequestServices, "client_more_ai", new { client.Id, client.Name, wanted.Amount, client.Extra!.Month, by = context.User.Identity!.Name });
+            LogTeam(context, id, "granted more AI for this month", isForTeam: true, detail: string.Create(CultureInfo.InvariantCulture, $"{wanted.Amount:N0} tokens"));
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/ai-key", async Task<IResult> (string id, NewKey wanted, HttpContext context) => await TryAsync(async () =>
@@ -244,6 +258,7 @@ internal static class AccountPages
             var key = await keys.SetAsync(id, wanted.Key ?? "", () => clients.Find(id) is not null, context.RequestAborted);
             var by = context.User.Identity!.Name!;
             Record(context.RequestServices, "client_ai_key", new { client.Id, client.Name, key.LastFour, by });
+            LogTeam(context, id, $"set an AI key, which ends with {key.LastFour}");
             Tell(context.RequestServices, $"{Who(by)} set an AI key for the client {client.Name}. Its servers use this key now.");
             return Json(key);
         })).Needs(Role.Administrator);
@@ -252,6 +267,7 @@ internal static class AccountPages
             if (clients.Find(id) is not { } client || context.RequestServices.GetService<AiKeys>()?.Remove(id) != true) return TypedResults.NotFound();
             var by = context.User.Identity!.Name!;
             Record(context.RequestServices, "client_ai_key_removed", new { client.Id, client.Name, by });
+            LogTeam(context, id, "removed the AI key");
             Tell(context.RequestServices, $"{Who(by)} removed the AI key of the client {client.Name}. Its servers use the AI of the hub again.");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
@@ -262,13 +278,15 @@ internal static class AccountPages
             if (!hub.SetClient(name, client)) return TypedResults.NotFound();
             if (client == before) return TypedResults.NoContent();
             var by = context.User.Identity!.Name!;
-            Record(context.RequestServices, "server_client", new { server = name, client = client?.Name ?? "", by });
+            Record(context.RequestServices, "server_client", new { server = name, client = client?.Name ?? "", id = client?.Id ?? "", by });
+            if (before is not null) LogTeam(context, before.Id, $"took the server {name} away", name);
+            if (client is not null) LogTeam(context, client.Id, $"added the server {name}", name);
             Tell(context.RequestServices, $"{Who(by)} {(client is null ? $"took {name} away from the client {before?.Name}" : $"gave {name} to the client {client.Name}, whose people see it now")}.");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
     }
 
-    private static string Who(string by) => by == Dashboard.By ? "Somebody with the token of the dashboard" : by;
+    internal static string Who(string by) => by == Dashboard.By ? "Somebody with the token of the dashboard" : by;
 
     public static string Describe(Role role) => role switch { Role.Viewer => "a viewer", Role.Operator => "an operator", _ => "an administrator" };
 
@@ -276,6 +294,7 @@ internal static class AccountPages
     public static Action<Account> TellOfTries(IServiceProvider services) => account =>
     {
         Record(services, "wrong_passwords", new { account.Name });
+        Log(services)?.Write(account.Client, "Somebody", $"tried several wrong passwords for {account.Name}", isTeam: false);
         Tell(services, $"Somebody tried several wrong passwords for the account {account.Name} on the dashboard. It has to wait after each further one.");
     };
 
@@ -286,10 +305,24 @@ internal static class AccountPages
     {
         var by = context.User.Identity!.Name!;
         Record(context.RequestServices, kind, new { account.Name, account.Role, by });
+        LogTeam(context, account.Client, what);
         Tell(context.RequestServices, $"{Who(by)} {what}.");
     }
 
     private static void Record(IServiceProvider services, string kind, object data) => services.GetService<AuditLog>()?.Write(kind, data);
+
+    private static ClientLog? Log(IServiceProvider services) => services.GetService<ClientLog>();
+
+    /// <summary>For what somebody of the team did with a client.</summary>
+    private static void LogTeam(HttpContext context, string client, string what, string server = "", string detail = "", bool isForTeam = false) =>
+        Log(context.RequestServices)?.Write(client, Who(context.User.Identity!.Name!), what, isTeam: true, server, detail, isForTeam);
+
+    /// <summary>A server that is removed from the hub is taken away from its client too.</summary>
+    internal static void LogRemoved(HttpContext context, string client, string server) => LogTeam(context, client, $"removed the server {server}", server);
+
+    /// <summary>What happened with the client of the person who is signed in. Nothing after its last day, because it names servers.</summary>
+    internal static IResult LogOf(HttpContext context, long? before) =>
+        ClientOf(context) is { } client && context.RequestServices.GetRequiredService<ClientBook>().HasAccess(client.Id) && Log(context.RequestServices) is { } log ? Json(log.Read(client.Id, before, forTeam: false)) : TypedResults.NotFound();
 
     private static void Tell(IServiceProvider services, string text)
     {

@@ -369,8 +369,8 @@ public partial class FleetTests
         await StatusOf(owner.PostAsJsonAsync($"/api/clients/{care.Miller.Id}/limits", new { }));
 
         // Now everything that anybody can read is searched for the keys.
-        foreach (var path in new[] { "/api/servers", "/api/accounts", "/api/me", "/api/servers/bikes/state", "/api/servers/local/state", "/api/week" }) await StatusOf(owner.GetAsync(path));
-        foreach (var path in new[] { "/api/servers", "/api/servers/bikes/state", "/api/me/passkeys", "/api/me/alerts" }) await StatusOf(mia.GetAsync(path));
+        foreach (var path in new[] { "/api/servers", "/api/accounts", "/api/me", "/api/servers/bikes/state", "/api/servers/local/state", "/api/week", $"/api/clients/{care.Miller.Id}/log" }) await StatusOf(owner.GetAsync(path));
+        foreach (var path in new[] { "/api/servers", "/api/servers/bikes/state", "/api/me/passkeys", "/api/me/alerts", "/api/me/log" }) await StatusOf(mia.GetAsync(path));
         var kept = Path.Combine(_folder.Path, "client-ai-keys.json");
         Assert.That(await File.ReadAllTextAsync(kept), Does.Contain(secret).And.Contain(second), "they are kept there");
         foreach (var hidden in new[] { secret, second, wrong })
@@ -394,7 +394,7 @@ public partial class FleetTests
         var routes = care.App.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => $"{m} /{e.RoutePattern.RawText!.Trim('/')}")).Where(r => r.Contains("/api/", StringComparison.Ordinal)).ToList();
         string[] ofServers = ["GET /api/servers/{server}/state", "GET /api/servers/{server}/trends", "GET /api/servers/{server}/timeline", "GET /api/servers/{server}/incidents/{id}", "POST /api/servers/{server}/incidents", "POST /api/servers/{server}/incidents/{id}/messages"];
-        string[] own = ["POST /api/logout", "GET /api/servers", "GET /api/me/passkeys", "POST /api/me/passkeys/ask", "POST /api/me/passkeys/confirm", "POST /api/me/passkeys/add", "POST /api/me/passkeys/{id}/remove",
+        string[] own = ["POST /api/logout", "GET /api/servers", "GET /api/me/log", "GET /api/me/passkeys", "POST /api/me/passkeys/ask", "POST /api/me/passkeys/confirm", "POST /api/me/passkeys/add", "POST /api/me/passkeys/{id}/remove",
             "GET /api/me/alerts", "POST /api/me/alerts/mail", "POST /api/me/alerts/browser", "POST /api/me/alerts/browser/is", "POST /api/me/alerts/browser/ask", "POST /api/me/alerts/browser/off", "POST /api/me/alerts/test",
             // The only one that changes something for the whole client.
             "POST /api/me/ai-key/ask", "POST /api/me/ai-key", "POST /api/me/ai-key/remove"];

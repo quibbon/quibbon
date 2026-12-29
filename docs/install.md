@@ -187,6 +187,9 @@ In the menu beside a client under "People", choose "Limits". Everything there is
   - The key goes only to `api.anthropic.com`. It is in the file `client-ai-keys.json` in the data folder of the hub, which only the service and root can read. Nobody sees it again on a page: only the last
     four characters are shown. If you copy the data folder for a backup, the key is in there.
   - The model is the one of the hub if the hub uses the API of Anthropic too, or else Claude Haiku. `hub.clientKeyModel` sets another one.
+- **What happened.** In the menu of a client, administrators read who signed in, which passkeys and invitations were made, who changed the limits or the AI key, which servers were added or taken away, and who approved what on them.
+  The people of the client find their part under "Your account": no names of your team, no addresses, no limits, and nothing from before a server was theirs.
+  The log begins with the version that brought it. What somebody approves on the dashboard or phone of the server itself, and not on the hub, is only in the audit log of that server.
 - **Last day with access.** For a trial, for example. Your team hears of it 7 days and 1 day before, and the people of the client 7 days before. After the day, in UTC:
   - the people of the client can still sign in, and read that their access has ended. They see no servers and get no alerts.
   - the hub gives their servers no AI, also not with a key of the client. The servers go on watching themselves, and your team sees and hears everything.

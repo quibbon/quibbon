@@ -259,6 +259,9 @@ a route that changes something and does not say what it needs. A test tries ever
   version would take them for people of the team.
 - **The AI keeps clients apart where it looks at one server.** `FleetHarness` gives a server only results from servers of the same client. A question about all servers still puts the overviews
   of all of them into one prompt. Only the team can ask it and read the answer, and each action waits for approval of its full text.
+- **The log of a client** is a file of its own per client, `client-log/<id>.jsonl`. Each entry is written for the client that the server or the person belongs to at that moment. So nothing has to be filtered by
+  time afterwards, and the past of a server stays with the client that had it. Entries about servers are made where the connection to the server is, in `RemoteServer`, so a new page or a new way to approve
+  cannot go around them. A test wants words for each new operation. Reading takes the file from its end, so its length does not matter. The audit log stays complete, and is the one to trust.
 - **The last day of a client** is checked where the border is: in `Reach`, in the last step before an alert leaves, and in `ClientAi`. Nothing else knows of it. So the servers, their history and the sign-ins
   stay as they are, and a new day counts from the next request on.
 - **The number of servers** is checked in `Hub.SetClient`, under the lock of the list. It is the only way in which a client gets a server.

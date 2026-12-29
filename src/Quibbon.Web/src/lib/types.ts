@@ -25,6 +25,8 @@ export interface UpdateRun { startedAt: string; finishedAt?: string | null; isSt
 export type Role = 'viewer' | 'operator' | 'administrator';
 /** Who is signed in. Without an account it is whoever has the token, or a phone. */
 export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null }
+/** Something that happened with a client. by is empty for somebody of a client when it was the team. */
+export interface LogEntry { at: string; by: string; what: string; isTeam: boolean; server: string; detail: string; isForTeam: boolean }
 /** For somebody of a client whose access has a last day. ask: whom to ask, if somebody wrote it down. */
 export interface Access { lastDay: string; hasEnded: boolean; ask: string }
 /** A client's own key for its AI. problem: why it did not work the last time, or nothing. */
