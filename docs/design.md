@@ -285,6 +285,24 @@ The app for phones (`Phones/`) is a web server of its own, on its own port, with
 - **Alerts** (`WebPush`) are encrypted for the phone (RFC 8291). They only go to the services of the browser makers, whatever address a phone names, and carry no
   addresses and no log lines.
 
+## The address for clients
+
+The people of clients can have an address on the internet (`ClientApp`), which is a web server of its own like the app for phones. Both are an `Entrance`, which has everything that protects an open port: the
+limits for each network, TLS only for the right name, the check of the origin, and the cookie.
+
+- **An entrance of its own, and not the dashboard,** because then the internet reaches only what is made for it. There are routes to sign in, to read, and for one's own passkeys. A test holds the list of them,
+  so a new one needs a decision.
+- **Only for people of clients.** Accounts of the team, phones and the token do not exist there. So whatever happens at this address, it is about the servers of one client, and about looking.
+- **Only passkeys.** Nothing there can be guessed or used on a false copy of the page, because the browser signs for one name. Checking a signature costs little, so strangers cannot use up the processor with it.
+  The hub keeps public keys only, in `accounts.clients.json`.
+- **The first passkey comes with the invitation.** The code is used up in the same step that keeps the passkey, so one link makes one passkey, and a failed try can be repeated. A new code ends
+  everything from before.
+- **A sign-in alone changes nothing.** Each passkey that is added or removed is signed with one that is there. The question for it belongs to this account and this change, works once and for two minutes.
+- **A sign-in is checked for each request:** that the account and its client are there, that no new code was made, and that the passkey it began with was not removed. It ends after a day.
+- **It says little.** A passkey that nobody knows, one that was removed and a wrong signature get the same answer, and the question to sign in names nobody.
+- **It ends TLS itself.** So the address of a caller is the real one, and no header of a proxy has to be believed.
+- **You hear of each new passkey** on all channels. The audit log also has the sign-ins.
+
 ## Taken over
 
 What this means if a machine, or its key, is taken over:
@@ -295,6 +313,7 @@ What this means if a machine, or its key, is taken over:
 | A server | send wrong values and texts to the hub, which could mislead you or the AI, and use the hub's LLM up to its hourly limit | read the questions of other servers, reach the hub's dashboard or another server |
 | The key of a PC | see the sign-in page of the dashboard | get further without a password or the token, or act on servers |
 | The password of an account | what its role allows, on the hub for all its servers, or for those of its client | more than the role, open the terminal without the password of its account, or add an account without an alert to you |
+| The device of somebody of a client, unlocked | see the servers of this client while the sign-in lasts | add or remove a passkey without the face, finger or screen lock, change something on a server, or learn of other clients |
 | A phone, unlocked | see all servers, and ask the AI | approve or decline without the face, finger or screen lock; run commands of the AI, or change what is watched |
 | The account that keeps the passkey, such as Google's | the same as the phone, and approve what the AI suggests. Without `phone.public` only from the network of the hub | act outside the harness, or sign in from the internet without an alert to you |
 | The key of the hub | the same as the hub, on servers whose port can be reached, until `quibbon leave-hub` is run there | reach servers that call the hub, unless their traffic can also be redirected |
@@ -322,7 +341,7 @@ src/Quibbon.Core/   Settings, SettingsCheck      what the operator configures, a
                   Llm/                         providers, prompt, the answer format
                   Incidents/                   the path of an incident, storage, audit log
                   Platform/                    processes and services on Linux and Windows
-src/Quibbon/        the service: dashboard, Accounts/, Telegram, Fleet/ for several servers, Phones/, composition in Program.cs
+src/Quibbon/        the service: dashboard, Accounts/, Telegram, Fleet/ for several servers, Entrances/ for what people reach over a network, Phones/, composition in Program.cs
                   Setup/ for the guided setup and the check command
 src/Quibbon.Web/    the dashboard in the browser: lib/ data and logic, parts/, pages/ and dialogs/. The build puts it into the service
 deploy/           example settings, systemd units, installers. "dotnet publish src/Quibbon -r …" makes packages of them

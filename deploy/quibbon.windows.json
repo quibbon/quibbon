@@ -102,6 +102,9 @@
   // and a certificate; docs/install.md has the steps.
   // "phone": { "url": "https://sre.example.com:5443", "certificate": "C:/ProgramData/quibbon/phone.crt", "key": "C:/ProgramData/quibbon/phone.key", "public": false },
 
+  // An address on the internet where the people of your clients see their servers, with a passkey. Only on a hub; docs/install.md has the steps.
+  // "clientAccess": { "url": "https://care.example.com:5444", "certificate": "C:/ProgramData/quibbon/clients.crt", "key": "C:/ProgramData/quibbon/clients.key" },
+
   "telegram": { "chatId": 0 },
 
   // The same alerts by e-mail, with STARTTLS, and to URLs. The password belongs into QUIBBON_EMAIL__PASSWORD. "format" is json, slack, discord or ntfy.

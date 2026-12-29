@@ -72,8 +72,9 @@ async function checkEntrance(browser, wrong) {
       await button(page, 'Confirm').click();
       await button(page, 'Create the passkey').waitFor();
       await look('add-confirmed');
-      await page.keyboard.press('Escape');
+      await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/me/passkeys')), button(page, 'Create the passkey').click()]);
       await page.locator('dialog[open]').waitFor({ state: 'detached' });
+      await page.getByText('The passkey is added.').waitFor();
       await button(page, 'Remove').click();
       await page.getByRole('alertdialog', { name: 'Remove Windows PC?' }).waitFor();
       await look('remove');

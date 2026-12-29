@@ -261,6 +261,7 @@ http.createServer((request, response) => {
   if (parts[2] === 'accounts' && parts[4] === 'code' && roleOf(request) === 'administrator') return send(200, { ...code, name: people().accounts.find(a => a.id === parts[3])?.name });
   if (url === '/api/me/passkeys') return send(200, passkeys());
   if (['/api/me/passkeys/ask', '/api/me/passkeys/confirm'].includes(url)) return send(200, question);
+  if (url === '/api/me/passkeys/add') return send(200, {});
   // Quibbon answers a client in the same way for a server of somebody else and for one that does not exist.
   if (roleOf(request) === 'client' && ((parts[2] === 'servers' && parts[3] && !ofMiller.includes(parts[3])) || ['/api/status', '/api/week', '/api/week/plan'].includes(url))) return send(404, {});
   if (url === '/api/servers') return send(200, servers(roleOf(request)));

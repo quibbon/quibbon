@@ -13,9 +13,10 @@
       const allowed = question;
       question = null;
       await add(allowed, name);
+      // First, because a closed dialog has forgotten whom to tell.
+      done();
       close();
       tell('The passkey is added.');
-      done();
     } catch (e) { problem = why(e); }
   }
 </script>
