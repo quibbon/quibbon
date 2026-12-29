@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Quibbon.Fleet;
 
 namespace Quibbon.Entrances;
@@ -8,6 +9,9 @@ namespace Quibbon.Entrances;
 /// </summary>
 internal sealed class CallerLimit(TimeProvider clock, int open = 30, int perMinute = 120)
 {
+    /// <summary>With IPv6, one customer often has 65,536 networks of its own. All of them together get so many times what one gets.</summary>
+    private const int ForAll = 4;
+
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
     private sealed class Caller
@@ -23,18 +27,34 @@ internal sealed class CallerLimit(TimeProvider clock, int open = 30, int perMinu
     public async Task ServeAsync(IPAddress from, Func<Task> serve)
     {
         var network = LinkPort.Network(from);
-        if (!Enter(network)) return;
+        var all = AllOf(network);
+        if (!Enter(network, all)) return;
         try
         {
             await serve();
         }
         finally
         {
-            lock (_lock) _callers[network].Open--;
+            lock (_lock)
+            {
+                _callers[network].Open--;
+                if (all is not null) _callers[all].Open--;
+            }
         }
     }
 
-    private bool Enter(IPAddress network)
+    /// <returns>The first address of its /48, or null for IPv4.</returns>
+    private static IPAddress? AllOf(IPAddress network)
+    {
+        if (network.AddressFamily != AddressFamily.InterNetworkV6) return null;
+        var bytes = network.GetAddressBytes();
+        bytes.AsSpan(6).Clear();
+        // Not the address of a network that is counted by itself.
+        bytes[15] = 1;
+        return new IPAddress(bytes);
+    }
+
+    private bool Enter(IPAddress network, IPAddress? all)
     {
         lock (_lock)
         {
@@ -49,11 +69,18 @@ internal sealed class CallerLimit(TimeProvider clock, int open = 30, int perMinu
                 }
             }
 
-            if (!_callers.TryGetValue(network, out var caller)) _callers[network] = caller = new Caller();
-            if (caller.Open >= open || caller.Recent >= perMinute) return false;
-            caller.Open++;
-            caller.Recent++;
+            var caller = Of(network);
+            var together = all is null ? null : Of(all);
+            if (caller.Open >= open || caller.Recent >= perMinute || together?.Open >= open * ForAll || together?.Recent >= perMinute * ForAll) return false;
+            foreach (var one in new[] { caller, together }.OfType<Caller>())
+            {
+                one.Open++;
+                one.Recent++;
+            }
+
             return true;
+
+            Caller Of(IPAddress address) => _callers.TryGetValue(address, out var known) ? known : _callers[address] = new Caller();
         }
     }
 
