@@ -42,6 +42,11 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     /// <summary>A request without anything to say.</summary>
     private sealed record Nothing;
 
+    /// <summary>In an hour, by one person.</summary>
+    internal const int MostChanges = 20;
+
+    private readonly TimeProvider _clock = clock;
+    private readonly Dictionary<string, Queue<DateTimeOffset>> _changes = [];
     private readonly ClientPeople _people = new(book, clients);
     private readonly ClientKeys _keys = new(book, new ClientPeople(book, clients), new Uri(settings.ClientAccess.Url), clock);
 
@@ -152,8 +157,10 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         api.MapPost("/add", async Task<IResult> (Added wanted, HttpContext context) => await TryAsync(async () =>
         {
             var me = Of(context);
-            if (await _keys.NewAsync(Purpose("add", me), me.Id, wanted.Ticket ?? "", wanted.Credential ?? "", context) is not { } key
-                || book.AddPasskey(me.Id, me.Stamp, KeptPasskey.From(key), wanted.Name ?? "") is not { } passkey) return Problem("The passkey was not added. Try again.", 409);
+            const string NotAdded = "The passkey was not added. Try again.";
+            if (await _keys.NewAsync(Purpose("add", me), me.Id, wanted.Ticket ?? "", wanted.Credential ?? "", context) is not { } key) return Problem(NotAdded, 409);
+            if (IsTooMuch(me)) return TooMuch;
+            if (book.AddPasskey(me.Id, me.Stamp, KeptPasskey.From(key), wanted.Name ?? "") is not { } passkey) return Problem(NotAdded, 409);
             Record("passkey_added", me, passkey, context);
             Tell("🟠", $"{me.Name} of the client {ClientOf(me)} added another passkey, from {AddressOf(context)}. If that was not {me.Name}, make a new code for the account under People, which ends all its passkeys.");
             return TypedResults.NoContent();
@@ -168,6 +175,29 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         })).Needs(Role.Viewer);
     }
 
+    private static IResult TooMuch => Problem("You changed a lot in the last hour. Try again later.", StatusCodes.Status429TooManyRequests);
+
+    /// <summary>Each of these changes is in the logs, and the team hears of most. Removing something and switching it off is always possible, because there is no more of that than of the others.</summary>
+    /// <param name="what">Counted by itself, because it takes no passkey.</param>
+    private bool IsTooMuch(Account me, string what = "")
+    {
+        var one = me.Id + what;
+        lock (_changes)
+        {
+            var hourAgo = _clock.GetUtcNow().AddHours(-1);
+            foreach (var (id, times) in _changes.ToList())
+            {
+                while (times.TryPeek(out var first) && first <= hourAgo) times.Dequeue();
+                if (times.Count == 0) _changes.Remove(id);
+            }
+
+            var mine = _changes.TryGetValue(one, out var known) ? known : _changes[one] = [];
+            if (mine.Count >= MostChanges) return true;
+            mine.Enqueue(_clock.GetUtcNow());
+            return false;
+        }
+    }
+
     /// <summary>What one signature is good for. It is worth nothing for any other change, account or time.</summary>
     /// <param name="what">The passkey or the browser it is about.</param>
     private static string Purpose(string kind, Account me, string what = "") => JsonSerializer.Serialize(new[] { kind, me.Id, me.Stamp, what });
@@ -179,6 +209,8 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         api.MapPost("/mail", IResult (Switch wanted, HttpContext context) =>
         {
             var me = Of(context);
+            if (wanted.On == me.MailOn) return TypedResults.NoContent();
+            if (wanted.On && IsTooMuch(me, " mail")) return TooMuch;
             if (wanted.On && !alerts.HasMail || book.SetMail(me.Id, wanted.On) is null) return Problem("There is no e-mail address for you, or this page sends no e-mail. Ask the people who run it.", 409);
             RecordAlerts(me, wanted.On ? "mail on" : "mail off", context);
             return TypedResults.NoContent();
@@ -194,6 +226,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
             if (!WebPush.IsValid(address)) return Problem("This browser uses a message service that Quibbon does not know.", 400);
             var me = Of(context);
             if (!await IsMeAsync(Purpose("browser", me, address.Endpoint), wanted.Ticket, wanted.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
+            if (IsTooMuch(me)) return TooMuch;
             if (book.AddDevice(me.Id, me.Stamp, context.User.FindFirstValue(PasskeyId)!, address) is null) return TypedResults.Unauthorized();
             RecordAlerts(me, "browser on", context);
             return TypedResults.NoContent();
@@ -201,7 +234,8 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         api.MapPost("/browser/off", (Browser wanted, HttpContext context) =>
         {
             var me = Of(context);
-            book.RemoveDevice(me.Id, wanted.Endpoint ?? "");
+            if (me.Passkeys.All(p => p.Devices.All(d => d.Address.Endpoint != wanted.Endpoint))) return TypedResults.NoContent();
+            book.RemoveDevice(me.Id, wanted.Endpoint!);
             RecordAlerts(me, "browser off", context);
             return TypedResults.NoContent();
         }).Needs(Role.Viewer);
@@ -219,6 +253,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
             var me = Of(context);
             if (!await IsMeAsync(Purpose(Set, me, me.Client), wanted.Ticket, wanted.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
             if (!clients.HasAccess(me.Client)) return Problem("Your access has ended, so no key is needed.", 409);
+            if (IsTooMuch(me)) return TooMuch;
             // Whoever was removed while Anthropic answered changes nothing any more.
             var key = await aiKeys.SetAsync(me.Client, wanted.Key ?? "", () => _people.Find(me.Id) is { } now && now.Stamp == me.Stamp && now.Client == me.Client, context.RequestAborted);
             Main.GetService<AuditLog>()?.Write("client_ai_key", new { id = me.Client, name = ClientOf(me), key.LastFour, by = me.Name, from = AddressOf(context) });

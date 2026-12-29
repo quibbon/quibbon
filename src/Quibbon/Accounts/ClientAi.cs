@@ -28,7 +28,7 @@ public sealed class ClientAi(Hub hub, ClientBook clients, ClientUse use, AiKeys 
     public ILanguageModel For(Member member) => new Lent(this, newModel?.Invoke(), () => ClientOf(member), mayUseKey: true);
 
     /// <summary>For an investigation of the hub about one server, such as why its website cannot be reached from outside. It never uses the key of the client,
-    /// because the hub can look at other servers for it.</summary>
+    /// because the hub asks here, and not the client.</summary>
     /// <returns>Null when it is about no server of a client.</returns>
     public ILanguageModel? ForProblem(string server) => hub.Find(server) is { } member && hub.ClientOf(server).Length > 0 ? new Lent(this, _forHub.Value, () => ClientOf(member), mayUseKey: false) : null;
 

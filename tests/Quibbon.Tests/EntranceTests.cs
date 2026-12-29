@@ -289,4 +289,118 @@ public partial class FleetTests
         TestContext.Out.WriteLine($"{tried} tried, seed {seed}, {string.Join(", ", seen)}");
         Assert.That(tried, Is.GreaterThan(50));
     }
+
+    /// <summary>The team hears of each new passkey, and its channels keep only so many messages.</summary>
+    [Test]
+    public async Task One_person_of_a_client_does_not_fill_the_messages_and_logs_of_the_team()
+    {
+        var care = await OpenForClientsAsync();
+        using var mia = await JoinAsync(care, "mia", care.Miller);
+        Accounts.SetEmail(Accounts.FindByName("mia")!.Id, "mia@example.com");
+        var before = _announced.Texts.Count;
+        var added = 0;
+        for (var i = 0; i < ClientApp.MostChanges + 5; i++)
+        {
+            using var key = new Visitor.Passkey();
+            using var answer = await mia.AddAsync(key);
+            if (answer.StatusCode == HttpStatusCode.TooManyRequests) continue;
+            Assert.That(answer.IsSuccessStatusCode, Is.True, await answer.Content.ReadAsStringAsync());
+            added++;
+            var id = (string)(await mia.PasskeysAsync()).Last()!["id"]!;
+            Assert.That((await mia.RemoveAsync(id)).IsSuccessStatusCode, Is.True, "removing is always possible");
+        }
+
+        Assert.That((added, _announced.Texts.Count - before), Is.EqualTo((ClientApp.MostChanges, ClientApp.MostChanges)));
+
+        async Task<HttpStatusCode> SwitchAsync(string what, object body) => (await mia.PostAsync($"/api/me/alerts/{what}", body)).StatusCode;
+        var lines = AuditText.Split('\n').Length;
+        for (var i = 0; i < 50; i++) Assert.That((await SwitchAsync("mail", new { on = false }), await SwitchAsync("browser/off", new { endpoint = $"https://example.com/{i}" })), Is.EqualTo((HttpStatusCode.NoContent, HttpStatusCode.NoContent)));
+        Assert.That(AuditText.Split('\n'), Has.Length.EqualTo(lines), "nothing changed");
+        for (var i = 0; i < ClientApp.MostChanges + 5; i++)
+        {
+            await SwitchAsync("mail", new { on = true });
+            await SwitchAsync("mail", new { on = false });
+        }
+
+        Assert.That(AuditText.Split('\n').Length - lines, Is.LessThanOrEqualTo(2 * ClientApp.MostChanges));
+        _clock.Now += TimeSpan.FromMinutes(61);
+        using var later = new Visitor.Passkey();
+        Assert.That((await mia.AddAsync(later)).IsSuccessStatusCode, Is.True);
+    }
+
+    [Test]
+    public async Task What_belongs_to_another_person_cannot_be_read_or_changed_with_its_id()
+    {
+        var care = await OpenForClientsAsync();
+        using var mia = await JoinAsync(care, "mia", care.Miller);
+        using var jo = await JoinAsync(care, "jo", care.Jones);
+        var its = (string)(await jo.PasskeysAsync()).Single()!["id"]!;
+        async Task<(HttpStatusCode, string)> TryAsync(string path, object body)
+        {
+            using var response = await mia.PostAsync(path, body);
+            return (response.StatusCode, await response.Content.ReadAsStringAsync());
+        }
+
+        Assert.That(await TryAsync("/api/me/passkeys/ask", new { remove = its }), Is.EqualTo(await TryAsync("/api/me/passkeys/ask", new { remove = "none" })));
+        // A right signature of her own, for something else.
+        var signed = await mia.SignAsync(await mia.PostAsync("/api/me/passkeys/ask", new { }));
+        Assert.That((await TryAsync($"/api/me/passkeys/{its}/remove", signed)).Item1, Is.EqualTo(HttpStatusCode.Forbidden));
+        // Her passkey with the question that the other one got.
+        var asked = await jo.PostAsync("/api/me/passkeys/ask", new { remove = its });
+        Assert.That((await TryAsync($"/api/me/passkeys/{its}/remove", await mia.SignAsync(asked))).Item1, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await jo.PasskeysAsync(), Has.Count.EqualTo(1));
+        foreach (var path in new[] { "/api/me/log", "/api/servers", "/api/me/alerts", "/api/me/log?before=0", "/api/me/log?before=-1", "/api/me/log?before=9223372036854775807" })
+        {
+            using var response = await mia.GetAsync(path);
+            Assert.That(await response.Content.ReadAsStringAsync(), Does.Not.Contain("\"jo\"").And.Not.Contain(Jones).And.Not.Contain("law"), path);
+            Assert.That((int)response.StatusCode, Is.LessThan(500), path);
+        }
+    }
+
+    /// <summary>A right, the person, the client or the server goes while a request of this person is on its way, again and again.</summary>
+    [Test]
+    public async Task Who_loses_the_access_gets_nothing_from_a_request_that_came_later()
+    {
+        var care = await OpenForClientsAsync();
+        using var mia = await JoinAsync(care, "mia", care.Miller);
+        for (var round = 0; round < 40; round++)
+        {
+            var gone = 0;
+            var asking = Enumerable.Range(0, 4).Select(async _ =>
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    var wasGone = Volatile.Read(ref gone) == 1;
+                    using var response = await mia.GetAsync("/api/servers/bikes/state");
+                    Assert.That(response.StatusCode, wasGone ? Is.EqualTo(HttpStatusCode.NotFound) : Is.EqualTo(HttpStatusCode.OK).Or.EqualTo(HttpStatusCode.NotFound));
+                }
+            }).ToList();
+            if (round % 2 == 0) Assert.That(care.Hub.SetClient("bikes", null), Is.True);
+            else Clients.SetLimits(care.Miller.Id, null, null, Clients.Today.AddDays(-1));
+            Volatile.Write(ref gone, 1);
+            await Task.WhenAll(asking);
+            if (round % 2 == 0) Assert.That(care.Hub.SetClient("bikes", care.Miller), Is.True);
+            else Clients.SetLimits(care.Miller.Id, null, null, null);
+            // So that the number of requests in a minute is not what ends this.
+            if (round % 10 == 9) await Task.Delay(50);
+        }
+    }
+
+    [Test, Explicit("It prints how long the answers take.")]
+    public async Task How_long_an_answer_takes_says_nothing_about_other_servers()
+    {
+        var care = await OpenForClientsAsync();
+        using var mia = await JoinAsync(care, "mia", care.Miller);
+        var times = new Dictionary<string, List<double>> { ["law"] = [], ["ours"] = [], ["nowhere"] = [] };
+        for (var i = 0; i < 180; i++)
+            foreach (var (server, all) in times)
+            {
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                using var response = await mia.GetAsync($"/api/servers/{server}/state");
+                all.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds);
+                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            }
+
+        foreach (var (server, all) in times) await TestContext.Out.WriteLineAsync($"TIME {server}: median {all.Order().ElementAt(90):F0} us, quarter {all.Order().ElementAt(45):F0} us");
+    }
 }
