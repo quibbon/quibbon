@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quibbon: server care that asks before it acts</title>
+<meta name="description" content="Quibbon watches your servers, looks for the cause when something breaks and suggests a fix. You approve it. We run the hub.">
+<link rel="canonical" href="https://quibbon.com/">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161c1a" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://quibbon.com/">
+<meta property="og:title" content="Quibbon: server care that asks before it acts">
+<meta property="og:description" content="Quibbon watches your servers, looks for the cause when something breaks and suggests a fix. You approve it. We run the hub.">
+<meta property="og:image" content="https://quibbon.com/img/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to the content</a>
+<header>
+  <div class="wide">
+    <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="img/logo-dark.svg"><img src="img/logo-light.svg" alt="" width="492" height="390"></picture>Quibbon</a>
+    <nav aria-label="On this page">
+      <a href="#how">How it works</a>
+      <a href="#watches">What it watches</a>
+      <a href="#safety">Safety</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <a class="button" href="mailto:hello@quibbon.com?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a>
+  </div>
+</header>
+
+<main id="content">
+<div class="wide hero">
+  <div>
+    <h1>Looks after your servers. Asks before it acts.</h1>
+    <p class="lead">When something breaks, Quibbon looks for the cause and suggests a fix. You approve it. We run the hub for you.</p>
+    <p class="ways"><a class="button" href="mailto:hello@quibbon.com?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a> <a href="#how">See how it works</a></p>
+  </div>
+  <picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/overview-small-dark.webp" width="780" height="1052"><source media="(max-width: 700px)" srcset="img/overview-small-light.webp" width="780" height="1052"><source media="(prefers-color-scheme: dark)" srcset="img/overview-dark.webp"><img class="picture" src="img/overview-light.webp" width="1290" height="1194" alt="The dashboard with five servers. A website is down, and a fix waits with the button Approve and run" fetchpriority="high"></picture>
+</div>
+
+<section id="how" class="panel">
+  <div class="wide">
+    <div class="story">
+      <h2>From “the shop is down” to fixed</h2>
+      <ol>
+        <li>Plain rules watch your servers. While everything is fine, they ask no AI.</li>
+        <li>Something breaks, and the AI looks for the cause with read-only checks. Here, a report held 87 of the database’s 100 connections.</li>
+        <li>It suggests an action from your list, and shows exactly what would run.</li>
+        <li>You approve or decline, on your computer or phone.</li>
+        <li>The rules measure again, and tell you whether it helped.</li>
+      </ol>
+      <figure>
+        <picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/phone-dark.webp" width="780" height="1688"><source media="(max-width: 700px)" srcset="img/phone-light.webp" width="780" height="1688"><source media="(prefers-color-scheme: dark)" srcset="img/problem-dark.webp"><img class="picture" src="img/problem-light.webp" width="1224" height="1204" alt="The page of the problem: what happened, why, and the proposed fix to restart a container, with the buttons Approve and run, and Decline" loading="lazy"></picture>
+        <figcaption>The pictures show the real dashboard with invented servers.</figcaption>
+      </figure>
+    </div>
+    <div class="after">
+      <figure><picture><source media="(prefers-color-scheme: dark)" srcset="img/phone-dark.webp"><img class="picture" src="img/phone-light.webp" width="780" height="1688" alt="The same problem on a phone, with the proposed fix and the button Approve and run" loading="lazy"></picture></figure>
+      <div>
+        <h3>After you approve</h3>
+        <picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/solved-small-dark.webp" width="722" height="438"><source media="(max-width: 700px)" srcset="img/solved-small-light.webp" width="722" height="438"><source media="(prefers-color-scheme: dark)" srcset="img/solved-dark.webp"><img class="picture" src="img/solved-light.webp" width="1175" height="296" alt="The result: the container was restarted and is running, and the problem was gone after it" loading="lazy"></picture>
+        <p class="small">The page of the problem keeps what was found, what ran and who approved it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wide">
+    <h2>The same Quibbon, without a hub to run</h2>
+    <p class="lead">The hub is the Quibbon that shows all your servers on one dashboard.</p>
+    <div class="two">
+      <div>
+        <h3>Run it yourself</h3>
+        <p>Free, under the AGPL. You set up the hub, and look after its updates, its backups and the certificate that phones need.</p>
+      </div>
+      <div>
+        <h3>Hosted by us</h3>
+        <p>We run, update and back up the hub. You install Quibbon on each server and connect it. Your servers can call the hub, so you don’t have to open a port.</p>
+      </div>
+    </div>
+    <p class="both">In both, it is the same program with the same limits on each server.</p>
+  </div>
+</section>
+
+<section id="watches" class="panel">
+  <div class="wide">
+    <h2>Also the things that fail silently</h2>
+    <div class="forecast">
+      <div>
+        <h3>Disks</h3>
+        <p>When they will be full, days before it happens. For the disk in this picture, Quibbon says: full in about 9 days.</p>
+      </div>
+      <picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/disk-small-dark.webp" width="722" height="540"><source media="(max-width: 700px)" srcset="img/disk-small-light.webp" width="722" height="540"><source media="(prefers-color-scheme: dark)" srcset="img/disk-dark.webp"><img class="picture" src="img/disk-light.webp" width="1278" height="432" alt="The use of a disk over 30 days. It grows faster in the last days and has reached 81%" loading="lazy"></picture>
+    </div>
+    <dl class="watched">
+      <div><dt>Websites</dt><dd>Whether they answer, how fast, and when the certificate runs out.</dd></div>
+      <div><dt>Backups</dt><dd>Whether a new one really arrived.</dd></div>
+      <div><dt>Updates</dt><dd>Security updates that are waiting, and restarts that are due.</dd></div>
+      <div><dt>Attacks</dt><dd>Password guessing, scans, and new accounts or open ports that nobody announced.</dd></div>
+      <div><dt>Applications</dt><dd>Services, containers, databases and nightly jobs.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="safety" class="dark">
+  <div class="wide">
+    <h2>Your server has the last word</h2>
+    <div>
+      <p>Each server has its own settings file with the allowed actions, and our hub cannot change that file. The AI has no command line. It can only suggest an action that the server allows.</p>
+      <p>Our hub can run the same actions, choose which of them ask first, and change what is watched. A service that it adds there can also be restarted. What the file switches off stays off. If you want the hub only to look, connect the server that way.</p>
+      <p>Commands outside the list are off, unless you allow them in the file yourself.</p>
+      <p>A new installation starts in dry run: it shows what it would do and changes nothing.</p>
+      <p>Every line of the code is public. <a href="https://github.com/quibbon/quibbon">Read the source code</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="questions">
+  <div class="wide questions">
+    <h2>Questions</h2>
+    <div>
+      <details><summary>What does it cost?</summary><p>It depends on how many servers you have. You get a fixed offer before anything starts.</p></details>
+      <details><summary>Why can’t I sign up right away?</summary><p>We are starting with a few customers and set each one up by hand.</p></details>
+      <details><summary>Which servers work?</summary><p>Linux with systemd on Intel or AMD, tried on Debian and Ubuntu. Windows Server is experimental: the installer has not been tried on a real one yet, and some checks and actions are missing.</p></details>
+      <details><summary>Which AI does it use?</summary><p>The one of our hub, or your own on each server, also a local model. A question about all your servers together always goes to the AI of our hub.</p></details>
+      <details><summary>What do you see of my servers?</summary><p>Their measurements, their problems and the results of the read-only checks, which include log lines. When the AI of our hub looks for a cause, these results go to the AI service, and they can contain addresses of your visitors. Known forms of passwords are masked first, but no filter finds everything.</p></details>
+      <details><summary>What if your hub is down?</summary><p>Your servers keep watching themselves, and you can approve fixes on the dashboard of each server. Until the hub is back, you have no common dashboard, nobody visits your websites from outside, and a server without an AI of its own waits with the search for the cause.</p></details>
+      <details><summary>Can I leave?</summary><p>Yes. Remove your servers from our hub and connect them to your own. The program stays the same.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="panel close">
+  <div class="wide">
+    <h2>Tell us about your servers</h2>
+    <p class="lead">Write how many you have, what runs on them and what you use today. We answer by e-mail.</p>
+    <p><a class="button" href="mailto:hello@quibbon.com?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a></p>
+    <p class="small">If the button opens nothing, write to hello@quibbon.com.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wide">
+    <span>Quibbon</span>
+    <a href="https://github.com/quibbon/quibbon">Source code</a>
+    <a href="legal.html">Legal notice</a>
+    <a href="privacy.html">Privacy</a>
+  </div>
+</footer>
+</body>
+</html>
