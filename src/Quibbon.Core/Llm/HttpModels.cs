@@ -26,7 +26,7 @@ public sealed class OpenAiCompatibleModel(HttpClient http, LlmSettings settings)
             }
         }
 
-        if (status != HttpStatusCode.OK) throw new LlmException($"The model server answered with status {(int)status}: {HttpModel.ErrorOf(json)}") { IsFree = HttpModel.IsRefusal(status) };
+        if (status != HttpStatusCode.OK) throw new LlmException($"The model server answered with status {(int)status}: {HttpModel.ErrorOf(json)}") { Status = status, IsFree = HttpModel.IsRefusal(status) };
         return json?["choices"]?[0]?["message"]?["content"]?.ToString() is { Length: > 0 } content ? new LlmAnswer(content, HttpModel.UseOf(json["usage"])) : throw new LlmException("The model gave an empty answer.") { Use = HttpModel.UseOf(json?["usage"]) };
     }
 
@@ -70,15 +70,27 @@ public sealed class ClaudeModel(HttpClient http, LlmSettings settings) : ILangua
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = request.Prompt }),
             ["output_config"] = new JsonObject { ["format"] = new JsonObject { ["type"] = "json_schema", ["schema"] = request.Schema.DeepClone() } },
         };
+        var json = await SendAsync(body, cancellation);
+        if (json?["stop_reason"]?.ToString() is not "end_turn" and var reason) throw new LlmException($"Claude stopped without a complete answer ({reason}).") { Use = HttpModel.UseOf(json?["usage"]) };
+        var text = string.Concat((json["content"] as JsonArray ?? []).Where(b => b?["type"]?.ToString() == "text").Select(b => b!["text"]!.ToString()));
+        return text.Length > 0 ? new LlmAnswer(text, HttpModel.UseOf(json["usage"])) : throw new LlmException("Claude gave an empty answer.") { Use = HttpModel.UseOf(json["usage"]) };
+    }
+
+    /// <summary>One very small question, to see whether the key and the model work.</summary>
+    /// <exception cref="LlmException">They do not.</exception>
+    public Task TryAsync(CancellationToken cancellation) => SendAsync(new JsonObject
+    {
+        ["model"] = settings.Model, ["max_tokens"] = 16, ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "Say OK." }),
+    }, cancellation);
+
+    private async Task<JsonNode?> SendAsync(JsonObject body, CancellationToken cancellation)
+    {
         var message = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages");
         message.Headers.Add("x-api-key", settings.ApiKey);
         message.Headers.Add("anthropic-version", "2026-10-21");
 
         var (status, json) = await HttpModel.SendAsync(http, message, body, settings.TimeoutSeconds, cancellation);
-        if (status != HttpStatusCode.OK) throw new LlmException($"The Claude API answered with status {(int)status}: {HttpModel.ErrorOf(json)}") { IsFree = HttpModel.IsRefusal(status) };
-        if (json?["stop_reason"]?.ToString() is not "end_turn" and var reason) throw new LlmException($"Claude stopped without a complete answer ({reason}).") { Use = HttpModel.UseOf(json?["usage"]) };
-        var text = string.Concat((json["content"] as JsonArray ?? []).Where(b => b?["type"]?.ToString() == "text").Select(b => b!["text"]!.ToString()));
-        return text.Length > 0 ? new LlmAnswer(text, HttpModel.UseOf(json["usage"])) : throw new LlmException("Claude gave an empty answer.") { Use = HttpModel.UseOf(json["usage"]) };
+        return status == HttpStatusCode.OK ? json : throw new LlmException($"The Claude API answered with status {(int)status}: {HttpModel.ErrorOf(json)}") { Status = status, IsFree = HttpModel.IsRefusal(status) };
     }
 }
 
@@ -112,6 +124,7 @@ internal static class HttpModel
         {
             throw new LlmException($"The model server cannot be reached: {e.Message}")
             {
+                IsConnection = true,
                 IsFree = e.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError,
             };
         }

@@ -123,7 +123,7 @@ public class SharedLlmTests
         var turn = new SemaphoreSlim(1, 1);
         var links = await StartAsync(new HubLinks(_hub, settings, _hubKey, NullLogger<HubLinks>.Instance));
         var watch = await StartAsync(new HubService(_hub, settings, [], new Told(Path.Combine(_folder.Path, "told.json")), _clock, NullLogger<HubService>.Instance));
-        var shared = shares ? await StartAsync(new SharedLlm(_hub, settings, "claude · big", new ClientAi(_hub, _clients, _use, settings.AiCounting, model is null ? null : () => model, turn, NullLogger<ClientAi>.Instance), _clock, NullLogger<SharedLlm>.Instance)) : () => Task.CompletedTask;
+        var shared = shares ? await StartAsync(new SharedLlm(_hub, settings, "claude · big", new ClientAi(_hub, _clients, _use, new AiKeys(Path.Combine(_folder.Path, "keys.json"), "m", 60, new HttpClient(), _clock), settings.AiCounting, model is null ? null : () => model, turn, NullLogger<ClientAi>.Instance), _clock, NullLogger<SharedLlm>.Instance)) : () => Task.CompletedTask;
         return async () =>
         {
             await shared();

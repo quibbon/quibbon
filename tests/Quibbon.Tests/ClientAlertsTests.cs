@@ -178,7 +178,7 @@ public class ClientAlertsTests
         var team = new Heard();
         _clients.SetLimits(_miller.Id, null, 1_234_567);
         use.Settle(use.Take(_clients.Find(_miller.Id)!, 1)!, 1_000_000, false);
-        using var care = new ClientCare(_clients, use, new Told(In("told.json")), [team], _alerts, _clock, NullLogger<ClientCare>.Instance);
+        using var care = new ClientCare(_clients, use, new AiKeys(In("keys.json"), "m", 60, new HttpClient(), _clock), new Told(In("told.json")), [team], _alerts, _clock, NullLogger<ClientCare>.Instance);
         care.Look();
         care.Look();
         await _alerts.WhenSentAsync().WaitAsync(TimeSpan.FromSeconds(30));

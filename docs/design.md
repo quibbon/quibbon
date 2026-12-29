@@ -263,6 +263,9 @@ a route that changes something and does not say what it needs. A test tries ever
 - **The AI of a client is counted in one place.** Every server gets the LLM of the hub from `ClientAi`, which looks up its client right before each question. `ClientUse` writes an estimate to the disk before
   the question leaves, and corrects it afterwards. So questions at the same time each hold their place, and a hub that stops halfway has counted what was running. When the estimate cannot be written, nothing is
   asked. A question counts for the month and the client it began with. A test names everything that is given an LLM, so that a new way cannot be forgotten.
+- **The key of a client** is kept by `AiKeys`, which gives nobody more than the last four characters. `ClientAi` asks for it with the client of the server, right before each question. The address of Anthropic is
+  fixed in the code, redirects are not followed, and the key is cut out of what Anthropic answers. The hub never uses it for its own investigations, not even for one about this client, because those can look
+  at other servers.
 - **Clients never get the numbers.** The hub takes the tokens out of every answer that goes to somebody of a client, and gives them a percentage.
 - **Every way in has the same check.** Phones and the Telegram chat name an account in the files that only root can change, and their role is looked up each time.
 - **A hub checks the role before it forwards something.** A server only sees that the hub asks, and limits it with `fleet.access`. It could not check a role that the hub claims.

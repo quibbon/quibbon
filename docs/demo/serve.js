@@ -265,6 +265,8 @@ http.createServer((request, response) => {
   if (url === '/api/me/alerts/test') return send(200, {});
   if (parts[2] === 'accounts' && parts[4] === 'email' && roleOf(request) === 'administrator') return send(200, {});
   if (parts[2] === 'clients' && parts[4] === 'limits' && roleOf(request) === 'administrator') return send(200, { warning: '' });
+  if (url === '/api/me/ai-key/ask') return send(200, question);
+  if (['/api/me/ai-key', '/api/me/ai-key/remove'].includes(url) || (parts[2] === 'clients' && parts[4] === 'ai-key' && roleOf(request) === 'administrator')) return send(200, {});
   if (url === '/api/me/passkeys') return send(200, passkeys());
   if (['/api/me/passkeys/ask', '/api/me/passkeys/confirm'].includes(url)) return send(200, question);
   if (url === '/api/me/passkeys/add') return send(200, {});

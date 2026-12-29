@@ -27,9 +27,10 @@ public partial class FleetTests
     private AccountBook? _accounts;
     private ClientBook? _clients;
     private ClientUse? _use;
+    private AiKeys? _keys;
 
     [SetUp]
-    public void SetUp() => (_folder, _running, _accounts, _clients, _use, _clock.Now) = (new TempFolder(), [], null, null, null, new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
+    public void SetUp() => (_folder, _running, _accounts, _clients, _use, _keys, _clock.Now) = (new TempFolder(), [], null, null, null, null, new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
 
     [TearDown]
     public async Task TearDown()
@@ -86,13 +87,16 @@ public partial class FleetTests
 
     private ClientUse Use => _use ??= new ClientUse(Path.Combine(_folder.Path, "client-use.json"), _clock);
 
+    private AnthropicReceiver Anthropic { get; } = new();
+    private AiKeys Keys => _keys ??= new AiKeys(Path.Combine(_folder.Path, "client-ai-keys.json"), "claude-x", 60, new HttpClient(Anthropic, disposeHandler: false), _clock);
+
     private ClientBook Clients => _clients ??= new ClientBook(ClientsPath);
 
     private async Task<string> ServeAsync(Hub hub, LocalServer local, FleetLead lead, ITerminals? terminals = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(hub).AddSingleton(Clients).AddSingleton(Use).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
+        builder.Logging.ClearProviders().AddProvider(new Logged(_logged)).SetMinimumLevel(LogLevel.Debug);
+        builder.Services.AddSingleton(hub).AddSingleton(Clients).AddSingleton(Use).AddSingleton(Keys).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
             .AddSingleton(new StatusPages(Path.Combine(_folder.Path, "status.json"), (_, _) => true, () => [("web1", "shop-intern")], _clock, NullLogger<StatusPages>.Instance))
             .AddSingleton(new Rollout(hub, Path.Combine(_folder.Path, "rollout.json"), [], _clock, NullLogger<Rollout>.Instance));
         if (terminals is not null) builder.Services.AddSingleton(terminals);

@@ -14,6 +14,7 @@ internal static class AccountPages
     private sealed record NewOwner(string? Client);
     private sealed record NewLimits(int? MostServers, long? MonthlyAi);
     private sealed record MoreAi(long Amount);
+    private sealed record NewKey(string? Key);
     private sealed record NewRole(Role Role);
     private sealed record NewPassword(string? Old, string? Password);
 
@@ -63,7 +64,7 @@ internal static class AccountPages
     }
 
     /// <summary>Who is signed in, for the page.</summary>
-    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context) };
+    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null };
 
     private static Client? ClientOf(HttpContext context) => Reach.ClientOf(context.User) is { } id ? context.RequestServices.GetService<ClientBook>()?.Find(id) : null;
 
@@ -98,7 +99,7 @@ internal static class AccountPages
             Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, Passkeys = a.Passkeys.Count, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id,
                 a.Email, a.MailOn, Browsers = a.Passkeys.Sum(p => p.Devices.Count), MailProblem = alerts?.ProblemOf(a.Id) ?? "" }),
             // Null when this is no hub.
-            Clients = clients?.All.Select(c => Describe(c, hub!, services.GetService<ClientUse>())),
+            Clients = clients?.All.Select(c => Describe(c, hub!, services.GetService<ClientUse>(), services.GetService<AiKeys>())),
             // Where the people of clients sign in. Empty: on this dashboard.
             Entrance = settings.ClientAccess.Enabled ? settings.ClientAccess.Url.TrimEnd('/') : "",
             // Whether they can get alerts, and by e-mail.
@@ -144,13 +145,13 @@ internal static class AccountPages
         })).Needs(Role.Administrator);
     }
 
-    private static object Describe(Client client, Hub hub, ClientUse? uses)
+    private static object Describe(Client client, Hub hub, ClientUse? uses, AiKeys? keys)
     {
         var use = uses?.Of(client.Id);
         var amount = use is null ? null : client.AmountIn(use.Month);
         return new
         {
-            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi,
+            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi, AiKey = keys?.Of(client.Id),
             Ai = use is null ? null : new { use.Counted, use.Answers, use.IsEstimated, use.ResetsOn, Amount = amount, Granted = amount - client.MonthlyAi, Percent = amount is { } most ? use.PercentOf(most) : (int?)null },
         };
     }
@@ -175,6 +176,7 @@ internal static class AccountPages
             if (book.All.Any(a => a.Client == id) || hub.MembersOf(id).Count > 0) return Problem("This client still has people or servers. Remove the people and take the servers away first.", 409);
             if (clients.Remove(id) is not { } client) return TypedResults.NotFound();
             context.RequestServices.GetService<ClientUse>()?.Forget(id);
+            context.RequestServices.GetService<AiKeys>()?.Remove(id);
             Record(context.RequestServices, "client_removed", new { client.Name, by = context.User.Identity!.Name });
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
@@ -189,6 +191,23 @@ internal static class AccountPages
         {
             if (context.RequestServices.GetService<ClientUse>() is not { } use || clients.Grant(id, use.Month, wanted.Amount) is not { } client) return TypedResults.NotFound();
             Record(context.RequestServices, "client_more_ai", new { client.Id, client.Name, wanted.Amount, client.Extra!.Month, by = context.User.Identity!.Name });
+            return TypedResults.NoContent();
+        })).Needs(Role.Administrator);
+        api.MapPost("/clients/{id}/ai-key", async Task<IResult> (string id, NewKey wanted, HttpContext context) => await TryAsync(async () =>
+        {
+            if (context.RequestServices.GetService<AiKeys>() is not { } keys || clients.Find(id) is not { } client) return TypedResults.NotFound();
+            var key = await keys.SetAsync(id, wanted.Key ?? "", () => clients.Find(id) is not null, context.RequestAborted);
+            var by = context.User.Identity!.Name!;
+            Record(context.RequestServices, "client_ai_key", new { client.Id, client.Name, key.LastFour, by });
+            Tell(context.RequestServices, $"{Who(by)} set an AI key for the client {client.Name}. Its servers use this key now.");
+            return Json(key);
+        })).Needs(Role.Administrator);
+        api.MapPost("/clients/{id}/ai-key/remove", IResult (string id, Nothing _, HttpContext context) => Try(() =>
+        {
+            if (clients.Find(id) is not { } client || context.RequestServices.GetService<AiKeys>()?.Remove(id) != true) return TypedResults.NotFound();
+            var by = context.User.Identity!.Name!;
+            Record(context.RequestServices, "client_ai_key_removed", new { client.Id, client.Name, by });
+            Tell(context.RequestServices, $"{Who(by)} removed the AI key of the client {client.Name}. Its servers use the AI of the hub again.");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         api.MapPost("/hub/servers/{name}/client", IResult (string name, NewOwner wanted, HttpContext context) => Try(() =>

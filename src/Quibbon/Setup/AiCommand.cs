@@ -126,7 +126,7 @@ public static partial class AiCommand
 
         var provider = isToken ? "claude-cli" : "claude";
         if (isToken) _ = Program(settings, "claude", "Claude Code", tools);
-        var usual = ModelOf(settings, provider) is { Length: > 0 } now ? now : isToken ? "haiku" : "claude-haiku-5-5";
+        var usual = ModelOf(settings, provider) is { Length: > 0 } now ? now : isToken ? "haiku" : LlmSettings.UsualClaude;
         var model = AskModel(terminal, $"Which model{(isToken ? ", such as haiku, sonnet or opus" : "")} [{usual}]: ", usual);
         return new Choice($"Quibbon uses {model}, {(isToken ? "through Claude Code" : "through the Claude API")}.", new(Provider(provider)) { ["model"] = JsonSerializer.Serialize(model) }, (isToken ? ClaudeToken : ApiKey, secret));
     }

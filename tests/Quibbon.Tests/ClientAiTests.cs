@@ -21,6 +21,8 @@ public class ClientAiTests
     private Hub _hub = null!;
     private ClientBook _clients = null!;
     private ClientUse _use = null!;
+    private AiKeys _keys = null!;
+    private AnthropicReceiver _anthropic = null!;
     private Client _miller = null!, _jones = null!;
 
     [SetUp]
@@ -28,6 +30,8 @@ public class ClientAiTests
     {
         (_folder, _clock.Now) = (new TempFolder(), new DateTimeOffset(2026, 12, 31, 23, 0, 0, TimeSpan.Zero));
         (_hub, _clients, _use) = (new Hub(In("servers.json"), null, _clock), new ClientBook(In("clients.json")), OpenUse());
+        _anthropic = new AnthropicReceiver();
+        _keys = OpenKeys();
         (_miller, _jones) = (_clients.Add("Miller"), _clients.Add("Jones"));
         foreach (var name in new[] { "bikes", "law", "ours" })
         {
@@ -39,9 +43,16 @@ public class ClientAiTests
     }
 
     [TearDown]
-    public void TearDown() => _folder.Dispose();
+    public void TearDown()
+    {
+        _keys.Dispose();
+        _anthropic.Dispose();
+        _folder.Dispose();
+    }
 
     private string In(string file) => Path.Combine(_folder.Path, file);
+
+    private AiKeys OpenKeys() => new(In("client-ai-keys.json"), "claude-x", 60, new HttpClient(_anthropic, disposeHandler: false), _clock);
 
     private ClientUse OpenUse() => new(In("client-use.json"), _clock);
 
@@ -60,7 +71,7 @@ public class ClientAiTests
     private static Model Uses(long input, long output) => new(_ => Task.FromResult(new LlmAnswer("ok", new TokenUse(input, output))));
 
     private ILanguageModel For(string server, ILanguageModel model, int atOnce = 1) =>
-        new ClientAi(_hub, _clients, _use, new AiCounting(), () => model, new SemaphoreSlim(atOnce), NullLogger<ClientAi>.Instance).For(_hub.Find(server)!);
+        new ClientAi(_hub, _clients, _use, _keys, new AiCounting(), () => model, new SemaphoreSlim(atOnce), NullLogger<ClientAi>.Instance).For(_hub.Find(server)!);
 
     private long Counted(Client client) => _use.Of(client.Id).Counted;
 
@@ -250,7 +261,7 @@ public class ClientAiTests
     public void The_team_hears_once_at_80_percent_and_once_at_the_end()
     {
         var team = new Announcer();
-        void Look() => new ClientCare(_clients, _use, new Told(In("told.json")), [team], null, _clock, NullLogger<ClientCare>.Instance).Look();
+        void Look() => new ClientCare(_clients, _use, _keys, new Told(In("told.json")), [team], null, _clock, NullLogger<ClientCare>.Instance).Look();
         void Add(long sum) => _use.Settle(_use.Take(_clients.Find(_miller.Id)!, 1)!, sum, false);
         Add(500);
         Limit(_miller, 1000);
@@ -308,7 +319,7 @@ public class ClientAiTests
     public async Task An_investigation_of_the_hub_about_the_server_of_a_client_counts_too()
     {
         var model = Uses(1000, 0);
-        var ai = new ClientAi(_hub, _clients, _use, new AiCounting(), () => model, new SemaphoreSlim(1), NullLogger<ClientAi>.Instance);
+        var ai = new ClientAi(_hub, _clients, _use, _keys, new AiCounting(), () => model, new SemaphoreSlim(1), NullLogger<ClientAi>.Instance);
         var ofTeam = new Model(_ => throw new LlmException("the usual model of the hub"));
         var store = new IncidentStore(In("fleet.json"));
         var desk = FleetLead.CreateDesk(_hub, store, ofTeam, new LlmSettings { MaxSteps = 2 }, [], _clock, modelFor: i => ai.ForProblem(OutsideWatch.ServerOf(i.RuleKey)));
@@ -319,6 +330,108 @@ public class ClientAiTests
         }
 
         Assert.That((model.Asked, ofTeam.Asked, Counted(_miller), Counted(_jones)), Is.EqualTo((2, 2, 2000L, 0L)));
+    }
+
+    private Task<AiKeyInfo> KeepAsync(Client client, string key) => _keys.SetAsync(client.Id, key, () => true, default);
+
+    [Test]
+    public async Task A_client_with_a_key_uses_it_for_its_own_servers_and_its_amount_does_not_count()
+    {
+        Limit(_miller, 0);
+        await KeepAsync(_miller, AnthropicReceiver.Key('a'));
+        await KeepAsync(_jones, AnthropicReceiver.Key('b'));
+        _anthropic.Asked.Clear();
+        var ofHub = Uses(100, 0);
+        // The hub is busy, and nobody with a key waits for it.
+        foreach (var server in new[] { "bikes", "law" }) Assert.That((await For(server, ofHub, atOnce: 0).AnswerAsync(Request, default)).Text, Is.EqualTo("{}"));
+        await For("ours", ofHub).AnswerAsync(Request, default);
+        Assert.That(_anthropic.Asked.Select(a => (a.Address, a.Key)), Is.EqualTo(new[] { ("https://api.anthropic.com/v1/messages", AnthropicReceiver.Key('a')), ("https://api.anthropic.com/v1/messages", AnthropicReceiver.Key('b')) }));
+        Assert.That((ofHub.Asked, Counted(_miller), Counted(_jones)), Is.EqualTo((1, 0L, 0L)));
+
+        // It is about the server now: the key does not go with it, and neither does it stay when it is removed.
+        var bikes = For("bikes", ofHub);
+        _hub.SetClient("bikes", null);
+        await bikes.AnswerAsync(Request, default);
+        _hub.SetClient("bikes", _miller);
+        Assert.That((_keys.Remove(_miller.Id), _keys.Remove(_miller.Id)), Is.EqualTo((true, false)));
+        Assert.That(() => bikes.AnswerAsync(Request, default), Throws.TypeOf<NoAiException>().With.Message.EqualTo("The hub gives no AI to this server."));
+        Assert.That((_anthropic.Asked.Count, ofHub.Asked), Is.EqualTo((2, 2)));
+    }
+
+    /// <summary>Also when the hub has none itself.</summary>
+    [Test]
+    public async Task A_key_works_on_a_hub_without_an_LLM()
+    {
+        await KeepAsync(_miller, AnthropicReceiver.Key('a'));
+        var ai = new ClientAi(_hub, _clients, _use, _keys, new AiCounting(), null, new SemaphoreSlim(1), NullLogger<ClientAi>.Instance);
+        Assert.That((await ai.For(_hub.Find("bikes")!).AnswerAsync(Request, default)).Text, Is.EqualTo("{}"));
+        Assert.That(() => ai.For(_hub.Find("law")!).AnswerAsync(Request, default), Throws.TypeOf<NoAiException>().With.Message.StartsWith("The hub has no LLM."));
+        Assert.That((ai.DescriptionFor(_hub.Find("bikes")!, "ofHub"), ai.DescriptionFor(_hub.Find("law")!, "ofHub")), Is.EqualTo(("claude · claude-x, with the key of the client", "ofHub")));
+    }
+
+    [Test]
+    public async Task A_key_that_fails_says_so_and_the_hub_does_not_help_out()
+    {
+        await KeepAsync(_miller, AnthropicReceiver.Key('a'));
+        var ofHub = Uses(100, 0);
+        var team = new Announcer();
+        void Look() => new ClientCare(_clients, _use, _keys, new Told(In("told.json")), [team], null, _clock, NullLogger<ClientCare>.Instance).Look();
+        // Even when the answer repeats the key.
+        (_anthropic.Status, _anthropic.Answer) = (HttpStatusCode.Unauthorized, $$"""{"error":{"message":"invalid x-api-key {{AnthropicReceiver.Key('a')}}" } }""");
+        var refused = Assert.ThrowsAsync<NoAiException>(() => For("bikes", ofHub).AnswerAsync(Request, default))!;
+        Assert.That(refused.Message, Is.EqualTo("The client's own AI key did not work, and the AI of the hub is not used instead. The Claude API answered with status 401: invalid x-api-key (the key)"));
+        Assert.That((ofHub.Asked, _keys.Of(_miller.Id)!.Problem), Is.EqualTo((0, "The Claude API answered with status 401: invalid x-api-key (the key)")));
+        Look();
+        Look();
+        Assert.That(team.Texts, Has.Count.EqualTo(1).And.One.Contains("The AI key of the client Miller does not work"));
+
+        // Too much at once says nothing about the key.
+        (_anthropic.Status, _anthropic.Answer) = (HttpStatusCode.OK, AnthropicReceiver.Good);
+        await For("bikes", ofHub).AnswerAsync(Request, default);
+        _anthropic.Status = HttpStatusCode.TooManyRequests;
+        Assert.That(() => For("bikes", ofHub).AnswerAsync(Request, default), Throws.TypeOf<NoAiException>());
+        _anthropic.Failure = new HttpRequestException("10.0.0.7:3128 refused");
+        Assert.That(() => For("bikes", ofHub).AnswerAsync(Request, default), Throws.TypeOf<NoAiException>().With.Message.EndsWith("instead. Anthropic cannot be reached."));
+        Assert.That((ofHub.Asked, _keys.Of(_miller.Id)!.Problem), Is.EqualTo((0, "")));
+    }
+
+    [Test]
+    public async Task Only_a_key_that_works_is_kept()
+    {
+        foreach (var text in new[] { "", "sk-ant-api", "sk-ant-oat01-" + new string('a', 40), "sk-ant-admin01-" + new string('a', 40), "sk-" + new string('a', 40), AnthropicReceiver.Key('a') + "\r\nHost: x", AnthropicReceiver.Key('a') + "é", "https://example.com" })
+            Assert.That(() => KeepAsync(_miller, text), Throws.TypeOf<RejectedException>().With.Message.StartsWith("That is not an API key"), text);
+        Assert.That(_anthropic.Asked, Is.Empty, "nothing leaves that is no key");
+
+        Assert.That((await KeepAsync(_miller, $" {AnthropicReceiver.Key('a')}\n")).LastFour, Is.EqualTo("aaaa"));
+        Assert.That((await KeepAsync(_miller, AnthropicReceiver.Key('b'))).LastFour, Is.EqualTo("bbbb"));
+        (_anthropic.Status, _anthropic.Answer) = (HttpStatusCode.Unauthorized, """{"error":{"message":"invalid x-api-key"}}""");
+        Assert.That(() => KeepAsync(_miller, AnthropicReceiver.Key('c')), Throws.TypeOf<RejectedException>().With.Message.EndsWith("The Claude API answered with status 401: invalid x-api-key"));
+        _anthropic.Status = HttpStatusCode.OK;
+        Assert.That(() => _keys.SetAsync(_miller.Id, AnthropicReceiver.Key('c'), () => false, default), Throws.TypeOf<RejectedException>());
+        Assert.That(_keys.Of(_miller.Id)!.LastFour, Is.EqualTo("bbbb"), "the one from before stays");
+
+        using var again = OpenKeys();
+        Assert.That((again.Of(_miller.Id)!.LastFour, again.Of(_miller.Id)!.Problem, again.Of(_jones.Id)), Is.EqualTo(("bbbb", (string?)null, (AiKeyInfo?)null)));
+        if (!OperatingSystem.IsWindows()) Assert.That(File.GetUnixFileMode(In("client-ai-keys.json")), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+    }
+
+    /// <summary>It would take the key along to wherever the answer points.</summary>
+    [Test]
+    public async Task A_key_never_follows_a_redirect()
+    {
+        using var listener = new HttpListener();
+        var port = LinkTests.FreePort();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        var first = listener.GetContextAsync();
+        using var http = AiKeys.CreateClient();
+        var answer = http.GetAsync($"http://127.0.0.1:{port}/a");
+        var context = await first;
+        context.Response.Redirect($"http://127.0.0.1:{port}/b");
+        context.Response.Close();
+        // What would answer there.
+        _ = listener.GetContextAsync().ContinueWith(t => t.Result.Response.Close(), TaskContinuationOptions.OnlyOnRanToCompletion);
+        Assert.That((await answer.WaitAsync(TimeSpan.FromSeconds(20))).StatusCode, Is.EqualTo(HttpStatusCode.Redirect));
     }
 
     /// <summary>
@@ -337,6 +450,8 @@ public class ClientAiTests
             .Select(t => t.DeclaringType is { } outer ? $"{outer.Name}.{t.Name}" : t.Name);
         Assert.That(found.Order(), Is.EqualTo(new[]
         {
+            // The keys of clients, for ClientAi only.
+            nameof(AiKeys), "AiKeys.Entry",
             // Counts it.
             nameof(ClientAi),
             // For the hub itself. What is about one server of a client comes from ClientAi.

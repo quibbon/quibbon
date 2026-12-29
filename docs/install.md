@@ -180,6 +180,13 @@ In the menu beside a client under "People", choose "Limits". Everything there is
     is no answer. "More for this month only" lets the AI go on.
   - The people of the client see a percentage and the day on which it starts again, and no amounts.
   - The hub asks before each question to the model, not for each investigation. A question that has begun is finished, so the end can be a little above the amount.
+- **A key of the client.** A client can pay for its AI itself, with an API key of Anthropic. You set it in the same menu, or somebody of the client does under "Your account" at the
+  [address for clients](#open-an-address-for-clients), where they confirm it with their passkey. Quibbon tries it with one small question first.
+  - The servers of this client then use the key, and no others do. Their use does not count for the monthly amount.
+  - When the key fails, their problems say so, and your team is told once. The AI of the hub does not step in.
+  - The key goes only to `api.anthropic.com`. It is in the file `client-ai-keys.json` in the data folder of the hub, which only the service and root can read. Nobody sees it again on a page: only the last
+    four characters are shown. If you copy the data folder for a backup, the key is in there.
+  - The model is the one of the hub if the hub uses the API of Anthropic too, or else Claude Haiku. `hub.clientKeyModel` sets another one.
 - **What counts** is the use as it is paid, not the plain number of tokens. The settings of the hub can change it, because it follows the prices of one model, Claude Haiku 5.5:
 
   ```json

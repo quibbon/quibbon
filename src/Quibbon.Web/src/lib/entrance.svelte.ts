@@ -87,6 +87,9 @@ export async function switchBrowser(my: MyAlerts) {
   return 'Notifications are on in this browser. Send a test to see that they arrive.';
 }
 
+export const setAiKey = async (key: string) => post('/me/ai-key', { ...await sign(await post<Question>('/me/ai-key/ask', { remove: false })), key });
+export const removeAiKey = async () => post('/me/ai-key/remove', await sign(await post<Question>('/me/ai-key/ask', { remove: true })));
+
 export async function sendTest() {
   await post('/me/alerts/test');
   return 'Sent. It arrives in a moment.';

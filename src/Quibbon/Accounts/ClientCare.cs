@@ -6,13 +6,15 @@ namespace Quibbon.Accounts;
 
 /// <summary>Tells the team, and the people of a client, before something ends for the client. Each thing once.</summary>
 /// <param name="alerts">Null: the people of clients have no address of their own, so they get no alerts.</param>
-public sealed class ClientCare(ClientBook clients, ClientUse use, Told told, IEnumerable<IAnnouncer> announcers, ClientAlerts? alerts, TimeProvider clock, ILogger<ClientCare> logger) : BackgroundService
+public sealed class ClientCare(ClientBook clients, ClientUse use, AiKeys keys, Told told, IEnumerable<IAnnouncer> announcers, ClientAlerts? alerts, TimeProvider clock, ILogger<ClientCare> logger) : BackgroundService
 {
     private const int Soon = 80, All = 100;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (use.IsLost) Announce("The file with the AI use of the clients could not be read. It was put aside, and this month is counted from 0 again.");
+        _ = keys.Of("");
+        if (keys.IsLost) Announce("The file with the clients' own AI keys could not be read. It was put aside, and their servers use the AI of the hub now. The keys have to be entered again under People.");
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         do
         {
@@ -30,7 +32,13 @@ public sealed class ClientCare(ClientBook clients, ClientUse use, Told told, IEn
 
     internal void Look()
     {
-        foreach (var client in clients.All) LookAtAi(client);
+        foreach (var client in clients.All)
+        {
+            // Its amount is not used then.
+            if (keys.Of(client.Id) is not { } key) LookAtAi(client);
+            else if (key.Problem is { } problem && told.Tell($"client-ai-key:{client.Id}", problem.Length > 0 ? "fails" : "works") && problem.Length > 0)
+                Announce($"The AI key of the client {client.Name} does not work, so its servers get no AI. {problem}");
+        }
     }
 
     private void LookAtAi(Client client)

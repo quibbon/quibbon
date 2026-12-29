@@ -14,9 +14,10 @@ public sealed class NoAiException : LlmException
 /// The only place where the servers of a hub get AI. It asks before every single question whose server it is, and counts what the question used for that
 /// client. Whatever else is to give AI to a server of a client goes through here too, and a test looks for ways around it.
 /// </summary>
+/// <param name="keys">A client with a key of its own does not use the LLM of the hub, and its amount does not count.</param>
 /// <param name="newModel">Makes one for each server, so that no server can change how it works for the others. Null: the hub has none.</param>
 /// <param name="turn">See <see cref="TakingTurns"/>. The investigations of the hub itself take turns with these.</param>
-public sealed class ClientAi(Hub hub, ClientBook clients, ClientUse use, AiCounting counting, Func<ILanguageModel>? newModel, SemaphoreSlim turn, ILogger<ClientAi> logger)
+public sealed class ClientAi(Hub hub, ClientBook clients, ClientUse use, AiKeys keys, AiCounting counting, Func<ILanguageModel>? newModel, SemaphoreSlim turn, ILogger<ClientAi> logger)
 {
     /// <summary>Few characters for a token, and a long answer, because an estimate should not be too low.</summary>
     private const int CharactersPerToken = 3, AnswerTokens = 2000;
@@ -24,11 +25,12 @@ public sealed class ClientAi(Hub hub, ClientBook clients, ClientUse use, AiCount
     private readonly Lazy<ILanguageModel?> _forHub = new(() => newModel?.Invoke());
 
     /// <summary>For the questions of one server.</summary>
-    public ILanguageModel For(Member member) => new Lent(this, newModel?.Invoke(), () => ClientOf(member));
+    public ILanguageModel For(Member member) => new Lent(this, newModel?.Invoke(), () => ClientOf(member), mayUseKey: true);
 
-    /// <summary>For an investigation of the hub about one server, such as why its website cannot be reached from outside.</summary>
+    /// <summary>For an investigation of the hub about one server, such as why its website cannot be reached from outside. It never uses the key of the client,
+    /// because the hub can look at other servers for it.</summary>
     /// <returns>Null when it is about no server of a client.</returns>
-    public ILanguageModel? ForProblem(string server) => hub.Find(server) is { } member && hub.ClientOf(server).Length > 0 ? new Lent(this, _forHub.Value, () => ClientOf(member)) : null;
+    public ILanguageModel? ForProblem(string server) => hub.Find(server) is { } member && hub.ClientOf(server).Length > 0 ? new Lent(this, _forHub.Value, () => ClientOf(member), mayUseKey: false) : null;
 
     /// <returns>Null: it belongs to the team.</returns>
     private Client? ClientOf(Member member)
@@ -39,21 +41,48 @@ public sealed class ClientAi(Hub hub, ClientBook clients, ClientUse use, AiCount
         return id.Length == 0 ? null : clients.Find(id) ?? throw new NoAiException("This server belongs to a client that the hub does not know, so it gets no AI.");
     }
 
-    private sealed class Lent(ClientAi ai, ILanguageModel? model, Func<Client?> clientNow) : ILanguageModel
+    private sealed class Lent(ClientAi ai, ILanguageModel? model, Func<Client?> clientNow, bool mayUseKey) : ILanguageModel
     {
-        public int ContextTokens => model?.ContextTokens ?? 0;
+        public ILanguageModel? OwnOf(Client? client) => mayUseKey && client is not null ? ai._keys.ModelOf(client.Id) : null;
 
-        public Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation) =>
-            model is null ? throw new NoAiException("The hub has no LLM. Choose one in the settings of the hub, or one for this server.") : ai.AnswerAsync(model, clientNow, request, cancellation);
+        // What was set for the model of the hub says nothing about another one.
+        public int ContextTokens => model is null || OwnNow() is not null ? 0 : model.ContextTokens;
+
+        private ILanguageModel? OwnNow()
+        {
+            try
+            {
+                return OwnOf(clientNow());
+            }
+            catch (NoAiException)
+            {
+                return null;
+            }
+        }
+
+        public async Task<LlmAnswer> AnswerAsync(LlmRequest request, CancellationToken cancellation)
+        {
+            // It does not wait for others, and others do not wait for it.
+            if (OwnOf(clientNow()) is { } own) return await own.AnswerAsync(request, cancellation);
+            return model is null ? throw new NoAiException("The hub has no LLM. Choose one in the settings of the hub, or one for this server.") : await ai.AnswerAsync(model, clientNow, OwnOf, request, cancellation);
+        }
     }
 
-    private async Task<LlmAnswer> AnswerAsync(ILanguageModel model, Func<Client?> clientNow, LlmRequest request, CancellationToken cancellation)
+    private readonly AiKeys _keys = keys;
+
+    /// <summary>What the pages of a server say about its AI.</summary>
+    /// <param name="ofHub">When it is the one of the hub.</param>
+    public string DescriptionFor(Member member, string ofHub) => hub.ClientOf(member.Name) is { Length: > 0 } id && _keys.Of(id) is not null ? _keys.Description : ofHub;
+
+    private async Task<LlmAnswer> AnswerAsync(ILanguageModel model, Func<Client?> clientNow, Func<Client?, ILanguageModel?> ownOf, LlmRequest request, CancellationToken cancellation)
     {
         await turn.WaitAsync(cancellation);
         try
         {
             // Only now, because everything may have changed while it waited.
-            return clientNow() is { } client ? await CountAsync(model, client, request, cancellation) : await model.AnswerAsync(request, cancellation);
+            var client = clientNow();
+            if (ownOf(client) is { } own) return await own.AnswerAsync(request, cancellation);
+            return client is null ? await model.AnswerAsync(request, cancellation) : await CountAsync(model, client, request, cancellation);
         }
         finally
         {

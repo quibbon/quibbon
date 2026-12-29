@@ -13,6 +13,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quibbon.Accounts;
 using Quibbon.Fleet;
@@ -27,9 +28,28 @@ public partial class FleetTests
     private static readonly string[] ForStrangers = ["/api/client/invited", "/api/client/join", "/api/client/ask", "/api/client/sign-in"];
 
     private readonly PushReceiver _pushes = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _logged = new();
+
+    /// <summary>Keeps every line of every log, to search for what must not be there.</summary>
+    private sealed class Logged(System.Collections.Concurrent.ConcurrentQueue<string> lines) : ILoggerProvider, ILogger
+    {
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => lines.Enqueue($"{formatter(state, exception)} {exception}");
+        public void Dispose()
+        {
+        }
+    }
+
 
     [OneTimeTearDown]
-    public void EndPushes() => _pushes.Dispose();
+    public void EndPushes()
+    {
+        _pushes.Dispose();
+        Anthropic.Dispose();
+        _keys?.Dispose();
+    }
 
     private sealed record Care(string Dashboard, Hub Hub, Client Miller, Client Jones, ClientApp App, Settings Settings, int Port);
 
@@ -58,7 +78,7 @@ public partial class FleetTests
         var services = _running.OfType<WebApplication>().Single().Services;
         var alerts = new ClientAlerts(settings, services.GetRequiredService<Hub>(), Clients, Accounts, new WebPush(WebPush.LoadOrCreateKey(Path.Combine(_folder.Path, "client-push-key.pem")), new HttpClient(_pushes, disposeHandler: false), settings.ClientAccess.Url, _clock),
             Path.Combine(_folder.Path, "client-alerts.json"), _clock, NullLogger<ClientAlerts>.Instance) { Waits = [] };
-        var app = new ClientApp(settings, Accounts, Clients, _folder.Path, alerts, services, _clock, NullLogger<ClientApp>.Instance);
+        var app = new ClientApp(settings, Accounts, Clients, _folder.Path, alerts, Keys, services, _clock, services.GetRequiredService<ILogger<ClientApp>>());
         await app.StartAsync(default);
         _running.Insert(0, app);
         return app;
@@ -120,6 +140,16 @@ public partial class FleetTests
             var allowed = await PostAsync("/api/me/passkeys/confirm", await SignAsync(await PostAsync("/api/me/passkeys/ask")));
             return allowed.IsSuccessStatusCode ? await PostAsync("/api/me/passkeys/add", await MakeAsync(allowed, key, "", name)) : allowed;
         }
+
+        /// <param name="asRemoval">Signs for removing one instead.</param>
+        public async Task<HttpResponseMessage> SetAiKeyAsync(string value, Passkey? key = null, bool asRemoval = false)
+        {
+            var body = JsonSerializer.SerializeToNode(await SignAsync(await PostAsync("/api/me/ai-key/ask", new { remove = asRemoval }), key))!;
+            body["key"] = value;
+            return await PostAsync("/api/me/ai-key", body);
+        }
+
+        public async Task<HttpResponseMessage> RemoveAiKeyAsync(bool asRemoval = true) => await PostAsync("/api/me/ai-key/remove", await SignAsync(await PostAsync("/api/me/ai-key/ask", new { remove = asRemoval })));
 
         /// <param name="signedFor">Another browser than the one that is sent.</param>
         public async Task<HttpResponseMessage> AlertAsync(PushAddress address, Passkey? key = null, string? signedFor = null)
@@ -231,6 +261,73 @@ public partial class FleetTests
         Assert.That(await mia.LookAsync(), Is.EqualTo(HttpStatusCode.OK));
     }
 
+    /// <summary>A sign-in alone is not enough, and neither is a signature for something else.</summary>
+    [Test]
+    public async Task Somebody_of_a_client_sets_its_AI_key_with_a_passkey_and_it_never_comes_out_again()
+    {
+        var care = await OpenForClientsAsync();
+        using var mia = await JoinAsync(care, "mia", care.Miller);
+        using var jo = await JoinAsync(care, "jo", care.Jones);
+        using var owner = await SignInWithTokenAsync(care.Dashboard);
+        using var other = new Visitor.Passkey();
+        var (secret, second, wrong) = (AnthropicReceiver.Key('m'), AnthropicReceiver.Key('n'), AnthropicReceiver.Key('w'));
+        var answers = new StringBuilder();
+        async Task<HttpStatusCode> StatusOf(Task<HttpResponseMessage> asked)
+        {
+            using var response = await asked;
+            answers.AppendLine(response.Headers.ToString()).AppendLine(await response.Content.ReadAsStringAsync());
+            return response.StatusCode;
+        }
+
+        Assert.That(await StatusOf(mia.PostAsync("/api/me/ai-key", new { key = secret })), Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await StatusOf(mia.SetAiKeyAsync(secret, other)), Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await StatusOf(mia.SetAiKeyAsync(secret, asRemoval: true)), Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await StatusOf(mia.SetAiKeyAsync(secret, jo.Own)), Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((Keys.Of(care.Miller.Id), Anthropic.Asked.Any(a => a.Key == secret)), Is.EqualTo(((AiKeyInfo?)null, false)));
+
+        Assert.That(await StatusOf(mia.SetAiKeyAsync(secret)), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((Keys.Of(care.Miller.Id)!.LastFour, Keys.Of(care.Jones.Id)), Is.EqualTo(("mmmm", (AiKeyInfo?)null)));
+        Assert.That((string)(await (await mia.GetAsync("/api/servers")).Content.ReadFromJsonAsync<JsonNode>())!["me"]!["aiKey"]!["lastFour"]!, Is.EqualTo("mmmm"));
+        Assert.That((await (await jo.GetAsync("/api/servers")).Content.ReadFromJsonAsync<JsonNode>())!["me"]!["aiKey"], Is.Null);
+
+        // Anthropic refuses it, and says it back.
+        (Anthropic.Status, Anthropic.Answer) = (HttpStatusCode.BadRequest, wrong);
+        try
+        {
+            Assert.That(await StatusOf(mia.SetAiKeyAsync(wrong)), Is.EqualTo(HttpStatusCode.BadRequest));
+        }
+        finally
+        {
+            (Anthropic.Status, Anthropic.Answer) = (HttpStatusCode.OK, AnthropicReceiver.Good);
+        }
+
+        Assert.That(await StatusOf(mia.RemoveAiKeyAsync(asRemoval: false)), Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await StatusOf(mia.RemoveAiKeyAsync()), Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That(Keys.Of(care.Miller.Id), Is.Null);
+        Assert.That(await StatusOf(jo.RemoveAiKeyAsync()), Is.EqualTo(HttpStatusCode.NotFound));
+
+        // An administrator can do the same on the dashboard, and an operator cannot.
+        Assert.That(await StatusOf(owner.PostAsJsonAsync($"/api/clients/{care.Miller.Id}/ai-key", new { key = secret })), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await StatusOf(owner.PostAsJsonAsync($"/api/clients/{care.Jones.Id}/ai-key", new { key = second })), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await StatusOf(owner.PostAsJsonAsync("/api/clients/0123/ai-key", new { key = second })), Is.EqualTo(HttpStatusCode.NotFound));
+        await StatusOf(owner.PostAsJsonAsync($"/api/clients/{care.Miller.Id}/limits", new { }));
+
+        // Now everything that anybody can read is searched for the keys.
+        foreach (var path in new[] { "/api/servers", "/api/accounts", "/api/me", "/api/servers/bikes/state", "/api/servers/local/state", "/api/week" }) await StatusOf(owner.GetAsync(path));
+        foreach (var path in new[] { "/api/servers", "/api/servers/bikes/state", "/api/me/passkeys", "/api/me/alerts" }) await StatusOf(mia.GetAsync(path));
+        var kept = Path.Combine(_folder.Path, "client-ai-keys.json");
+        Assert.That(await File.ReadAllTextAsync(kept), Does.Contain(secret).And.Contain(second), "they are kept there");
+        foreach (var hidden in new[] { secret, second, wrong })
+        {
+            Assert.That(answers.ToString(), Does.Not.Contain(hidden));
+            Assert.That(string.Join('\n', _announced.Texts.Concat(_logged)), Does.Not.Contain(hidden));
+            foreach (var file in Directory.EnumerateFiles(_folder.Path, "*", SearchOption.AllDirectories).Where(f => f != kept)) Assert.That(await File.ReadAllTextAsync(file), Does.Not.Contain(hidden), file);
+        }
+
+        Assert.That(AuditText, Does.Contain("client_ai_key\"").And.Contain("client_ai_key_removed").And.Contain("mmmm"));
+        Assert.That((Keys.Remove(care.Miller.Id), Keys.Remove(care.Jones.Id)), Is.EqualTo((true, true)));
+    }
+
     /// <summary>All routes, tried one by one, so that a new one cannot be forgotten.</summary>
     [Test]
     public async Task Every_route_for_clients_is_closed_to_strangers_and_shows_nothing_of_others()
@@ -242,7 +339,9 @@ public partial class FleetTests
             .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => $"{m} /{e.RoutePattern.RawText!.Trim('/')}")).Where(r => r.Contains("/api/", StringComparison.Ordinal)).ToList();
         string[] ofServers = ["GET /api/servers/{server}/state", "GET /api/servers/{server}/trends", "GET /api/servers/{server}/timeline", "GET /api/servers/{server}/incidents/{id}", "POST /api/servers/{server}/incidents", "POST /api/servers/{server}/incidents/{id}/messages"];
         string[] own = ["POST /api/logout", "GET /api/servers", "GET /api/me/passkeys", "POST /api/me/passkeys/ask", "POST /api/me/passkeys/confirm", "POST /api/me/passkeys/add", "POST /api/me/passkeys/{id}/remove",
-            "GET /api/me/alerts", "POST /api/me/alerts/mail", "POST /api/me/alerts/browser", "POST /api/me/alerts/browser/is", "POST /api/me/alerts/browser/ask", "POST /api/me/alerts/browser/off", "POST /api/me/alerts/test"];
+            "GET /api/me/alerts", "POST /api/me/alerts/mail", "POST /api/me/alerts/browser", "POST /api/me/alerts/browser/is", "POST /api/me/alerts/browser/ask", "POST /api/me/alerts/browser/off", "POST /api/me/alerts/test",
+            // The only one that changes something for the whole client.
+            "POST /api/me/ai-key/ask", "POST /api/me/ai-key", "POST /api/me/ai-key/remove"];
         Assert.That(routes, Is.EquivalentTo(ofServers.Concat(own).Concat(ForStrangers.Select(r => $"POST {r}"))), "Nothing else exists here. Whoever adds a route thinks about strangers first.");
 
         static async Task<(HttpStatusCode Status, string Text)> TryAsync(Visitor who, string route, string server)

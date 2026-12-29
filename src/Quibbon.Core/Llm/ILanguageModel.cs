@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json.Nodes;
 
 namespace Quibbon.Llm;
@@ -27,6 +28,12 @@ public class LlmException(string message) : Exception(message)
 {
     /// <summary>What it used all the same, if the model server said so.</summary>
     public TokenUse? Use { get; init; }
+
+    /// <summary>The model server cannot be reached. The message can name addresses in the network of this server.</summary>
+    public bool IsConnection { get; init; }
+
+    /// <summary>With which status the model server refused, if it did.</summary>
+    public HttpStatusCode? Status { get; init; }
 
     /// <summary>The model certainly did not begin to work on the question.</summary>
     public bool IsFree { get; init; }

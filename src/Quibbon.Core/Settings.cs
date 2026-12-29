@@ -154,6 +154,9 @@ public sealed class HubSettings
     /// <summary>How the use of the LLM is counted for the monthly amount of a client.</summary>
     public AiCounting AiCounting { get; set; } = new();
 
+    /// <summary>The model for clients with an API key of their own. Empty: the one in <c>llm.model</c> when the hub uses the API of Anthropic too, or else <see cref="LlmSettings.UsualClaude"/>.</summary>
+    public string ClientKeyModel { get; set; } = "";
+
     /// <summary>Whether the hub visits the websites of its servers, to find out whether they work for visitors.</summary>
     public bool CheckWebsites { get; set; } = true;
 
@@ -558,6 +561,9 @@ public sealed class WebsiteSettings
 
 public sealed class LlmSettings
 {
+    /// <summary>The model of Anthropic when nobody chose one.</summary>
+    public const string UsualClaude = "claude-haiku-5-5";
+
     /// <summary>One of <c>openai</c> (any OpenAI-compatible URL, local or remote), <c>claude</c> (Anthropic API), <c>claude-cli</c>, <c>codex-cli</c>,
     /// <c>hub</c> (the LLM of the hub), <c>none</c>. Empty: <see cref="Settings.LlmProvider"/> decides.</summary>
     public string Provider { get; set; } = "";

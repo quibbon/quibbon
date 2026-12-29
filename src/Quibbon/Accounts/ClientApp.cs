@@ -13,7 +13,7 @@ namespace Quibbon.Accounts;
 /// else, so there is no password or token to guess. They only look, and only at the servers of their client. The team, its phones and the token
 /// cannot sign in here, so a sign-in that somebody stole never reaches more than that.
 /// </summary>
-public sealed class ClientApp(Settings settings, AccountBook book, ClientBook clients, string dataPath, ClientAlerts alerts, IServiceProvider main, TimeProvider clock, ILogger<ClientApp> logger)
+public sealed class ClientApp(Settings settings, AccountBook book, ClientBook clients, string dataPath, ClientAlerts alerts, AiKeys aiKeys, IServiceProvider main, TimeProvider clock, ILogger<ClientApp> logger)
     : Entrance(settings, settings.ClientAccess, new EntranceKind("quibbon-clients", "clients", "client-keys", TimeSpan.FromHours(24)), dataPath, main, clock, logger)
 {
     private const string PasskeyId = "passkey", SignIn = "sign in";
@@ -29,6 +29,10 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     private sealed record Change(string? Remove);
 
     private sealed record Switch(bool On);
+
+    private sealed record KeyChange(bool Remove);
+
+    private sealed record NewAiKey(string? Key, string? Ticket, string? Credential);
 
     private sealed record Browser(string? Endpoint);
 
@@ -51,7 +55,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     protected override string MorePolicy => InstallablePolicy;
 
     /// <summary>For <see cref="AccountPages.Me"/>.</summary>
-    protected override void AddTo(IServiceCollection services) => services.AddSingleton(book);
+    protected override void AddTo(IServiceCollection services) => services.AddSingleton(book).AddSingleton(aiKeys);
 
     /// <summary>A sign-in ends with its account, with its client, with a new code, and with the passkey it began with.</summary>
     protected override ClaimsPrincipal? Current(ClaimsPrincipal user) =>
@@ -76,6 +80,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         Dashboard.MapReading(api.MapGroup("/servers/{server}"));
         MapPasskeys(api.MapGroup("/me/passkeys").ForClients());
         MapAlerts(api.MapGroup("/me/alerts").ForClients());
+        MapAiKey(api.MapGroup("/me/ai-key").ForClients());
     }
 
     private void MapSignIn(RouteGroupBuilder api)
@@ -191,6 +196,32 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         }).Needs(Role.Viewer);
         api.MapPost("/test", async Task<IResult> (Nothing _, HttpContext context) => await TryAsync(async () =>
             await alerts.TestAsync(Of(context).Id, context.RequestAborted) is { } failed ? Problem(failed, 409) : TypedResults.NoContent())).Needs(Role.Viewer);
+    }
+
+    /// <summary>The only thing here that changes something for the whole client. Each time, a passkey signs for it. A key goes in and never comes out.</summary>
+    private void MapAiKey(RouteGroupBuilder api)
+    {
+        const string Set = "ai key", Remove = "no ai key";
+        api.MapPost("/ask", async Task<IResult> (KeyChange wanted, HttpContext context) => Of(context) is var me ? Json(await _keys.AskAsync(Purpose(wanted.Remove ? Remove : Set, me, me.Client), me, context)) : null!).Needs(Role.Viewer);
+        api.MapPost("", async Task<IResult> (NewAiKey wanted, HttpContext context) => await TryAsync(async () =>
+        {
+            var me = Of(context);
+            if (!await IsMeAsync(Purpose(Set, me, me.Client), wanted.Ticket, wanted.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
+            // Whoever was removed while Anthropic answered changes nothing any more.
+            var key = await aiKeys.SetAsync(me.Client, wanted.Key ?? "", () => _people.Find(me.Id) is { } now && now.Stamp == me.Stamp && now.Client == me.Client, context.RequestAborted);
+            Main.GetService<AuditLog>()?.Write("client_ai_key", new { id = me.Client, name = ClientOf(me), key.LastFour, by = me.Name, from = AddressOf(context) });
+            Tell("🟠", $"{me.Name} of the client {ClientOf(me)} set an AI key, from {AddressOf(context)}. The servers of this client use it now, and not the AI of the hub.");
+            return Json(key);
+        })).Needs(Role.Viewer);
+        api.MapPost("/remove", async Task<IResult> (Answered answer, HttpContext context) =>
+        {
+            var me = Of(context);
+            if (!await IsMeAsync(Purpose(Remove, me, me.Client), answer.Ticket, answer.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
+            if (!aiKeys.Remove(me.Client)) return TypedResults.NotFound();
+            Main.GetService<AuditLog>()?.Write("client_ai_key_removed", new { id = me.Client, name = ClientOf(me), by = me.Name, from = AddressOf(context) });
+            Tell("🟠", $"{me.Name} of the client {ClientOf(me)} removed its AI key, from {AddressOf(context)}. The servers of this client use the AI of the hub again.");
+            return TypedResults.NoContent();
+        }).Needs(Role.Viewer);
     }
 
     private void RecordAlerts(Account me, string what, HttpContext context) => Main.GetService<AuditLog>()?.Write("client_alerts", new { me.Name, client = ClientOf(me), what, from = AddressOf(context) });

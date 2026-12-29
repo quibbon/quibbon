@@ -15,6 +15,7 @@
   import ClientLimits from '../dialogs/ClientLimits.svelte';
   import EditClient from '../dialogs/EditClient.svelte';
   import EditEmail from '../dialogs/EditEmail.svelte';
+  import SetAiKey from '../dialogs/SetAiKey.svelte';
   import ChangePassword from '../dialogs/ChangePassword.svelte';
   let all = $state.raw<People | null>(null), problem = $state('');
   async function read() {
@@ -39,6 +40,17 @@
     await read();
   }
   const clientOf = (a: Account) => a.client ? all?.clients?.find(c => c.id === a.client)?.name ?? 'A client that is gone' : '';
+  const setKey = (c: Client) => open(SetAiKey, { whose: `the servers of ${c.name}`, keep: async (key: string) => {
+    const response = await call(`/clients/${c.id}/ai-key`, { key });
+    if (!response.ok) throw new Error(await message(response));
+    await read();
+  } });
+  async function removeKey(c: Client) {
+    if (!await ask(`Remove the AI key of ${c.name}?`, 'Its servers use the AI of the hub again, up to the monthly amount of this client. Nobody can bring the key back from here.', 'Remove', true)) return;
+    const response = await call(`/clients/${c.id}/ai-key/remove`, {}).catch(() => null);
+    if (!response?.ok) tell(response ? await message(response) : noAnswer, true);
+    await read();
+  }
   const aiOf = (use: AiUse) => use.amount === 0 ? 'none from the hub' : use.amount != null ? `${use.percent}% of ${millions(use.amount)} million tokens used, until ${day(use.resetsOn)}` : `${millions(use.counted)} million tokens used this month, no limit`;
   const peopleOf = (c: Client) => (all?.accounts ?? []).filter(a => a.client === c.id).map(a => a.name);
   async function invite(a: Account) {
@@ -74,8 +86,8 @@
     <dl class="facts">{#each Object.values(roles) as r (r.name)}<dt><b>{r.name}</b></dt><dd>{r.text}</dd>{/each}</dl></div></section>
   {#if all?.clients}<section class="card"><header><h2>Clients</h2><button type="button" class="small" onclick={() => edit(null)}>Add a client</button></header><div class="body">
     {#if all.clients.length === 0}<p class="quiet">If you look after servers of other companies, add them here. The people of a client see only its servers, and can only look.</p>{:else}
-      <ul class="items">{#each all.clients as c (c.id)}<li><div><b>{c.name}</b><p class="quiet">Servers{c.mostServers != null ? ` (${c.servers.length} of ${c.mostServers} at most)` : ''}: {c.servers.map(nameOf).join(', ') || 'none'}</p><p class="quiet">People: {peopleOf(c).join(', ') || 'none'}</p>{#if c.ai && (c.ai.amount != null || c.ai.counted > 0)}<p class={c.ai.amount && c.ai.percent! >= 80 ? 'warn' : 'quiet'}>AI: {aiOf(c.ai)}</p>{/if}</div>
-        <div class="row"><button type="button" class="small" onclick={() => edit(c)}>Change</button><Menu label="More for {c.name}" items={[{ text: 'Limits', run: () => { open(ClientLimits, { client: c, done: read }); } }, { text: 'Add a person', run: () => add(c.id) }, { text: 'Remove', run: () => removeClient(c), isDangerous: true }]} /></div></li>{/each}</ul>
+      <ul class="items">{#each all.clients as c (c.id)}<li><div><b>{c.name}</b><p class="quiet">Servers{c.mostServers != null ? ` (${c.servers.length} of ${c.mostServers} at most)` : ''}: {c.servers.map(nameOf).join(', ') || 'none'}</p><p class="quiet">People: {peopleOf(c).join(', ') || 'none'}</p>{#if c.aiKey}<p class="quiet">AI: its own key, which ends with {c.aiKey.lastFour}</p>{#if c.aiKey.problem}<p class="bad">The key does not work. {c.aiKey.problem}</p>{/if}{:else if c.ai && (c.ai.amount != null || c.ai.counted > 0)}<p class={c.ai.amount && c.ai.percent! >= 80 ? 'warn' : 'quiet'}>AI: {aiOf(c.ai)}</p>{/if}</div>
+        <div class="row"><button type="button" class="small" onclick={() => edit(c)}>Change</button><Menu label="More for {c.name}" items={[{ text: 'Limits', run: () => { open(ClientLimits, { client: c, done: read }); } }, { text: c.aiKey ? 'Set another AI key' : 'Set an own AI key', run: () => { setKey(c); } }, ...(c.aiKey ? [{ text: 'Remove the AI key', run: () => removeKey(c) }] : []), { text: 'Add a person', run: () => add(c.id) }, { text: 'Remove', run: () => removeClient(c), isDangerous: true }]} /></div></li>{/each}</ul>
       <p class="quiet">The people of a client see only its servers, and can only look. Accounts without a client belong to your team and see all servers.</p>{/if}
     {#if all.entrance}<p class="quiet">They sign in with a passkey at <b>{all.entrance}</b>.</p>{/if}</div></section>{/if}
   {#if all && (all.phones.length > 0 || all.telegram)}<section class="card"><header><h2>Phones and Telegram</h2></header><div class="body"><ul class="items">
