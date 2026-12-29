@@ -601,7 +601,8 @@ If you look after servers of other companies, add each company as a client on th
 - **They see everything about their servers:** also older problems, log lines, the answers of the AI, notes, and who of your team approved what.
 - **They learn nothing of the rest:** no other server or client, not the server of the hub, no questions about all servers, no weekly summary, and no list of status pages.
 - **Their own servers go on as before.** Your team approves the fixes. When the AI looks at one server of a client, it gets no results from servers of another client.
-- **Alerts go to your team only.** The phone app works for clients, without alerts.
+- **They can hear about their own servers,** by e-mail and as notifications in the browser: when a server is offline or back, and when a problem waits for approval, needs a person or is closed. Each person
+  switches this on for themselves. It comes with the address on the internet below. All other alerts go to your team only.
 - **They can have an address on the internet,** where they sign in with a passkey and without a password. [It is separate from your dashboard](docs/install.md#open-an-address-for-clients), which stays closed.
 
 ## On your phone

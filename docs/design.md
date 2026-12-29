@@ -297,7 +297,8 @@ limits for each network, TLS only for the right name, the check of the origin, a
   The hub keeps public keys only, in `accounts.clients.json`.
 - **The first passkey comes with the invitation.** The code is used up in the same step that keeps the passkey, so one link makes one passkey, and a failed try can be repeated. A new code ends
   everything from before.
-- **A sign-in alone changes nothing.** Each passkey that is added or removed is signed with one that is there. The question for it belongs to this account and this change, works once and for two minutes.
+- **A sign-in alone changes nothing that lasts.** Each passkey that is added or removed, and each browser that is to get alerts, is signed with a passkey that is there. The question for it belongs to this
+  account and this change, works once and for two minutes. Without one, a person can only switch alerts off, or e-mails on, which go to an address that an administrator wrote.
 - **A sign-in is checked for each request:** that the account and its client are there, that no new code was made, and that the passkey it began with was not removed. It ends after a day.
 - **It says little.** A passkey that nobody knows, one that was removed and a wrong signature get the same answer, and the question to sign in names nobody.
 - **It ends TLS itself.** So the address of a caller is the real one, and no header of a proxy has to be believed.
@@ -305,6 +306,21 @@ limits for each network, TLS only for the right name, the check of the origin, a
   port and passes it to the service. The alternative, the capability `CAP_NET_BIND_SERVICE`, would be good for every low port, and the limit that systemd has for that does not work on every
   distribution. The service keeps its empty set of capabilities, and what it starts does not inherit the socket. When Quibbon stops, the port closes too.
 - **You hear of each new passkey** on all channels. The audit log also has the sign-ins.
+
+## Alerts for clients
+
+`ClientAlerts` is the only place that decides who of a client hears what.
+
+- **It is not one of the channels of the team.** Those carry texts about the whole hub, so none of them may reach a client. `ClientAlerts` compares the servers of each client with what the client was told, and
+  has words of its own (`ClientWords`), with the name of the server, the title of the problem, its state, the time and a link. Quibbon gives the mail server the name of the address for clients, and not that of the hub.
+- **It decides when it sends.** A message holds the client and the key of the server. Right before each try, the server must still be with this client under this key, and the person must still belong to it
+  and want alerts this way. So what waited while a server or a person went away is dropped.
+- **Once, also after a restart.** `client-alerts.json` holds what each client knows of each server, and is written before anything is sent. What is open when a server comes to a client counts as known.
+- **One line for each person and way.** A mailbox that does not answer holds up only its own line. A client has at most four messages on their way at a time. The limit of 20 in an hour counts what is sent, so a
+  mail server that comes back does not bring everything at once. A server that comes and goes is reported as offline at most every 30 minutes.
+- **A title is not trusted.** It comes from a server, so it becomes one line without control characters, and is cut. An address for e-mail is one plain address, and each mail has one receiver.
+- **A browser belongs to a passkey.** Its address is kept with the passkey of the sign-in that added it, and goes with it, with a new invitation and with the account. A browser belongs to one person at a time. The key
+  that signs the notifications is another one than for the phones of the team.
 
 ## Taken over
 
