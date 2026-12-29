@@ -177,12 +177,13 @@ It is best to do this on a hub that you use for clients only, without servers of
 examples, the address is `care.example.com`. Choose the name well: passkeys belong to it, so with another name everybody needs a new link.
 
 1. **DNS.** Add an A record for `care.example.com` with the public address of the hub. Add an AAAA record only if IPv6 works there too.
-2. **Firewall.** Open TCP port 5444 for the clients, and port 80 for the certificate, also in the firewall of the provider if there is one. Use a port above 1023, because Quibbon has no
-   rights for the lower ones. Leave the port of the dashboard, 5088, closed. Examples for Linux and for Windows:
+2. **Firewall.** Open TCP port 443 for the clients, and port 80 for the certificate, also in the firewall of the provider if there is one. Leave the port of the dashboard, 5088, closed. Examples
+   for Linux and for Windows:
    ```
-   sudo ufw allow 5444/tcp
-   New-NetFirewallRule -DisplayName quibbon-clients -Direction Inbound -Protocol TCP -LocalPort 5444 -Action Allow
+   sudo ufw allow 443/tcp
+   New-NetFirewallRule -DisplayName quibbon-clients -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow
    ```
+   If a web server on the hub already uses port 443, take another one, such as 5444, here and in the address in step 4. The people of your clients do not have to type it, because it is in their link.
 3. **Certificate.** certbot gets it, and renews it by itself. After each time it copies the files to where Quibbon may read them:
    ```
    sudo apt install certbot
@@ -191,15 +192,18 @@ examples, the address is `care.example.com`. Choose the name well: passkeys belo
    If a web server already uses port 80, use `--nginx`, `--apache` or `--webroot` in place of `--standalone`. Quibbon reads a renewed certificate by itself, and tells you if one is about to end.
 4. **Settings.** Run `sudo quibbon edit` and add this above `"telegram"`. The hub needs `"hub": { "enabled": true }` too:
    ```json
-   "clientAccess": { "url": "https://care.example.com:5444", "certificate": "/etc/quibbon/clients.crt", "key": "/etc/quibbon/clients.key" },
+   "clientAccess": { "url": "https://care.example.com", "certificate": "/etc/quibbon/clients.crt", "key": "/etc/quibbon/clients.key" },
    ```
    Do not put a web server or another proxy in front. Quibbon answers the callers itself, and counts the attempts of each network.
-5. **Check.** `sudo quibbon check` tells whether the certificate fits.
+   When you save, Quibbon checks the settings and restarts. If another program has the port, it names that program and goes on with the settings from before.
+5. **Check.** `sudo quibbon check` tells whether the certificate fits, and whether the address answers on the hub. Then open it on a phone without your Wi-Fi, to see that the firewalls let it through.
 6. **Invite somebody.** Under "People", add a person to a client, and send them the link that appears. It works once, for three days. They open it, create a passkey on their device, and are signed in.
    You get a message when they did.
 
 Good to know:
 
+- **A port below 1024** on Linux is opened by systemd, which hands this one port to Quibbon. The service gets no right for it. `quibbon edit`, `quibbon restart` and an update set this up, and take it away
+  when `clientAccess` is gone or has a higher port. So after a change by hand, use `sudo quibbon restart` and not `systemctl restart quibbon`.
 - **A second passkey** is a good idea, for example on the phone. Each person adds and removes their own under "Your account", at most 10, and confirms each change with a passkey they have.
 - **If somebody loses the device,** choose "Lost passkey" in the menu beside the person. All their passkeys and sign-ins end at once, and you get a new link for them.
 - **A sign-in lasts a day,** also when it is used all the time.

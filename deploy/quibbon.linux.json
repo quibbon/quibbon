@@ -124,7 +124,7 @@
   // "phone": { "url": "https://sre.example.com:5443", "certificate": "/etc/quibbon/phone.crt", "key": "/etc/quibbon/phone.key", "public": false },
 
   // An address on the internet where the people of your clients see their servers, with a passkey. Only on a hub; docs/install.md has the steps.
-  // "clientAccess": { "url": "https://care.example.com:5444", "certificate": "/etc/quibbon/clients.crt", "key": "/etc/quibbon/clients.key" },
+  // "clientAccess": { "url": "https://care.example.com", "certificate": "/etc/quibbon/clients.crt", "key": "/etc/quibbon/clients.key" },
 
   // A terminal on the dashboard, for you and never for the AI. It opens as this account, asks for its password, and needs sudo for the rest.
   "terminal": { "enabled": false, "account": "", "askPassword": true, "idleMinutes": 30 },

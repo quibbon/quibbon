@@ -301,6 +301,9 @@ limits for each network, TLS only for the right name, the check of the origin, a
 - **A sign-in is checked for each request:** that the account and its client are there, that no new code was made, and that the passkey it began with was not removed. It ends after a day.
 - **It says little.** A passkey that nobody knows, one that was removed and a wrong signature get the same answer, and the question to sign in names nobody.
 - **It ends TLS itself.** So the address of a caller is the real one, and no header of a proxy has to be believed.
+- **Port 443 without a right for it.** On Linux, only root may open a port below 1024. For such an address, `install.sh` and `quibbon restart` write a socket for systemd (`client-port.sh`), which opens this one
+  port and passes it to the service. The alternative, the capability `CAP_NET_BIND_SERVICE`, would be good for every low port, and the limit that systemd has for that does not work on every
+  distribution. The service keeps its empty set of capabilities, and what it starts does not inherit the socket. When Quibbon stops, the port closes too.
 - **You hear of each new passkey** on all channels. The audit log also has the sign-ins.
 
 ## Taken over
