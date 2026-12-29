@@ -320,6 +320,9 @@ if (settings.Phone.Enabled)
     services.AddSingleton(p => new PhoneApp(settings, p.GetRequiredService<PhoneBook>(), p.GetRequiredService<WebPush>(), data, p, TimeProvider.System, p.GetRequiredService<ILogger<PhoneApp>>())).AddHostedService(p => p.GetRequiredService<PhoneApp>());
 }
 
+if (settings.ClientAccess.Enabled)
+    services.AddSingleton(p => new ClientApp(settings, accounts, p.GetRequiredService<ClientBook>(), data, p, TimeProvider.System, p.GetRequiredService<ILogger<ClientApp>>())).AddHostedService(p => p.GetRequiredService<ClientApp>());
+
 void AddChannel(Func<IServiceProvider, AlertChannel> create)
 {
     // There can be several of the same type, so each is made once and registered under all its roles.

@@ -84,9 +84,11 @@ internal static class AccountPages
         var accounts = api.MapGroup("/accounts");
         accounts.MapGet("", (HttpContext context, Settings settings) => Json(new
         {
-            Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id }),
+            Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, Passkeys = a.Passkeys.Count, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id }),
             // Null when this is no hub.
             Clients = clients?.All.Select(c => new { c.Id, c.Name, Servers = hub!.MembersOf(c.Id).Select(m => m.Name) }),
+            // Where the people of clients sign in. Empty: on this dashboard.
+            Entrance = settings.ClientAccess.Enabled ? settings.ClientAccess.Url.TrimEnd('/') : "",
             // The other ways in, which only the settings on the server change.
             Phones = settings.Phone.Enabled ? settings.Phones.Select(p => new { p.Name, HasOwner = p.Account.Length > 0, Owner = book.Find(p.Account)?.Name }) : [],
             Telegram = settings.Telegram.Enabled ? new { HasOwner = settings.Telegram.Account.Length > 0, Owner = book.FindByName(settings.Telegram.Account)?.Name } : null,
@@ -110,7 +112,7 @@ internal static class AccountPages
         {
             if (IsMe(context, id)) return Problem("Change your own password instead.", 409);
             if (book.Invite(id) is not var (account, code)) return TypedResults.NotFound();
-            Changed(context, "account_code", account, $"made a new code for {account.Name}, whose old password no longer works");
+            Changed(context, "account_code", account, $"made a new code for {account.Name}, whose old {(account.Client.Length > 0 ? "password and passkeys no longer work" : "password no longer works")}");
             return Json(new { account.Id, account.Name, Code = code, Until = account.CodeUntil });
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/remove", IResult (string id, Nothing _, HttpContext context) => Try(() =>

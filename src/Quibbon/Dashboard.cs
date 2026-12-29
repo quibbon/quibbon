@@ -29,7 +29,8 @@ public static class DashboardAuth
         return token;
     }
 
-    private const string TokenMark = "token", AccountId = "account", AccountStamp = "stamp";
+    private const string TokenMark = "token";
+    internal const string AccountId = "account", AccountStamp = "stamp";
 
     /// <summary>What the sign-ins of this Quibbon are checked against.</summary>
     private sealed record Keys(string Token, AccountBook? Accounts)

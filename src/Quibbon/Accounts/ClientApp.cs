@@ -1,0 +1,171 @@
+using System.Net;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Quibbon.Entrances;
+using Quibbon.Incidents;
+
+namespace Quibbon.Accounts;
+
+/// <summary>
+/// The dashboard for the people of clients, on an https address of its own that is open to the internet. They sign in with a passkey and with nothing
+/// else, so there is no password or token to guess. They only look, and only at the servers of their client. The team, its phones and the token
+/// cannot sign in here, so a sign-in that somebody stole never reaches more than that.
+/// </summary>
+public sealed class ClientApp(Settings settings, AccountBook book, ClientBook clients, string dataPath, IServiceProvider main, TimeProvider clock, ILogger<ClientApp> logger)
+    : Entrance(settings, settings.ClientAccess, new EntranceKind("quibbon-clients", "clients", "client-keys", TimeSpan.FromHours(24)), dataPath, main, clock, logger)
+{
+    private const string PasskeyId = "passkey", SignIn = "sign in";
+    private const string NoCode = "This link is not good any more. It works once and for three days. Ask for a new one.";
+
+    private sealed record Code(string? Value);
+
+    private sealed record Answered(string? Ticket, string? Credential);
+
+    private sealed record Added(string? Code, string? Ticket, string? Credential, string? Name);
+
+    /// <param name="Remove">The passkey to remove, or nothing to add one.</param>
+    private sealed record Change(string? Remove);
+
+    /// <summary>A request without anything to say.</summary>
+    private sealed record Nothing;
+
+    private readonly ClientPeople _people = new(book, clients);
+    private readonly ClientKeys _keys = new(book, new ClientPeople(book, clients), new Uri(settings.ClientAccess.Url), clock);
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        _keys.Dispose();
+    }
+
+    protected override bool Lets(IPAddress caller) => true;
+
+    /// <summary>For <see cref="AccountPages.Me"/>.</summary>
+    protected override void AddTo(IServiceCollection services) => services.AddSingleton(book);
+
+    /// <summary>A sign-in ends with its account, with its client, with a new code, and with the passkey it began with.</summary>
+    protected override ClaimsPrincipal? Current(ClaimsPrincipal user) =>
+        user.FindFirstValue(DashboardAuth.AccountId) is { } id && _people.Find(id) is { } account && account.Stamp == user.FindFirstValue(DashboardAuth.AccountStamp)
+        && account.Passkeys.FirstOrDefault(p => p.Id == user.FindFirstValue(PasskeyId)) is { } passkey ? PrincipalOf(account, passkey) : null;
+
+    private static ClaimsPrincipal PrincipalOf(Account account, AccountPasskey passkey) => PrincipalOf(account.Name, AccountBook.RoleOfClients,
+        [new Claim(DashboardAuth.AccountId, account.Id), new Claim(DashboardAuth.AccountStamp, account.Stamp), new Claim(PasskeyId, passkey.Id), .. Reach.ClaimsOf(account)]);
+
+    protected override void Map(WebApplication app)
+    {
+        MapPage(app, "client");
+        MapSignIn(app.MapGroup("/api/client").RequireRateLimiting(Strangers));
+        var api = app.MapGroup("/api").RequireAuthorization().CheckRights();
+        api.MapPost("/logout", async (HttpContext context, Nothing _) =>
+        {
+            await context.SignOutAsync();
+            return TypedResults.NoContent();
+        }).Needs(Role.Viewer).ForClients();
+        api.MapGet("/servers", (HttpContext context, IServiceProvider services) => Dashboard.ServersOf(services, "", context)).ForClients();
+        Dashboard.MapReading(api.MapGroup("/servers/{server}"));
+        MapPasskeys(api.MapGroup("/me/passkeys").ForClients());
+    }
+
+    private void MapSignIn(RouteGroupBuilder api)
+    {
+        api.MapPost("/invited", async Task<IResult> (Code code, HttpContext context) =>
+        {
+            if (_people.Invited(code.Value ?? "") is not { } account) return Problem(NoCode, 404);
+            var question = await _keys.AskForNewAsync(First(account), account.Id, account.Name, false, context);
+            return Json(new { account.Name, question.Ticket, question.Options });
+        });
+        api.MapPost("/join", async Task<IResult> (Added wanted, HttpContext context) =>
+        {
+            // Whoever fails here can try again with the same link: only a passkey that is kept uses it up.
+            if (_people.Invited(wanted.Code ?? "") is not { } account || await _keys.NewAsync(First(account), account.Id, wanted.Ticket ?? "", wanted.Credential ?? "", context) is not { } key
+                || book.Join(wanted.Code ?? "", KeptPasskey.From(key), wanted.Name ?? "") is not var (joined, passkey)) return Problem(NoCode, 404);
+            Record("passkey_added", joined, passkey, context);
+            Tell("🟠", $"{joined.Name} of the client {ClientOf(joined)} added a first passkey and can sign in now, from {AddressOf(context)}. If that was not {joined.Name}, remove the account under People.");
+            return await SignInAsync(context, joined, passkey);
+        });
+        // The question names nobody, so it does not tell who has an account. With HttpContext alone, ASP.NET would take this for a handler that writes its answer itself.
+        api.MapPost("/ask", async (Nothing _, HttpContext context) => Json(await _keys.AskAsync(SignIn, null, context)));
+        api.MapPost("/sign-in", async Task<IResult> (Answered answer, HttpContext context) =>
+        {
+            // One answer for a passkey that nobody knows, one that was removed, and a signature that is wrong.
+            if (await _keys.CheckAsync(SignIn, answer.Ticket ?? "", answer.Credential ?? "", context) is not var (account, passkey)) return TypedResults.Unauthorized();
+            book.SignedIn(account.Id);
+            return await SignInAsync(context, account, passkey);
+        });
+
+        // Bound to the code too, so that a question from before a new code is worth nothing.
+        static string First(Account account) => $"join {account.Id} {account.Code}";
+    }
+
+    private async Task<IResult> SignInAsync(HttpContext context, Account account, AccountPasskey passkey)
+    {
+        await SignInAsync(context, PrincipalOf(account, passkey));
+        Record("signed_in", account, passkey, context);
+        Logger.LogInformation("{Name} of a client signed in from {Address}", account.Name, AddressOf(context));
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>The passkeys of the person who is signed in. A sign-in alone changes nothing: each change is signed with a passkey, and the question for it is good for this one change.</summary>
+    private void MapPasskeys(RouteGroupBuilder api)
+    {
+        api.MapGet("", (HttpContext context) => Json(Of(context).Passkeys.Select(p => new { p.Id, p.Name, p.AddedAt, p.LastUsed, IsThis = p.Id == context.User.FindFirstValue(PasskeyId) })));
+        api.MapPost("/ask", async Task<IResult> (Change wanted, HttpContext context) =>
+        {
+            var me = Of(context);
+            if (wanted.Remove is { } id && me.Passkeys.All(p => p.Id != id)) return TypedResults.NotFound();
+            return Json(await _keys.AskAsync(Purpose(wanted.Remove is { } remove ? "remove" : "confirm", me, wanted.Remove ?? ""), me, context));
+        }).Needs(Role.Viewer);
+        api.MapPost("/confirm", async Task<IResult> (Answered answer, HttpContext context) =>
+        {
+            var me = Of(context);
+            if (!await IsMeAsync(Purpose("confirm", me), answer.Ticket, answer.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
+            return Json(await _keys.AskForNewAsync(Purpose("add", me), me.Id, me.Name, true, context));
+        }).Needs(Role.Viewer);
+        api.MapPost("/add", async Task<IResult> (Added wanted, HttpContext context) => await TryAsync(async () =>
+        {
+            var me = Of(context);
+            if (await _keys.NewAsync(Purpose("add", me), me.Id, wanted.Ticket ?? "", wanted.Credential ?? "", context) is not { } key
+                || book.AddPasskey(me.Id, me.Stamp, KeptPasskey.From(key), wanted.Name ?? "") is not { } passkey) return Problem("The passkey was not added. Try again.", 409);
+            Record("passkey_added", me, passkey, context);
+            Tell("🟠", $"{me.Name} of the client {ClientOf(me)} added another passkey, from {AddressOf(context)}. If that was not {me.Name}, make a new code for the account under People, which ends all its passkeys.");
+            return TypedResults.NoContent();
+        })).Needs(Role.Viewer);
+        api.MapPost("/{id}/remove", async Task<IResult> (string id, Answered answer, HttpContext context) => await TryAsync(async () =>
+        {
+            var me = Of(context);
+            if (!await IsMeAsync(Purpose("remove", me, id), answer.Ticket, answer.Credential, me, context)) return Problem("That was not one of your passkeys.", 403);
+            if (book.RemovePasskey(me.Id, id) is not { } passkey) return TypedResults.NotFound();
+            Record("passkey_removed", me, passkey, context);
+            return TypedResults.NoContent();
+        })).Needs(Role.Viewer);
+
+        static string Purpose(string kind, Account me, string passkey = "") => JsonSerializer.Serialize(new[] { kind, me.Id, me.Stamp, passkey });
+    }
+
+    private async Task<bool> IsMeAsync(string purpose, string? ticket, string? credential, Account me, HttpContext context) =>
+        await _keys.CheckAsync(purpose, ticket ?? "", credential ?? "", context) is var (account, _) && account.Id == me.Id;
+
+    private Account Of(HttpContext context) => book.Find(context.User.FindFirstValue(DashboardAuth.AccountId)!)!;
+
+    private string ClientOf(Account account) => clients.Find(account.Client)?.Name ?? "";
+
+    private void Record(string kind, Account account, AccountPasskey passkey, HttpContext context) =>
+        Main.GetService<AuditLog>()?.Write(kind, new { account.Name, client = ClientOf(account), passkey = passkey.Name, from = AddressOf(context) });
+
+    private static async Task<IResult> TryAsync(Func<Task<IResult>> change)
+    {
+        try
+        {
+            return await change();
+        }
+        catch (RejectedException e)
+        {
+            return Problem(e.Message, 400);
+        }
+    }
+
+    private static IResult Problem(string message, int status) => TypedResults.Json(new { message }, IncidentStore.Json, statusCode: status);
+
+    private static IResult Json<T>(T value) => TypedResults.Json(value, IncidentStore.Json);
+}

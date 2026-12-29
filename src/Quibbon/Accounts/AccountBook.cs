@@ -3,11 +3,20 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
+using Quibbon.Entrances;
 using Quibbon.Platform;
 
 namespace Quibbon.Accounts;
 
-/// <summary>One person of the team.</summary>
+/// <summary>A passkey of somebody who belongs to a client.</summary>
+/// <param name="Id">Names it in a sign-in and on the page. It is not the id that the device knows.</param>
+/// <param name="Name">What the person calls it, such as the device it is on.</param>
+public sealed record AccountPasskey(string Id, string Name, KeptPasskey Key, DateTimeOffset AddedAt)
+{
+    public DateTimeOffset? LastUsed { get; init; }
+}
+
+/// <summary>One person of the team, or of a client.</summary>
 /// <param name="Id">Stays, and is never used again. A new account with the same name is somebody else.</param>
 /// <param name="Stamp">Changes with the password. A sign-in is only good for the stamp it began with.</param>
 public sealed record Account(string Id, string Name, Role Role, string Stamp, DateTimeOffset AddedAt)
@@ -22,6 +31,9 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
 
     /// <summary>The id of the <see cref="Accounts.Client"/> this person belongs to. Empty: the team, which sees all servers. It never changes.</summary>
     public string Client { get; init; } = "";
+
+    /// <summary>With these, somebody of a client signs in at the address for clients. Nobody of the team has any.</summary>
+    public IReadOnlyList<AccountPasskey> Passkeys { get; init; } = [];
 }
 
 /// <summary>
@@ -30,8 +42,8 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
 /// </summary>
 public sealed partial class AccountBook : IDisposable
 {
-    public const int ShortestPassword = 12, LongestPassword = 200;
-    private const int TriesBeforeWaiting = 5, MostAccounts = 200;
+    public const int ShortestPassword = 12, LongestPassword = 200, MostPasskeys = 10;
+    private const int TriesBeforeWaiting = 5, MostAccounts = 200, LongestPasskeyName = 40;
     private static readonly TimeSpan CodeLasts = TimeSpan.FromDays(3), FirstWait = TimeSpan.FromMinutes(1), LongestWait = TimeSpan.FromMinutes(15), Patience = TimeSpan.FromSeconds(10);
 
     /// <summary>These say in the audit log and in messages that it was no account.</summary>
@@ -55,7 +67,7 @@ public sealed partial class AccountBook : IDisposable
         (_path, _clientsPath, _clock) = (path, ClientsFileOf(path), clock);
         var wasThere = (File.Exists(path), File.Exists(_clientsPath));
         // Whatever the files say, nobody of a client becomes one of the team, or gets another role.
-        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is ""), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients })];
+        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [] }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = a.Passkeys ?? [] })];
         IsLost = wasThere != (File.Exists(path), File.Exists(_clientsPath));
         _nobody = _hasher.HashPassword(null!, NewSecret());
     }
@@ -122,12 +134,12 @@ public sealed partial class AccountBook : IDisposable
         });
     }
 
-    /// <summary>For a forgotten password: the old one and every sign-in end now.</summary>
+    /// <summary>For a forgotten password or a lost device: the password, the passkeys and every sign-in end now.</summary>
     /// <returns>Null when there is no such account.</returns>
     public (Account Account, string Code)? Invite(string id)
     {
         var code = NewSecret();
-        return Change(id, a => a with { Password = "", Stamp = NewSecret(), Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts }) is { } account ? (account, code) : null;
+        return Change(id, a => a with { Password = "", Passkeys = [], Stamp = NewSecret(), Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts }) is { } account ? (account, code) : null;
     }
 
     public Account? Remove(string id)
@@ -160,6 +172,77 @@ public sealed partial class AccountBook : IDisposable
         // Somebody else may have used the code meanwhile.
         return Change(invited.Id, a => a.Code != invited.Code ? null : a with { Password = hash, Code = "", Stamp = NewSecret(), LastSignIn = _clock.GetUtcNow() });
     }
+
+    /// <summary>The person with the code adds the first passkey. A code works once, and only now: a try that failed does not use it up.</summary>
+    /// <returns>Null when the code is not good, or not any more, or not of somebody who belongs to a client.</returns>
+    public (Account Account, AccountPasskey Passkey)? Join(string code, KeptPasskey key, string name)
+    {
+        lock (_lock)
+        {
+            if (Invited(code) is not { Client.Length: > 0 } invited || IsKnown(key.Id)) return null;
+            var now = _clock.GetUtcNow();
+            var passkey = new AccountPasskey(NewSecret(), NameOf(name), key, now) { LastUsed = now };
+            return Change(invited.Id, a => a with { Passkeys = [passkey], Password = "", Code = "", Stamp = NewSecret(), LastSignIn = now }) is { } account ? (account, passkey) : null;
+        }
+    }
+
+    /// <param name="stamp">Of the sign-in that adds it.</param>
+    /// <returns>Null when that sign-in ended meanwhile.</returns>
+    /// <exception cref="RejectedException">There are too many, or it is there already.</exception>
+    public AccountPasskey? AddPasskey(string id, string stamp, KeptPasskey key, string name)
+    {
+        lock (_lock)
+        {
+            var passkey = new AccountPasskey(NewSecret(), NameOf(name), key, _clock.GetUtcNow());
+            return Change(id, a =>
+            {
+                if (a.Client.Length == 0 || a.Stamp != stamp) return null;
+                if (a.Passkeys.Count >= MostPasskeys) throw new RejectedException($"You cannot have more than {MostPasskeys} passkeys. Remove one that you do not use.");
+                if (IsKnown(key.Id)) throw new RejectedException("This passkey is there already.");
+                return a with { Passkeys = [.. a.Passkeys, passkey] };
+            }) is null ? null : passkey;
+        }
+    }
+
+    /// <summary>Every sign-in with it ends now.</summary>
+    /// <returns>Null when there is no such passkey.</returns>
+    /// <exception cref="RejectedException">It is the last one, without which the person could not come back.</exception>
+    public AccountPasskey? RemovePasskey(string id, string passkey)
+    {
+        AccountPasskey? removed = null;
+        Change(id, a =>
+        {
+            if (a.Passkeys.FirstOrDefault(p => p.Id == passkey) is not { } found) return null;
+            if (a.Passkeys.Count == 1) throw new RejectedException("This is your only passkey. Add another one first.");
+            removed = found;
+            return a with { Passkeys = [.. a.Passkeys.Where(p => p != found)] };
+        });
+        return removed;
+    }
+
+    /// <summary>Keeps what changed in a passkey when it was used.</summary>
+    /// <returns>Null when it was removed meanwhile.</returns>
+    public (Account Account, AccountPasskey Passkey)? UsedPasskey(string id, KeptPasskey key)
+    {
+        AccountPasskey? used = null;
+        var now = _clock.GetUtcNow();
+        var account = Change(id, a =>
+        {
+            if (a.Passkeys.FirstOrDefault(p => p.Key.Has(key.Id)) is not { } found) return null;
+            used = found with { Key = key, LastUsed = now };
+            return a with { Passkeys = [.. a.Passkeys.Select(p => p == found ? used : p)] };
+        });
+        return account is null ? null : (account, used!);
+    }
+
+    public Account? FindByPasskey(byte[] key)
+    {
+        lock (_lock) return _accounts.Find(a => a.Passkeys.Any(p => p.Key.Has(key)));
+    }
+
+    private bool IsKnown(byte[] key) => FindByPasskey(key) is not null;
+
+    private static string NameOf(string name) => Text.OneLine(name, LongestPasskeyName).Trim() is { Length: > 0 } given ? given : "Passkey";
 
     /// <summary>Whether this is the password of the account. After some wrong ones, even the right one has to wait.</summary>
     /// <param name="locked">Hears when too many were wrong, once each time.</param>
