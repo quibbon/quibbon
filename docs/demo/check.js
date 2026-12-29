@@ -25,12 +25,13 @@ const dialogs = [
   ['fleet/people', p => choose(p, 'More for Miller', 'What happened'), 'What happened with Miller'],
   ['fleet/people', p => choose(p, 'More for frida', 'Send a link by e-mail'), 'Send frida a new link?'],
   ['fleet/people', p => choose(p, 'More for frida', 'E-mail for alerts'), 'E-mail for frida'],
+  ['fleet/people', p => choose(p, 'More for frida', 'Let them approve fixes'), 'Let frida approve fixes?'],
   ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address').fill('dora@example.com'); await p.getByLabel('Send the link to sign in').check(); }, 'Add a person'],
 ];
 /** What a role must not be offered, on any page. The server refuses it too, which the unit tests check. */
 const forAdministrators = ['Add a server', 'Change groups', 'Look for updates', 'Add a page', 'Add a person', 'New task', 'Look for more', 'Add by name', 'Expect a job', 'Choose logs', 'Manage', 'Forget', 'Remove from the hub'];
 const notFor = { operator: forAdministrators, viewer: [...forAdministrators, 'Approve and run', 'Decline', 'Send', 'Add a note', 'Run now', 'Unblock', 'Undo', 'Send it now', 'More for this problem'] };
-notFor.client = [...notFor.viewer, 'Add a client'];
+notFor.client = [...notFor.viewer, 'Add a client', 'Approve'];
 const ofClient = ['fleet', 'fleet/problems', 'fleet/people', 'shop', 'shop/problems', 'shop/problems/shop/demo-shop', 'shop/changes', 'shop/tasks', 'shop/watched', 'shop/messages', 'shop/safety', 'mail'];
 
 /** What is wider than the screen. */
@@ -41,7 +42,7 @@ const tooWide = page => page.evaluate(() => {
 });
 
 /** The address for clients: the link, the passkeys, and signing in again. */
-async function checkEntrance(browser, wrong) {
+async function checkEntrance(browser, wrong, onceAlone) {
   await Promise.all([['wide', { width: 1440, height: 900 }], ['narrow', { width: 390, height: 844 }]].flatMap(([kind, viewport]) => ['light', 'dark'].map(async colorScheme => {
     const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Berlin', viewport, colorScheme }), page = await context.newPage(), say = text => wrong.push(`clients ${kind} ${colorScheme}: ${text}`);
     page.setDefaultTimeout(8000);
@@ -97,6 +98,31 @@ async function checkEntrance(browser, wrong) {
       await button(page, 'Remove').click();
       await page.getByRole('alertdialog', { name: 'Remove Windows PC?' }).waitFor();
       await look('remove');
+      // Without the right, the team decides. With it, everything can be read before the passkey is asked for.
+      const fix = `${base}/clients#shop/problems/shop/demo-shop`;
+      await page.goto('about:blank');
+      await page.goto(fix);
+      await page.getByText('The people who look after your servers decide about this.').waitFor();
+      for (const name of ['Approve', 'Decline']) if (await page.getByRole('button', { name, exact: true }).count() > 0) say(`"${name}" is offered without the right`);
+      await context.addCookies([{ name: 'demo-approver', value: 'yes', url: base }]);
+      await page.goto('about:blank');
+      await page.goto(`${base}/clients#fleet`);
+      await button(page, 'Approve').waitFor();
+      await look('fix-waits');
+      await page.goto('about:blank');
+      await page.goto(fix);
+      await button(page, 'Approve').waitFor();
+      await look('fix');
+      for (const [name, title] of [['Decline', 'Decline this fix?'], ['Approve', 'Approve this fix?']]) {
+        await button(page, name).click();
+        const dialog = page.getByRole('dialog', { name: title });
+        for (const text of ['Restart the container shop-reports, or start it if it is stopped.', 'This frees the 87 connections at once.', 'shop.example.com']) await dialog.getByText(text).first().waitFor();
+        await look(`fix-${name.toLowerCase()}`);
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+      }
+      // The demo has one shop, so only the last of them approves it.
+      if (kind === 'narrow' && colorScheme === 'dark') onceAlone.approve = { page, look, fix, end: () => context.close() };
       await context.addCookies([{ name: 'demo-ended', value: 'yes', url: base }]);
       await page.goto('about:blank');
       await page.goto(`${base}/clients#fleet`);
@@ -104,8 +130,9 @@ async function checkEntrance(browser, wrong) {
       if (await page.getByText('shop').count() > 0) say('a server is shown after the end');
       if (await page.getByText('0 of 0').count() > 0) say('the ended page counts servers');
       await look('ended');
+      await context.addCookies([{ name: 'demo-ended', value: 'no', url: base }]);
     } catch (e) { say(e.message.split('\n')[0]); }
-    await context.close();
+    if (onceAlone.approve?.page !== page) await context.close();
   })));
 }
 
@@ -204,8 +231,25 @@ async function checkEntrance(browser, wrong) {
       if (out) await page.screenshot({ path: path.join(out, 'sign-in-code.png') });
       await context.close();
     } catch (e) { wrong.push(`signing in: ${e.message.split('\n')[0]}`); }
-    await checkEntrance(browser, wrong);
+    const onceAlone = {};
+    await checkEntrance(browser, wrong, onceAlone);
     try { await approve(); } catch (e) { wrong.push(`approving: ${e.message.split('\n')[0]}`); }
+    // The same as somebody of a client.
+    try {
+      await fetch(`${base}/demo/waiting`);
+      const { page, look, fix, end } = onceAlone.approve;
+      await page.goto('about:blank');
+      await page.goto(fix);
+      await button(page, 'Approve').click();
+      await button(page, 'Approve with your passkey').click();
+      await page.getByText('shop-reports was restarted and is running.').first().waitFor();
+      await page.getByText('Running…').first().waitFor();
+      await fetch(`${base}/demo/verifying`);
+      await fetch(`${base}/demo/resolved`);
+      await page.getByText('The problem was gone after it.').waitFor();
+      await look('fixed');
+      await end();
+    } catch (e) { wrong.push(`approving as a client: ${e.message.split('\n')[0]}`); }
   } finally {
     await browser.close();
     server.kill();

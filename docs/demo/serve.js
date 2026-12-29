@@ -118,13 +118,13 @@ const tokens = (m, i) => {
   return { lastHour: plus(0, 0, 0), today: plus(0, 0, 0), week: plus(9 + i, 41200 + 7300 * i, 2100 + 240 * i), month: plus(38 + 4 * i, 172000 + 31000 * i, 8900 + 900 * i), total: plus(96 + 11 * i, 431000 + 84000 * i, 22400 + 2300 * i), since: ago(60 * 24 * 74) };
 };
 
-// A cookie "demo-role" shows the dashboard as a viewer or an operator sees it, somebody of the client Miller with "client", or the page to sign in with "nobody".
+// A cookie "demo-role" shows the dashboard as a viewer or an operator sees it, somebody of the client Miller with "client" (who may approve fixes with "demo-approver=yes"), or the page to sign in with "nobody".
 const roleOf = request => /demo-role=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? 'administrator';
 const people = () => ({
   accounts: [
     { id: 'a1', name: 'anna', role: 'administrator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(0), hasPassword: true, codeUntil: null, isMe: true }, { id: 'a2', name: 'ben', role: 'operator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(60 * 6), hasPassword: true, codeUntil: null, isMe: false },
     { id: 'a3', name: 'clara', role: 'viewer', addedAt: ago(90), lastSignIn: null, hasPassword: false, codeUntil: ago(-60 * 70), isMe: false },
-    { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: false, passkeys: 2, codeUntil: null, isMe: false, email: 'erik@example.com', mailOn: true, browsers: 1 },
+    { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: false, passkeys: 2, codeUntil: null, isMe: false, email: 'erik@example.com', mailOn: true, browsers: 1, mayApprove: true },
     { id: 'a5', name: 'frida', role: 'viewer', client: 'c1', addedAt: ago(120), lastSignIn: null, hasPassword: false, passkeys: 0, codeUntil: ago(-60 * 70), isMe: false, email: 'frida@example.com', mailOn: false, browsers: 0 },
   ],
   clients: [{ id: 'c1', name: 'Miller', servers: ['shop', 'mail', 'staging'], mostServers: 5, monthlyAi: 4e6, lastDay: '2026-03-18', ai: { counted: 3412000, answers: 118, isEstimated: false, resetsOn: '2026-04-01', amount: 4e6, granted: 0, percent: 85 } }], entrance: 'https://care.example.com', hasAlerts: true, hasMail: true,
@@ -141,13 +141,15 @@ function clientLog(forTeam, isOlder) {
   const entry = (hour, by, what, more = {}) => ({ at: at(-hour * 3600), by, what, isTeam: false, server: '', detail: '', isForTeam: false, ...more }), team = { isTeam: true };
   const all = isOlder ? [entry(200, 'anna', 'added the server shop', { ...team, server: 'shop' }), entry(201, 'anna', 'added the client Miller', { ...team, isForTeam: true })] : [
     entry(2, 'erik', 'signed in with the passkey Laptop', { detail: 'from 203.0.113.7' }),
-    entry(5, 'ben', 'approved an action: Restart the service shop-web, or start it if it is stopped.', { ...team, server: 'shop' }),
+    entry(4, 'erik', 'approved an action: Restart the container shop-web, or start it if it is stopped. It worked.', { server: 'shop' }),
+    entry(5, 'ben', 'approved an action: Restart the service nginx, or start it if it is stopped. It worked.', { ...team, server: 'shop' }),
     entry(30, 'anna', 'changed the limits', { ...team, isForTeam: true, detail: 'servers: 5 at most, AI in a month: 4,000,000 tokens, last day: 18 March 2026 (UTC)' }),
     entry(31, 'erik', 'switched alerts on, by e-mail', { detail: 'from 203.0.113.7' }),
     entry(52, 'erik', 'added the passkey Laptop', { detail: 'from 203.0.113.7' })];
   return { entries: all.filter(e => forTeam || !e.isForTeam).map(e => forTeam ? e : { ...e, by: e.isTeam ? '' : e.by, detail: '' }), older: isOlder ? null : 1200 };
 }
-const servers = (role, cookies = '') => role === 'client' ? { isHub: true, me: { name: 'erik', role: 'viewer', hasAccount: true, isClient: true, client: 'Miller', ai: { percent: 85, resetsOn: '2026-04-01', isNone: false }, access: { lastDay: '2026-03-18', hasEnded: /demo-ended=yes/.test(cookies), ask: 'help@example.com' } }, phone: '', id: '', port: 0, waiting: 0, updates: null, version: machines.map(card)[0].version, servers: /demo-ended=yes/.test(cookies) ? [] : machines.map(card).filter(s => ofMiller.includes(s.name)).map(s => ({ ...s, group: '', tokens: null })) } : ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
+const isApprover = cookies => /demo-approver=yes/.test(cookies ?? '');
+const servers = (role, cookies = '') => role === 'client' ? { isHub: true, me: { name: 'erik', role: 'viewer', hasAccount: true, isClient: true, client: 'Miller', mayApprove: isApprover(cookies), ai: { percent: 85, resetsOn: '2026-04-01', isNone: false }, access: { lastDay: '2026-03-18', hasEnded: /demo-ended=yes/.test(cookies), ask: 'help@example.com' } }, phone: '', id: '', port: 0, waiting: 0, updates: null, version: machines.map(card)[0].version, servers: /demo-ended=yes/.test(cookies) ? [] : machines.map(card).filter(s => ofMiller.includes(s.name)).map(s => ({ ...s, group: '', tokens: null })) } : ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
 
 const actions = [
   ['restart_service', 'Restarts a service or container, or starts it when it is stopped.', 'ask'], ['reload_service', 'Has a web server read its configuration and certificates again, without an interruption. The configuration is tested first.', 'auto'],
@@ -236,6 +238,10 @@ const timeline = name => {
   ];
 };
 
+/** Somebody of a client who may approve this reads what it does. */
+const forReader = (incident, request) => roleOf(request) !== 'client' || !isApprover(request.headers.cookie) ? incident
+  : { ...incident, tokens: null, proposals: incident.proposals.map(p => p.state === 'pending' ? { ...p, effect: 'It is away for a moment while it starts again. Whoever uses it right then is interrupted.' } : p) };
+
 const setStage = to => {
   if (to === 'found') opened = now();
   if (to === 'running') approvedAt = now();
@@ -274,7 +280,7 @@ http.createServer((request, response) => {
   if (url === '/api/me/alerts/browser/is') return send(200, { on: false });
   if (url === '/api/me/alerts/mail') { response.setHeader('Set-Cookie', `demo-mail=${/demo-mail=on/.test(request.headers.cookie ?? '') ? 'off' : 'on'}; Path=/; SameSite=Strict`); return send(200, {}); }
   if (url === '/api/me/alerts/test') return send(200, {});
-  if (parts[2] === 'accounts' && parts[4] === 'email' && roleOf(request) === 'administrator') return send(200, {});
+  if (parts[2] === 'accounts' && ['email', 'approve'].includes(parts[4]) && roleOf(request) === 'administrator') return send(200, {});
   if (url === '/api/me/log' || (parts[2] === 'clients' && parts[4] === 'log' && roleOf(request) === 'administrator')) return send(200, clientLog(url !== '/api/me/log', new URL(request.url, 'http://demo').searchParams.has('before')));
   if (parts[2] === 'clients' && parts[4] === 'limits' && roleOf(request) === 'administrator') return send(200, { warning: '' });
   if (url === '/api/me/ai-key/ask') return send(200, question);
@@ -292,15 +298,16 @@ http.createServer((request, response) => {
     if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});
     if (parts[4] === 'trends') return send(200, trends(parts[3]));
     if (parts[4] === 'timeline') return send(200, timeline(parts[3]));
-    if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, investigation()) : others[parts[5]] ? send(200, others[parts[5]]()) : send(404, {});
+    if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, forReader(investigation(), request)) : others[parts[5]] ? send(200, others[parts[5]]()) : send(404, {});
   }
   if (parts[2] === 'servers' && parts[6] === 'proposals' && request.method === 'POST') {
+    if (roleOf(request) === 'client' && !isApprover(request.headers.cookie)) return send(403, { message: 'The people who look after your servers decide this.' });
     if (parts[8] === 'confirm') return send(200, { ticket: 'demo', options: '{"challenge":"AAAA"}' });
     if (stage !== 'waiting') return send(409, {});
     if (parts[8] !== 'approve') return send(409, { message: 'Only approving is part of the demo.' });
     setStage('running');
     if (!process.env.DEMO_MANUAL) { later(2, 'verifying', 'running'); setTimeout(() => later(0, 'resolved', 'verifying'), 6000).unref(); }
-    return send(200, {});
+    return send(200, { succeeded: true, message: 'shop-reports was restarted and is running.' });
   }
   if (request.method === 'POST') return send(409, { message: 'This is a demo with invented servers. Only the fix for the shop can be approved.' });
   send(404, {});

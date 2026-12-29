@@ -153,7 +153,7 @@ Wrong passwords make an account wait, so somebody who can open the sign-in page 
 
 ## Give clients a look at their servers
 
-This needs a [hub](#connect-a-server-to-a-hub). A client is a company whose servers you look after. Its people see only its servers, and can only look.
+This needs a [hub](#connect-a-server-to-a-hub). A client is a company whose servers you look after. Its people see only its servers, and can only look. You can [let some of them approve fixes](#let-somebody-of-a-client-approve-fixes).
 
 1. Open "People" on the dashboard of the hub, as an administrator, and choose "Add a client". Enter its name and tick its servers.
 2. In the menu beside the client, choose "Add a person", and give the person the code that appears.
@@ -254,6 +254,24 @@ Good to know:
 - **Who had a password before** needs a new link once, with "Forgotten password" in the same menu.
 - **The audit log** has each sign-in, each passkey that was added or removed, and who switched alerts on or off, with the address it came from.
 - **Before you go back to an older version** of Quibbon, remove `clientAccess` from the settings, because versions that do not know it do not start with it.
+
+### Let somebody of a client approve fixes
+
+This needs the [address for clients](#open-an-address-for-clients). Under "People", open the menu beside the person and choose "Let them approve fixes". Nobody has this right at first, and the same menu
+takes it away again, at once. Then:
+
+- **They decide on three kinds of fixes,** when Quibbon proposes one for a problem on a server of their client: start a service or container, restart one, or have a web server reload its configuration. It must
+  be one that the settings of that server list.
+- **Everything else is for your team,** and the page says so: commands that the AI wrote, updates, reboots, stopping something, deleting files, blocking addresses, backups, certificates, kits and your own commands.
+  Services on which more depends are for your team too, such as Docker, the network, the firewall and SSH.
+- **They read first what will be done and what it does to visitors.** Then they confirm it with their passkey, each time. The confirmation is good for exactly that, once and for two minutes. If the fix changed or somebody else
+  decided meanwhile, nothing is done, and the page says why.
+- **The limits of the server stay.** On a server with `fleet.access` set to `view`, only its own dashboard approves. In a dry run, nothing is changed.
+- **You hear of each decision** on all your channels: who of which client, what, on which server, and how it ended. It is in the audit log of the hub and in "What happened" of the client too, with the name of the person.
+- **Their alerts** say when a fix waits for them. Whoever may not approve reads that it waits for approval.
+- **They cannot** ask the AI, undo something, write notes, start tasks or ignore a problem.
+
+An older version of Quibbon does not know this right, so there these people only look.
 
 ### Share port 443 with websites
 

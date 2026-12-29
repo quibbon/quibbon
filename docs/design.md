@@ -305,9 +305,9 @@ The app for phones (`Phones/`) is a web server of its own, on its own port, with
 The people of clients can have an address on the internet (`ClientApp`), which is a web server of its own like the app for phones. Both are an `Entrance`, which has everything that protects an open port: the
 limits for each network, TLS only for the right name, the check of the origin, and the cookie.
 
-- **An entrance of its own, and not the dashboard,** because then the internet reaches only what is made for it. There are routes to sign in, to read, and for one's own passkeys. A test holds the list of them,
+- **An entrance of its own, and not the dashboard,** because then the internet reaches only what is made for it. There are routes to sign in, to read, for one's own account, and to decide on a fix. A test holds the list of them,
   so a new one needs a decision.
-- **Only for people of clients.** Accounts of the team, phones and the token do not exist there. So whatever happens at this address, it is about the servers of one client, and about looking.
+- **Only for people of clients.** Accounts of the team, phones and the token do not exist there. So whatever happens at this address, it is about the servers of one client, and about looking or a decision on one fix.
 - **Only passkeys.** Nothing there can be guessed or used on a false copy of the page, because the browser signs for one name. Checking a signature costs little, so strangers cannot use up the processor with it.
   The hub keeps public keys only, in `accounts.clients.json`.
 - **The first passkey comes with the invitation.** The code is used up in the same step that keeps the passkey, so one link makes one passkey, and a failed try can be repeated. A new code ends
@@ -317,6 +317,14 @@ limits for each network, TLS only for the right name, the check of the origin, a
 - **An invitation by e-mail** is made and sent in one step, so the code is only in the mail. The audit log names who sent it, and to which address. If the mail server refuses it, the administrator gets the link
   instead. Whoever reads the mail first gets the account, as with every link, and the team is told when a passkey is added. Nobody can ask for a link without an administrator.
 - **A sign-in is checked for each request:** that the account and its client are there, that no new code was made, and that the passkey it began with was not removed. It ends after a day.
+- **Approving is a right of one person, and no role.** The account stays a viewer, with `MayApprove` beside it, so every other check goes on refusing it, and a version that does not know the right does too.
+  `ClientDecisions` is the only place that reads it, and it exists only at this address.
+- **`ClientFixes` lists the actions that clients may decide on.** Whatever is not in it is for the team, so a new action starts closed, and a test names every action that exists. In the list is only what acts on one service from
+  the settings, stays on the server, deletes nothing and changes no settings. `restart_failed_unit` is not, because it takes any unit, also a job that deletes something. `renew_certificate` and `run_backup`
+  are not, because they reach other machines or run programs that may remove old files. Custom commands and kits can do anything, so they are not either.
+- **Phones and clients decide in the same way** (`PasskeyDecisions`). The page sends back what it showed, and the question is bound to the person, the server, the problem, the proposal, the choice and a hash of that text. The
+  proposal is read from the server again for the question and for the answer. The right, the client of the server and its last day are checked again after the signature. The server itself takes a proposal only once, and its
+  harness plans the action again before it runs.
 - **It says little.** A passkey that nobody knows, one that was removed and a wrong signature get the same answer, and the question to sign in names nobody.
 - **It ends TLS itself.** So the address of a caller is the real one, and no header of a proxy has to be believed.
 - **Port 443 without a right for it.** On Linux, only root may open a port below 1024. For such an address, `install.sh` and `quibbon restart` write a socket for systemd (`client-port.sh`), which opens this one
@@ -336,6 +344,7 @@ limits for each network, TLS only for the right name, the check of the origin, a
   has words of its own (`ClientWords`), with the name of the server, the title of the problem, its state, the time and a link. Quibbon gives the mail server the name of the address for clients, and not that of the hub.
 - **It decides when it sends.** A message holds the client and the key of the server. Right before each try, the server must still be with this client under this key, and the person must still belong to it
   and want alerts this way. So what waited while a server or a person went away is dropped.
+- **Only who may approve is asked to.** For them, the server is asked right before the message leaves whether a fix from the list still waits. If it does not say, they get the words that everybody else gets.
 - **Once, also after a restart.** `client-alerts.json` holds what each client knows of each server, and is written before anything is sent. What is open when a server comes to a client counts as known.
 - **One line for each person and way.** A mailbox that does not answer holds up only its own line. A client has at most four messages on their way at a time. The limit of 20 in an hour counts what is sent, so a
   mail server that comes back does not bring everything at once. A server that comes and goes is reported as offline at most every 30 minutes.
@@ -353,7 +362,8 @@ What this means if a machine, or its key, is taken over:
 | A server | send wrong values and texts to the hub, which could mislead you or the AI, and use the hub's LLM up to its hourly limit | read the questions of other servers, reach the hub's dashboard or another server |
 | The key of a PC | see the sign-in page of the dashboard | get further without a password or the token, or act on servers |
 | The password of an account | what its role allows, on the hub for all its servers, or for those of its client | more than the role, open the terminal without the password of its account, or add an account without an alert to you |
-| The device of somebody of a client, unlocked | see the servers of this client while the sign-in lasts | add or remove a passkey without the face, finger or screen lock, change something on a server, or learn of other clients |
+| The device of somebody of a client, unlocked | see the servers of this client while the sign-in lasts | add or remove a passkey or approve a fix without the face, finger or screen lock, or learn of other clients |
+| The passkey of somebody of a client who may approve fixes | see these servers, and start, restart or reload a service when Quibbon proposed it. Your team is told each time | propose something itself, approve anything else, or reach other servers |
 | A phone, unlocked | see all servers, and ask the AI | approve or decline without the face, finger or screen lock; run commands of the AI, or change what is watched |
 | The account that keeps the passkey, such as Google's | the same as the phone, and approve what the AI suggests. Without `phone.public` only from the network of the hub | act outside the harness, or sign in from the internet without an alert to you |
 | The key of the hub | the same as the hub, on servers whose port can be reached, until `quibbon leave-hub` is run there | reach servers that call the hub, unless their traffic can also be redirected |
