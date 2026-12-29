@@ -24,8 +24,6 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
 
     private sealed record Answered(string? Code, string? Ticket, string? Credential);
 
-    private sealed record Confirm(string? Kind);
-
     private sealed record Test(string? Endpoint);
 
     private readonly PhoneKeys _keys = new(book, new Uri(settings.Phone.Url), clock);
@@ -55,7 +53,7 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
         api.MapGet("/servers", (HttpContext context, IServiceProvider services) => Dashboard.ServersOf(services, Of(context).Name, context)).ForClients();
         var server = api.MapGroup("/servers/{server}");
         Dashboard.MapReading(server);
-        MapDecisions(server);
+        new Decisions(this).Map(server, r => r.Needs(Rights.For(ServerOperation.Approve)));
         MapMessages(api);
     }
 
@@ -101,36 +99,21 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
     private ClaimsPrincipal? PrincipalOf(string id) => book.Look(id) is var (phone, role, by, account)
         ? PrincipalOf(by, role, [new Claim(PhoneId, phone.Id), .. account is null ? [] : Reach.ClaimsOf(account)]) : null;
 
-    private void MapDecisions(RouteGroupBuilder server)
+    private sealed class Decisions(PhoneApp app) : PasskeyDecisions
     {
-        const string Path = "/incidents/{id}/proposals/{proposal}";
-        // First the question, which is only good for this one proposal, then the answer with the signature.
-        server.MapPost(Path + "/confirm", async Task<IResult> (string server, string id, string proposal, Confirm wanted, HttpContext context, IServiceProvider services) =>
-        {
-            if (wanted.Kind is not ("approve" or "decline")) return TypedResults.BadRequest();
-            if (await ActionOfAsync(services, context.User, server, id, proposal, context.RequestAborted) is not { } action) return TypedResults.Conflict();
-            return action == AnyCommandAction.ActionName && wanted.Kind == "approve" ? Forbidden()
-                : TypedResults.Ok(await _keys.AskAsync(Purpose(wanted.Kind, server, id, proposal, context), Of(context), context));
-        }).Needs(Role.Operator);
-        MapDecision("approve", ServerOperation.Approve);
-        MapDecision("decline", ServerOperation.Decline);
+        protected override IReadOnlyList<string> Who(HttpContext context) => [context.User.FindFirstValue(PhoneId)!];
 
-        void MapDecision(string kind, ServerOperation operation) => server.MapPost($"{Path}/{kind}", async Task<IResult> (string server, string id, string proposal, Answered answer, HttpContext context, IServiceProvider services, IHostApplicationLifetime lifetime) =>
-        {
-            if (Reach.Find(services, context.User, server) is not { } target) return TypedResults.NotFound();
-            if (await _keys.CheckAsync(Purpose(kind, server, id, proposal, context), answer.Ticket ?? "", answer.Credential ?? "", context) is not { } phone || phone.Id != Of(context).Id) return TypedResults.Forbid();
-            if (kind == "approve" && await ActionOfAsync(services, context.User, server, id, proposal, context.RequestAborted) is null or AnyCommandAction.ActionName) return Forbidden();
-            return Dashboard.Answer(await target.CallAsync(new ServerRequest(operation, id) { Proposal = proposal, By = context.User.Identity!.Name! }, lifetime.ApplicationStopping));
-        }).Needs(Rights.For(operation));
+        protected override Task<PasskeyQuestion> AskAsync(string purpose, HttpContext context) => app._keys.AskAsync(purpose, app.Of(context), context);
+
+        protected override async Task<bool> IsSignedAsync(string purpose, string ticket, string credential, HttpContext context) =>
+            await app._keys.CheckAsync(purpose, ticket, credential, context) is { } phone && phone.Id == context.User.FindFirstValue(PhoneId);
+
+        protected override IResult? Refuse(HttpContext context, Decision decision) => decision is { IsApproval: true, Proposal.Action: AnyCommandAction.ActionName }
+            ? Problem("A command that the AI wrote cannot be approved on a phone. Read it on a computer first.", 403) : null;
+
+        /// <summary>The audit logs of the servers name who it was.</summary>
+        protected override Task<ServerResponse> RunAsync(HttpContext context, IServer target, Decision decision, CancellationToken cancellation) => target.CallAsync(decision.RequestBy(context.User.Identity!.Name!), cancellation);
     }
-
-    private static string Purpose(string kind, string server, string id, string proposal, HttpContext context) => JsonSerializer.Serialize(new[] { kind, server, id, proposal, context.User.FindFirstValue(PhoneId)! });
-
-    private static IResult Forbidden() => TypedResults.Json(new { message = "A command that the AI wrote cannot be approved on a phone. Read it on a computer first." }, statusCode: StatusCodes.Status403Forbidden);
-
-    /// <summary>The action of a proposal that waits, or null.</summary>
-    private static async Task<string?> ActionOfAsync(IServiceProvider services, ClaimsPrincipal user, string server, string id, string proposal, CancellationToken cancellation) =>
-        Reach.Find(services, user, server) is { } target ? await Dashboard.ActionOfAsync(target, id, proposal, cancellation) : null;
 
     private void MapMessages(RouteGroupBuilder api)
     {

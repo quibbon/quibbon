@@ -1,6 +1,6 @@
 <script lang="ts">
   // One problem: the answer first, what to do about it at its side, and below everything that was found on the way.
-  import { act, ignore } from '../lib/act.ts';
+  import { act, decide, ignore } from '../lib/act.ts';
   import { app, call, isManaged, isPhone, link, mayAct, message, nameOf, noAnswer, on, product, refresh } from '../lib/app.svelte.ts';
   import { ask, open, tell } from '../lib/talk.svelte.ts';
   import { about, canIgnore, count, isBusy, kindOf, stateOf, time } from '../lib/text.ts';
@@ -40,9 +40,8 @@
 
   const said: Record<string, string> = { running: 'Running…', succeeded: 'Done', failed: 'Failed', declined: 'Declined' };
   const pending = $derived(incident?.proposals.filter(p => p.state === 'pending') ?? []), done = $derived(incident?.proposals.filter(p => p.state !== 'pending' && p.state !== 'expired') ?? []);
-  const decide = (p: Proposal, how: string) => act(of, `${base}/proposals/${encodeURIComponent(p.id)}/${how}`);
   /** Why this person cannot approve it here, or nothing. */
-  const reasonOf = (p: Proposal) => !isManaged(of) ? 'Waits for approval on the server itself.' : !may ? 'Waits for an operator or an administrator. Your account may only look.'
+  const reasonOf = (p: Proposal) => app.isClient ? p.effect ? '' : 'The people who look after your servers decide about this.' : !isManaged(of) ? 'Waits for approval on the server itself.' : !may ? 'Waits for an operator or an administrator. Your account may only look.'
     : p.action !== 'run_command' ? '' : isPhone ? 'The AI wrote this command, so it can only be approved on a computer.' : app.isAdmin ? '' : 'The AI wrote this command, so only an administrator may approve it.';
   const steps = $derived(incident?.diagnosis?.steps ?? []);
   // The last answer is shown at the top already.
@@ -92,9 +91,9 @@
     <aside class="side-by" aria-label="What you can do">
       {#each pending as p (p.id)}
         <section class={['card fix', !reasonOf(p) && 'pending']}><header><Icon name="shield" />Proposed fix</header><div class="body">
-          <p class="preview break">{p.preview}</p>{#if p.estimate}<p class="quiet">{p.estimate}</p>{/if}<Prose text={p.reason} />
+          <p class="preview break">{p.preview}</p>{#if p.estimate}<p class="quiet">{p.estimate}</p>{/if}{#if p.effect}<p>{p.effect}</p>{/if}<Prose text={p.reason} />
           {#if reasonOf(p)}<p class="quiet">{reasonOf(p)}</p>{/if}
-          {#if may}<div class="row">{#if !reasonOf(p)}<Act kind="primary" busy="Starting…" run={() => decide(p, 'approve')}><Icon name="check" />Approve and run</Act>{/if}<Act kind="" run={() => decide(p, 'decline')}>Decline</Act></div>{/if}</div></section>
+          {#if may || p.effect}<div class="row">{#if !reasonOf(p)}<Act kind="primary" busy="Starting…" run={() => decide(of, app.at.incident, incident!.title, p, 'approve')}><Icon name="check" />{p.effect ? 'Approve' : 'Approve and run'}</Act>{/if}<Act kind="" run={() => decide(of, app.at.incident, incident!.title, p, 'decline')}>Decline</Act></div>{/if}</div></section>
       {/each}
       {#if done.length > 0}<section class="card"><header><h2>What was proposed</h2></header><div class="body"><ul class="items">{#each done as p (p.id)}<li><div><p class="break"><b>{p.preview}</b></p>
         <p class={p.state === 'succeeded' ? 'good' : p.state === 'failed' ? 'bad' : 'quiet'}>{said[p.state] ?? p.state}{p.result ? `: ${p.result}` : ''}</p>

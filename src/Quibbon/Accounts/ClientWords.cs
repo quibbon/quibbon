@@ -17,10 +17,13 @@ public sealed record ClientMessage(ClientNews News, string Client, string Server
 
     /// <summary>When it begins again, or the last day with access, in UTC.</summary>
     public DateOnly Day { get; init; }
+
+    /// <summary>With <see cref="ClientNews.WaitsForApproval"/>: whoever gets this may approve it.</summary>
+    public bool IsForThem { get; init; }
 }
 
 /// <summary>
-/// All words that the people of clients get in alerts, and nothing but these. They cannot decide anything yet, so nothing asks them to. The page says it
+/// All words that the people of clients get in alerts, and nothing but these. Only those who may approve the fix are asked to. The page says it
 /// in the same way, with <c>forClients</c>.
 /// </summary>
 internal static class ClientWords
@@ -41,7 +44,7 @@ internal static class ClientWords
         {
             ClientNews.Offline => new Words($"{server} is offline", "It cannot be reached. The server or its network may be down.", ofServer, $"{message.Server} offline", false),
             ClientNews.Back => new Words($"{server} is back", "It can be reached again.", ofServer, $"{message.Server} offline", true),
-            ClientNews.WaitsForApproval => Problem("Waiting for approval."),
+            ClientNews.WaitsForApproval => Problem(message.IsForThem ? "A fix waits for your approval. Open the page to read what it does." : "Waiting for approval."),
             ClientNews.NeedsPerson => Problem("Needs a person."),
             ClientNews.Closed => Problem("This problem is closed.", isGood: true),
             ClientNews.AiSoon => new Words(string.Create(CultureInfo.InvariantCulture, $"{message.Percent}% of the AI for this month is used"), $"When all of it is used, problems are still found and shown, but no AI looks at them until {ClientAi.Day(message.Day)}.", $"{page}#fleet/people", "ai", false),

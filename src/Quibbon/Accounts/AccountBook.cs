@@ -47,6 +47,12 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
 
     /// <summary>The person wants alerts there. Nobody else decides that.</summary>
     public bool MailOn { get; init; }
+
+    /// <summary>
+    /// Somebody of a client may approve or decline the fixes in <see cref="ClientFixes"/>, at the address for clients. An administrator decides it. It is no role, so
+    /// that a version that does not know it sees somebody who only looks.
+    /// </summary>
+    public bool MayApprove { get; init; }
 }
 
 /// <summary>
@@ -80,7 +86,7 @@ public sealed partial class AccountBook : IDisposable
         (_path, _clientsPath, _clock) = (path, ClientsFileOf(path), clock);
         var wasThere = (File.Exists(path), File.Exists(_clientsPath));
         // Whatever the files say, nobody of a client becomes one of the team, or gets another role.
-        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [], Email = "", MailOn = false }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = [.. (a.Passkeys ?? []).Select(p => p with { Devices = p.Devices ?? [] })], Email = IsEmail(a.Email) ? a.Email : "" })];
+        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [], Email = "", MailOn = false, MayApprove = false }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = [.. (a.Passkeys ?? []).Select(p => p with { Devices = p.Devices ?? [] })], Email = IsEmail(a.Email) ? a.Email : "" })];
         IsLost = wasThere != (File.Exists(path), File.Exists(_clientsPath));
         _nobody = _hasher.HashPassword(null!, NewSecret());
     }
@@ -88,7 +94,7 @@ public sealed partial class AccountBook : IDisposable
     /// <summary>The file could not be read and was put aside. Nobody has an account now, so only the token is left.</summary>
     public bool IsLost { get; }
 
-    /// <summary>What the people of a client may do. They only look, as long as there is no safe way to let them do more.</summary>
+    /// <summary>What the people of a client may do. Only <see cref="Account.MayApprove"/> lets one of them do a little more.</summary>
     public const Role RoleOfClients = Role.Viewer;
 
     /// <summary>In a file of their own. Versions without clients would let these accounts see all servers, should somebody go back to one, and they do not know this file.</summary>
@@ -264,6 +270,10 @@ public sealed partial class AccountBook : IDisposable
         // A new address may be a wrong one, so the person says again that alerts may go there.
         return a.Email == email ? a : a with { Email = email, MailOn = false };
     });
+
+    /// <returns>Null when there is no such account.</returns>
+    /// <exception cref="RejectedException">The person is one of the team, whose role says it.</exception>
+    public Account? SetMayApprove(string id, bool may) => Change(id, a => a.Client.Length == 0 ? throw new RejectedException("This is only for the people of a client. For your team, choose a role.") : a with { MayApprove = may });
 
     /// <summary>What the person chose.</summary>
     /// <returns>Null when there is no address.</returns>

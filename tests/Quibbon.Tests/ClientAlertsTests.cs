@@ -12,6 +12,15 @@ namespace Quibbon.Tests;
 /// <summary>Two clients, a server of the team and the hub itself. Everybody gets exactly what is about their own servers.</summary>
 public class ClientAlertsTests
 {
+    /// <summary>A server with one problem, and these proposals.</summary>
+    private sealed class WithFix(params Proposal[] proposals) : IServer
+    {
+        public bool IsAway { get; set; }
+
+        public Task<ServerResponse> CallAsync(ServerRequest request, CancellationToken cancellation) => Task.FromResult(IsAway ? new ServerResponse(ServerResponse.NotConnected)
+            : ServerResponse.Of(new Incident(request.Name, "x", "The shop is down", default, "x") { State = IncidentState.WaitingForApproval, Proposals = [.. proposals] }));
+    }
+
     private sealed class NoServer : IServer
     {
         public Task<ServerResponse> CallAsync(ServerRequest request, CancellationToken cancellation) => Task.FromResult(new ServerResponse(ServerResponse.NotConnected));
@@ -169,6 +178,33 @@ public class ClientAlertsTests
             $"🟠 {n}: {n}-shop is down\nA fix waits for your approval on the hub's dashboard.", $"🟠 {n}: {n}-shop is down\nThis needs you on the hub's dashboard.",
             $"🔴 {n} has not been connected to the hub for 3 min. The server or its network may be down.", $"🟢 {n} is connected again.",
         })));
+    }
+
+    [Test]
+    public async Task Only_who_may_approve_the_fix_is_asked_to()
+    {
+        _book.SetMayApprove(_mia.Id, true);
+        const string Asked = "A fix waits for your approval.", Told = "Waiting for approval.";
+        static Proposal Fix(string action, ProposalState state = ProposalState.Pending) => new("p1", action, new Dictionary<string, string> { ["service"] = "shop" }, "r", "x", "", state);
+        var number = 0;
+        async Task<(string Mia, string Max)> TellAsync(WithFix server)
+        {
+            void Set(params OpenIncident[] open) => _hub.Put(new Member("bikes", server, Peer.Parse(PeerOf("bikes"))) { Summary = SummaryOf(open), LastSeen = _clock.Now });
+            Set();
+            await LookAsync();
+            Set(Problem($"i{++number}", $"down {number}"));
+            await LookAsync();
+            var bodies = _mail.Mails.Where(m => m.Subject.Contains($"down {number}", StringComparison.Ordinal)).ToDictionary(m => m.To.Split('@')[0], m => m.Body.Contains(Asked, StringComparison.Ordinal) ? Asked : m.Body.Contains(Told, StringComparison.Ordinal) ? Told : m.Body);
+            Assert.That(_push.Texts.Single(t => t.Text.Contains($"down {number}", StringComparison.Ordinal)).Text, Does.Contain(bodies["mia"]));
+            return (bodies["mia"], bodies["max"]);
+        }
+
+        Assert.That(await TellAsync(new WithFix(Fix("restart_service"))), Is.EqualTo((Asked, Told)));
+        Assert.That(await TellAsync(new WithFix(Fix("run_command"))), Is.EqualTo((Told, Told)), "a fix for the team");
+        Assert.That(await TellAsync(new WithFix(Fix("restart_service", ProposalState.Declined))), Is.EqualTo((Told, Told)), "decided already");
+        Assert.That(await TellAsync(new WithFix(Fix("restart_service")) { IsAway = true }), Is.EqualTo((Told, Told)), "the server does not say");
+        _book.SetMayApprove(_mia.Id, false);
+        Assert.That(await TellAsync(new WithFix(Fix("restart_service"))), Is.EqualTo((Told, Told)), "the right is gone");
     }
 
     [Test]

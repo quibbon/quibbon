@@ -14,6 +14,7 @@ internal static class AccountPages
     /// <param name="Mail">Sends it to the person, instead of showing it here.</param>
     private sealed record NewCode(bool Mail);
     private sealed record NewEmail(string? Email);
+    private sealed record NewRight(bool May);
     private sealed record Named(string? Name);
     private sealed record NewOwner(string? Client);
     private sealed record NewLimits(int? MostServers, long? MonthlyAi, DateOnly? LastDay);
@@ -70,7 +71,7 @@ internal static class AccountPages
     }
 
     /// <summary>Who is signed in, for the page.</summary>
-    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null, Access = AccessFor(context) };
+    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null, Access = AccessFor(context), MayApprove = context.RequestServices.GetService<ClientDecisions>()?.May(context) == true };
 
     private static Client? ClientOf(HttpContext context) => Reach.ClientOf(context.User) is { } id ? context.RequestServices.GetService<ClientBook>()?.Find(id) : null;
 
@@ -110,7 +111,7 @@ internal static class AccountPages
         accounts.MapGet("", (HttpContext context, Settings settings) => Json(new
         {
             Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, Passkeys = a.Passkeys.Count, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id,
-                a.Email, a.MailOn, Browsers = a.Passkeys.Sum(p => p.Devices.Count), MailProblem = alerts?.ProblemOf(a.Id) ?? "" }),
+                a.Email, a.MailOn, Browsers = a.Passkeys.Sum(p => p.Devices.Count), a.MayApprove, MailProblem = alerts?.ProblemOf(a.Id) ?? "" }),
             // Null when this is no hub.
             Clients = clients?.All.Select(c => Describe(c, hub!, services.GetService<ClientUse>(), services.GetService<AiKeys>())),
             // Where the people of clients sign in. Empty: on this dashboard.
@@ -141,6 +142,13 @@ internal static class AccountPages
         {
             if (book.SetEmail(id, wanted.Email ?? "") is not { } account) return TypedResults.NotFound();
             Changed(context, "account_email", account, account.Email.Length > 0 ? $"wrote an e-mail address for the alerts of {account.Name}" : $"removed the e-mail address of {account.Name}");
+            return TypedResults.NoContent();
+        })).Needs(Role.Administrator);
+        accounts.MapPost("/{id}/approve", IResult (string id, NewRight wanted, HttpContext context, Settings settings) => Try(() =>
+        {
+            if (wanted.May && !settings.ClientAccess.Enabled) return Problem("The people of clients approve fixes with a passkey, at an address of their own. Set \"clientAccess\" in the settings of this hub first.", 409);
+            if (book.SetMayApprove(id, wanted.May) is not { } account) return TypedResults.NotFound();
+            Changed(context, "account_approve", account, wanted.May ? $"let {account.Name} approve fixes" : $"does not let {account.Name} approve fixes any more");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/code", async Task<IResult> (string id, NewCode wanted, HttpContext context) => await TryAsync(async () =>
@@ -304,7 +312,7 @@ internal static class AccountPages
     private static void Changed(HttpContext context, string kind, Account account, string what)
     {
         var by = context.User.Identity!.Name!;
-        Record(context.RequestServices, kind, new { account.Name, account.Role, by });
+        Record(context.RequestServices, kind, new { account.Name, account.Role, account.MayApprove, by });
         LogTeam(context, account.Client, what);
         Tell(context.RequestServices, $"{Who(by)} {what}.");
     }

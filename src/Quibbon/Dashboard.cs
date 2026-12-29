@@ -323,6 +323,7 @@ public static class Dashboard
 
             // Not tied to the request: closing the browser must not interrupt an action halfway.
             var response = await target.CallAsync(request, lifetime.ApplicationStopping);
+            if (request.Operation == ServerOperation.Incident && context.RequestServices.GetService<ClientDecisions>() is { } decisions) response = decisions.Mark(context, server, response);
             return Answer(Reach.IsClient(context.User) ? WithoutTokens(response) : response);
         }).Needs(Rights.For(read(_ => "", "").Operation)).ForClients();
 

@@ -1,8 +1,7 @@
-// The app on a phone: signing in and deciding with a passkey, and alerts.
-import { call, message, on, refresh } from './app.svelte.ts';
+// The app on a phone: signing in with a passkey, and alerts.
+import { call, message, refresh } from './app.svelte.ts';
 import { create, sign, why as whyOn, type Question } from './passkey.ts';
 import { startWorker, subscribe, subscription } from './push.ts';
-import { tell } from './talk.svelte.ts';
 
 class Phone {
   isAdding = $state(false);
@@ -48,20 +47,6 @@ export async function signIn() {
     }
     await start();
   } catch (e) { phone.problem = why(e); }
-}
-
-/** The server gives a question for this one proposal. The signature is worth nothing for any other. */
-export async function decide(server: string, path: string): Promise<boolean> {
-  const kind = path.slice(path.lastIndexOf('/') + 1), base = on(server, path.slice(0, path.lastIndexOf('/')));
-  try {
-    const asked = await call(`${base}/confirm`, { kind });
-    const response = asked.ok ? await call(`${base}/${kind}`, await sign(await asked.json())) : asked;
-    if (!response.ok) tell(response.status === 409 ? 'That is not waiting any more.' : await message(response), true);
-    return response.ok;
-  } catch (e) {
-    tell(why(e), true);
-    return false;
-  }
 }
 
 export async function start() {

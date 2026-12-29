@@ -23,7 +23,7 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
     private const int MostWaiting = 50, MostTests = 3, MostAtOnce = 4, LongestId = 64;
 
     /// <summary>A server that comes and goes is offline only once in this time.</summary>
-    private static readonly TimeSpan BetweenOutages = TimeSpan.FromMinutes(30), Hour = TimeSpan.FromHours(1), TestTime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan BetweenOutages = TimeSpan.FromMinutes(30), Hour = TimeSpan.FromHours(1), TestTime = TimeSpan.FromMinutes(10), Patience = TimeSpan.FromSeconds(10);
 
     private const string ByMail = "mail", ByPush = "push";
 
@@ -257,7 +257,10 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
             await gate.WaitAsync(cancellation);
             try
             {
+                // Asked for each try, because meanwhile somebody may have decided, or the right may be gone. Who receives it is looked up after that.
+                message = message with { IsForThem = await IsForAsync(id, message, cancellation) };
                 if (Receiver(id, message) is not { } account) return false;
+                if (!account.MayApprove) message = message with { IsForThem = false };
                 return way == ByMail ? await MailAsync(account, message, cancellation) : await PushAsync(id, message, reached, cancellation);
             }
             catch (IOException e)
@@ -271,6 +274,23 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
             }
 
             await Task.Delay(Waits[attempt], cancellation);
+        }
+    }
+
+    /// <summary>Whether a fix waits that this person may approve. When the server does not say, nobody is asked for anything.</summary>
+    private async Task<bool> IsForAsync(string id, ClientMessage message, CancellationToken cancellation)
+    {
+        if (message.News != ClientNews.WaitsForApproval || Receiver(id, message) is not { MayApprove: true } account || hub.FindOf(account.Client, message.Server) is not { IsManaged: true } member) return false;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(Patience);
+        try
+        {
+            var response = await member.Server.CallAsync(new ServerRequest(ServerOperation.Incident, message.Incident), limit.Token);
+            return response.Status == StatusCodes.Status200OK && response.Read<Incident>().Proposals.Any(p => p.State == ProposalState.Pending && ClientFixes.EffectOf(p) is not null);
+        }
+        catch (Exception e) when (e is JsonException || e is OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            return false;
         }
     }
 

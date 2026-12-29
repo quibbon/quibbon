@@ -53,7 +53,7 @@ public partial class FleetTests
         Assert.That(ofMiller, Is.EqualTo(new[]
         {
             "mia|signed in|", "|added the server web1|web1",
-            "|approved an action: Restart the service bikes-shop, or start it if it is stopped.|web1", "|took the server web1 away|web1",
+            "|approved an action: Restart the service bikes-shop, or start it if it is stopped. It worked.|web1", "|took the server web1 away|web1",
         }));
         Assert.That((await LogAsync(anna, $"/api/clients/{miller.Id}/log"))[^2], Does.StartWith("anna|approved an action"));
         var ofJones = await LogAsync(jo, "/api/me/log");

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Quibbon.Actions;
 using Quibbon.Attacks;
 using Quibbon.History;
@@ -119,6 +120,10 @@ public sealed record ServerRequest(ServerOperation Operation, string Name = "")
 
     /// <summary>With <see cref="ServerOperation.Answer"/>: there is no answer, and the text says why.</summary>
     public bool Failed { get; init; }
+
+    /// <summary>It was somebody of the client of the server, and nobody of the team. For the log of the client on the hub. The server is not told.</summary>
+    [JsonIgnore]
+    public bool IsOfClient { get; init; }
 }
 
 /// <param name="Status">An HTTP status code, because most answers go straight to a browser.</param>

@@ -24,7 +24,7 @@ export type UpdateStep = 'waiting' | 'installing' | 'watching' | 'done' | 'faile
 export interface UpdateRun { startedAt: string; finishedAt?: string | null; isStopping?: boolean; servers: { name: string; step: UpdateStep; text?: string }[] }
 export type Role = 'viewer' | 'operator' | 'administrator';
 /** Who is signed in. Without an account it is whoever has the token, or a phone. */
-export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null }
+export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null; mayApprove?: boolean }
 /** Something that happened with a client. by is empty for somebody of a client when it was the team. */
 export interface LogEntry { at: string; by: string; what: string; isTeam: boolean; server: string; detail: string; isForTeam: boolean }
 /** For somebody of a client whose access has a last day. ask: whom to ask, if somebody wrote it down. */
@@ -39,7 +39,7 @@ export interface Client { id: string; name: string; servers: string[]; mostServe
 /** This month. amount: with what was granted on top. */
 export interface AiUse { counted: number; answers: number; isEstimated: boolean; resetsOn: string; amount?: number | null; granted?: number | null; percent?: number | null }
 /** client: the id of the client it belongs to. Empty: the team. The rest from "email" on is about alerts, which only the people of clients get here. */
-export interface Account { id: string; name: string; role: Role; client?: string; addedAt: string; lastSignIn?: string | null; hasPassword: boolean; passkeys?: number; codeUntil?: string | null; isMe: boolean; email?: string; mailOn?: boolean; browsers?: number; mailProblem?: string }
+export interface Account { id: string; name: string; role: Role; client?: string; addedAt: string; lastSignIn?: string | null; hasPassword: boolean; passkeys?: number; codeUntil?: string | null; isMe: boolean; email?: string; mailOn?: boolean; mayApprove?: boolean; browsers?: number; mailProblem?: string }
 /** "hasOwner" without a name: its account is gone, so it does nothing any more. */
 export interface WayIn { name?: string; hasOwner: boolean; owner?: string | null }
 /** hasAlerts: the people of clients can get alerts. clients: null when this is no hub. entrance: the address where the people of clients sign in, or nothing. */
@@ -90,7 +90,8 @@ export interface State {
 export interface Change { at: string; lastAt: string; kind: string; title: string; items: string[]; total: number; times: number }
 export interface Diagnosis { summary: string; cause?: string; severity?: string; steps?: { text: string; command?: string }[] }
 export interface Entry { at: string; kind: string; title: string; text: string }
-export interface Proposal { id: string; action: string; arguments?: Record<string, unknown>; preview: string; estimate?: string; reason: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'declined' | 'expired'; result?: string | null; helped?: boolean | null }
+/** effect: what it does, for somebody of a client who may decide on it. Without it, the team decides. */
+export interface Proposal { id: string; action: string; arguments?: Record<string, unknown>; preview: string; estimate?: string; reason: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'declined' | 'expired'; result?: string | null; helped?: boolean | null; effect?: string }
 export interface Incident extends Problem { entries: Entry[]; diagnosis?: Diagnosis | null; proposals: Proposal[]; tokens?: Use | null }
 
 export interface StatusSite { server: string; site: string; label: string }

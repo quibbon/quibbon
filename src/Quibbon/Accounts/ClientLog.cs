@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Quibbon.Actions;
 using Quibbon.Fleet;
 using Quibbon.Incidents;
 
@@ -147,8 +148,21 @@ public sealed class ClientLog(string folder, Hub hub, TimeProvider clock, ILogge
         {
             if (!response.IsOk && response.Status != ServerResponse.Lost) return;
             if (request.Operation is ServerOperation.Approve or ServerOperation.Decline) words += await DescribeAsync(server, client, request);
-            Write(client, AccountPages.Who(request.By), response.IsOk ? words : $"{words} (the server did not answer, so it may not have happened)", isTeam: true, server);
+            if (request.Operation == ServerOperation.Approve && response.IsOk) words = $"{words.TrimEnd('.')}. {(HasWorked(response) ? "It worked." : "It did not work.")}";
+            Write(client, AccountPages.Who(request.By), response.IsOk ? words : $"{words} (the server did not answer, so it may not have happened)", isTeam: !request.IsOfClient, server);
         };
+    }
+
+    private static bool HasWorked(ServerResponse response)
+    {
+        try
+        {
+            return response.Read<ActionResult>().Succeeded;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>What was approved or declined. The order has only its number.</summary>

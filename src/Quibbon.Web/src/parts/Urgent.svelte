@@ -1,6 +1,6 @@
 <script lang="ts">
   // What waits for a person. Where the AI proposes one clear thing, it can be approved here, after its effect has been read.
-  import { act } from '../lib/act.ts';
+  import { decide } from '../lib/act.ts';
   import { app, call, isPhone, linkTo, mayAct, nameOf, on } from '../lib/app.svelte.ts';
   import { since, stateText } from '../lib/text.ts';
   import type { Incident, PlacedProblem } from '../lib/types.ts';
@@ -22,7 +22,7 @@
   function fixOf(i: PlacedProblem) {
     const pending = known[keyOf(i)]?.proposals.filter(p => p.state === 'pending') ?? [];
     // A command that the AI wrote has to be read on the page of the problem.
-    return pending.length === 1 && pending[0]!.action !== 'run_command' && mayAct(i.of) ? pending[0]! : null;
+    return pending.length === 1 && (app.isClient ? pending[0]!.effect : pending[0]!.action !== 'run_command' && mayAct(i.of)) ? pending[0]! : null;
   }
 </script>
 {#if list.length > 0}
@@ -33,9 +33,9 @@
       <div class="body"><div><h2>{i.title}</h2>
         {#if list.length > 1}<p class="quiet">{nameOf(i.of)}{i.openedAt ? `, ${since(i.openedAt, app.now)}` : ''}</p>{/if}
         {#if more?.diagnosis && !isPhone}<Prose text={more.diagnosis.summary} />{/if}
-        {#if fix}<p><b>Proposed:</b> {fix.preview}</p>{/if}</div>
+        {#if fix}<p><b>Proposed:</b> {fix.preview}</p>{#if fix.effect}<p class="quiet">{fix.effect}</p>{/if}{/if}</div>
         <div class="row"><a class={['button', !(fix && !isPhone) && 'primary']} href={linkTo(i.of, i.id)}>{fix && isPhone ? 'Look at the fix' : app.isClient ? 'See what happened' : 'Look into it'}</a>
-          {#if fix && !isPhone}<Act kind="primary" busy="Starting…" run={() => act(i.of, `/incidents/${encodeURIComponent(i.id)}/proposals/${encodeURIComponent(fix.id)}/approve`)}><Icon name="check" />Approve and run</Act>{/if}</div></div>
+          {#if fix && !isPhone}<Act kind="primary" busy="Starting…" run={() => decide(i.of, i.id, i.title, fix, 'approve')}><Icon name="check" />{fix.effect ? 'Approve' : 'Approve and run'}</Act>{/if}</div></div>
     {/each}
   </section>
 {/if}
