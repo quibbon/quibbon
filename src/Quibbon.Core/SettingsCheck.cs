@@ -36,6 +36,7 @@ public static class SettingsCheck
 
         CheckDashboard(settings.Dashboard, Require);
         CheckPhone(settings, Require);
+        CheckClientAccess(settings, Require);
 
         Require(settings.Monitor.IntervalSeconds is >= 5 and <= 3600, "monitor.intervalSeconds must be between 5 and 3600.");
         foreach (var service in settings.Monitor.Services)
@@ -195,13 +196,30 @@ public static class SettingsCheck
     private static void CheckPhone(Settings settings, Action<bool, string> require)
     {
         if (!settings.Phone.Enabled) return;
-        var isUrl = Uri.TryCreate(settings.Phone.Url, UriKind.Absolute, out var url) && url is { Scheme: "https", AbsolutePath: "/", Query: "", UserInfo: "", HostNameType: UriHostNameType.Dns } && url.Host.Contains('.', StringComparison.Ordinal);
-        require(isUrl, "phone.url must be an https URL with a name and no path, such as https://sre.example.com:5443. Passkeys do not work with an IP address.");
-        require(!isUrl || (url!.Port != settings.Port && (!Uri.TryCreate(settings.Dashboard.Url, UriKind.Absolute, out var dashboard) || dashboard.Port != url.Port)), "phone.url needs a port of its own, which neither the dashboard nor the port setting uses.");
-        foreach (var (name, path) in new[] { ("certificate", settings.Phone.Certificate), ("key", settings.Phone.Key) })
-            require(Path.IsPathFullyQualified(path), $"phone.{name} must be the full path of a PEM file.");
+        CheckEntrance(settings, "phone", settings.Phone, require);
         foreach (var phone in settings.Phones.Where(p => p.Account.Length > 0))
             require(phone.Account.Length == 32 && phone.Account.All(char.IsAsciiHexDigitLower), $"The account of the phone {phone.Name} is not an id. Remove the phone, and add it again with: quibbon add-phone {phone.Name} --for ACCOUNT");
+    }
+
+    private static void CheckClientAccess(Settings settings, Action<bool, string> require)
+    {
+        var clients = settings.ClientAccess;
+        require(clients.Enabled || clients is { Certificate: "", Key: "" }, "clientAccess has a certificate or a key, but no url.");
+        if (!clients.Enabled) return;
+        CheckEntrance(settings, "clientAccess", clients, require);
+        require(settings.Hub.Enabled, "clientAccess is only for a hub. Set hub.enabled, or remove clientAccess.");
+        require(PortOf(clients.Url) is not { } port || PortOf(settings.Phone.Url) != port, "clientAccess.url needs another port than phone.url.");
+    }
+
+    private static int? PortOf(string address) => Uri.TryCreate(address, UriKind.Absolute, out var url) ? url.Port : null;
+
+    private static void CheckEntrance(Settings settings, string section, EntranceAccess access, Action<bool, string> require)
+    {
+        var isUrl = Uri.TryCreate(access.Url, UriKind.Absolute, out var url) && url is { Scheme: "https", AbsolutePath: "/", Query: "", UserInfo: "", HostNameType: UriHostNameType.Dns } && url.Host.Contains('.', StringComparison.Ordinal);
+        require(isUrl, $"{section}.url must be an https URL with a name and no path, such as https://sre.example.com:5443. Passkeys do not work with an IP address.");
+        require(!isUrl || (url!.Port != settings.Port && PortOf(settings.Dashboard.Url) != url.Port), $"{section}.url needs a port of its own, which neither the dashboard nor the port setting uses.");
+        foreach (var (name, path) in new[] { ("certificate", access.Certificate), ("key", access.Key) })
+            require(Path.IsPathFullyQualified(path), $"{section}.{name} must be the full path of a PEM file.");
     }
 
     private static void CheckDashboard(DashboardSettings dashboard, Action<bool, string> require)

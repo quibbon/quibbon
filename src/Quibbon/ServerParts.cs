@@ -1,10 +1,10 @@
 using Quibbon.Actions;
 using Quibbon.Attacks;
+using Quibbon.Entrances;
 using Quibbon.Helper;
 using Quibbon.History;
 using Quibbon.Incidents;
 using Quibbon.Kits;
-using Quibbon.Phones;
 using Quibbon.Platform;
 using Quibbon.Probes;
 using Quibbon.Security;
@@ -92,9 +92,10 @@ internal static class ServerParts
         var certificates = settings.Monitor.Certificates;
         IEnumerable<IWatch> OfWebsites() => !certificates.Enabled ? [] : settings.Monitor.CertificateSites().Select(site => ActivatorUtilities.CreateInstance<CertificateWatch>(services, site, certificates));
         IEnumerable<IWatch> ofPhones = certificates.Enabled && settings.Phone.Enabled ? [new PhoneCertificateWatch(settings.Phone, certificates, TimeProvider.System)] : [];
+        IEnumerable<IWatch> ofClients = certificates.Enabled && settings.ClientAccess.Enabled ? [new ClientCertificateWatch(settings.ClientAccess, certificates, TimeProvider.System)] : [];
         // Four megabytes are more than such a page has.
         var http = new HttpClient { MaxResponseContentBufferSize = 4 << 20 };
-        return Board(services, [.. ofPhones, new JobWatch(services.GetRequiredService<JobBook>(), TimeProvider.System), .. settings.Monitor.Values.Select(v => new ValueWatch(v, http))], OfWebsites, null);
+        return Board(services, [.. ofPhones, .. ofClients, new JobWatch(services.GetRequiredService<JobBook>(), TimeProvider.System), .. settings.Monitor.Values.Select(v => new ValueWatch(v, http))], OfWebsites, null);
     }
 
     private static WatchBoard Board(IServiceProvider services, IEnumerable<IWatch> watches, Func<IEnumerable<IWatch>> moving, Func<IReadOnlyList<string>>? stopped)

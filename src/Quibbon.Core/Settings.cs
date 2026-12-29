@@ -68,6 +68,12 @@ public sealed class Settings
     /// <summary>The phones that may open it. <c>quibbon add-phone</c> writes them.</summary>
     public List<PhoneSettings> Phones { get; set; } = [];
 
+    /// <summary>The address under which the people of clients see their servers. Only on a hub.</summary>
+    public ClientAccess ClientAccess { get; set; } = new();
+
+    /// <summary>The addresses that are open for people over a network.</summary>
+    internal IEnumerable<EntranceAccess> Entrances => new EntranceAccess[] { Phone, ClientAccess }.Where(e => e.Enabled);
+
     /// <summary>Set on the one server whose dashboard shows all the others.</summary>
     public HubSettings Hub { get; set; } = new();
 
@@ -83,10 +89,11 @@ public sealed class DeviceSettings
     public string Id { get; set; } = "";
 }
 
-public sealed class PhoneAccess
+/// <summary>An https address of its own under which some people open the dashboard over a network.</summary>
+public abstract class EntranceAccess
 {
-    /// <summary>With a name and not a number, such as <c>https://sre.example.com:5443</c>, because passkeys belong to a name. Empty: phones cannot
-    /// open the dashboard.</summary>
+    /// <summary>With a name and not a number, such as <c>https://sre.example.com:5443</c>, because passkeys belong to a name. Empty: there is no such
+    /// address.</summary>
     public string Url { get; set; } = "";
 
     /// <summary>The certificate for that name with those above it, as a PEM file. It is read again when it changes.</summary>
@@ -95,11 +102,17 @@ public sealed class PhoneAccess
     /// <summary>Its private key, as a PEM file that the service may read.</summary>
     public string Key { get; set; } = "";
 
-    /// <summary>Whether phones may come from the internet. Otherwise only from the network of this server, whatever the firewall lets through.</summary>
-    public bool Public { get; set; }
-
     public bool Enabled => Url.Length > 0;
 }
+
+public sealed class PhoneAccess : EntranceAccess
+{
+    /// <summary>Whether phones may come from the internet. Otherwise only from the network of this server, whatever the firewall lets through.</summary>
+    public bool Public { get; set; }
+}
+
+/// <summary>The address on the hub where the people of clients sign in, from everywhere.</summary>
+public sealed class ClientAccess : EntranceAccess;
 
 public sealed class PhoneSettings
 {

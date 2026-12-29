@@ -6,12 +6,12 @@ using Quibbon.Accounts;
 using Quibbon.Actions;
 using Quibbon.Alerts;
 using Quibbon.Attacks;
+using Quibbon.Entrances;
 using Quibbon.Fleet;
 using Quibbon.Helper;
 using Quibbon.Incidents;
 using Quibbon.Llm;
 using Quibbon.Metrics;
-using Quibbon.Phones;
 using Quibbon.Platform;
 using Quibbon.Probes;
 using Quibbon.Telegram;
@@ -73,20 +73,20 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
         if (settings.Fleet.Enabled) await HubAsync(Peer.Parse(settings.Fleet.Hub)!, cancellation);
         if (settings.Hub.Enabled) await ServersAsync(cancellation);
         if (settings.Phone.Enabled) await PhoneAsync();
+        if (settings.ClientAccess.Enabled) await ClientsAsync();
         foreach (var device in settings.Devices) await PortAsync($"the PC {device.Name}", cancellation);
 
         await output.WriteLineAsync(_failures == 0 ? "\nEverything works." : $"\nNot working: {_failures}.");
         return _failures;
     }
 
-    private async Task PhoneAsync()
-    {
-        await TryAsync("The certificate for phones can be used", () =>
+    private Task CertificateAsync(string who, EntranceAccess access) =>
+        TryAsync($"The certificate for {who} can be used", () =>
         {
             try
             {
-                var certificate = PhoneCertificate.Read(settings.Phone).TargetCertificate;
-                var host = new Uri(settings.Phone.Url).Host;
+                var certificate = EntranceCertificate.Read(access).TargetCertificate;
+                var host = new Uri(access.Url).Host;
                 if (!certificate.MatchesHostname(host)) throw new IOException($"It is not for {host}.");
                 if (certificate.NotAfter < DateTime.Now) throw new IOException($"It ended on {certificate.NotAfter:yyyy-MM-dd}.");
             }
@@ -97,6 +97,17 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
 
             return Task.CompletedTask;
         });
+
+    private async Task ClientsAsync()
+    {
+        await CertificateAsync("clients", settings.ClientAccess);
+        Note($"The people of your clients sign in at {settings.ClientAccess.Url}, from everywhere. The port must be open in every firewall in between.");
+        if (!services.GetRequiredService<AccountBook>().All.Any(a => a.Client.Length > 0)) Note("No client has an account yet. An administrator adds clients and their people on the dashboard, under People.");
+    }
+
+    private async Task PhoneAsync()
+    {
+        await CertificateAsync("phones", settings.Phone);
         Note(settings.Phone.Public ? $"Phones may open the dashboard from the internet, at {settings.Phone.Url}. The port must be open in every firewall in between."
             : "Phones may open the dashboard only from the network of this server.");
         if (settings.Phones.Count == 0) Note("No phone was added yet. To add one, run: quibbon add-phone NAME");

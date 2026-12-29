@@ -1,7 +1,7 @@
 using System.Net;
 using Quibbon.Fleet;
 
-namespace Quibbon.Phones;
+namespace Quibbon.Entrances;
 
 /// <summary>
 /// Keeps one network from taking all connections of a port that is open to the internet, or from keeping the processor busy with new ones.

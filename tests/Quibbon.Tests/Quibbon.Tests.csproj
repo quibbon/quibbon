@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <Using Include="NUnit.Framework" />
+    <Using Include="Quibbon.Entrances" />
     <ProjectReference Include="..\..\src\Quibbon\Quibbon.csproj" />
   </ItemGroup>
 

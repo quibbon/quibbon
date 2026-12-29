@@ -73,7 +73,7 @@ public sealed class SecurityWatch(Settings settings, AccessReader reader, KnownA
     }
 
     /// <summary>The ports that an administrator gave Quibbon in the settings. Another program there is still reported.</summary>
-    private bool IsOwnPort(Fact fact) => fact.Text.EndsWith(", by the program quibbon", StringComparison.Ordinal) && IsPort(fact, settings.Phone.Enabled ? [settings.Port, new Uri(settings.Phone.Url).Port] : [settings.Port]);
+    private bool IsOwnPort(Fact fact) => fact.Text.EndsWith(", by the program quibbon", StringComparison.Ordinal) && IsPort(fact, [settings.Port, .. settings.Entrances.Select(e => new Uri(e.Url).Port)]);
 
     private static bool IsPort(Fact fact, IEnumerable<int> ports) => ports.Any(p => fact.Text.StartsWith($"Port {p} ", StringComparison.Ordinal));
 
