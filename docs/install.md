@@ -345,7 +345,9 @@ had an older Quibbon than the hub for an hour.
 
 ## Update
 
-**From a version before 0.50.0:** nothing to do. [Clients](#give-clients-a-look-at-their-servers) are new. If you go back to an older version, the accounts of clients do not work there.
+**From a version before 0.50.0:** nothing changes by itself. Under "Safety", administrators can now choose for each action whether it asks first, runs by itself or is switched off.
+To leave that to the settings file, set `"changeOnDashboard": false` in `harness`. The switch for clear attackers is now below `block_address`.
+[Clients](#give-clients-a-look-at-their-servers) are new too. If you go back to an older version, the accounts of clients do not work there.
 
 **From a version before 0.49.0:** three things can need a change:
 

@@ -26,6 +26,13 @@ public interface IHarness
 
     ActionMode Mode(string action);
 
+    /// <summary>Every action that a mode can be chosen for, also those that are off.</summary>
+    IReadOnlyList<ActionChoice> Choices => [];
+
+    /// <summary>Chooses the mode of an action, in place of the one in the settings file.</summary>
+    /// <exception cref="RejectedException">There is no such action, or it cannot have this mode.</exception>
+    void Choose(string action, ActionMode mode, string by) => throw new RejectedException("The modes cannot be changed here.");
+
     /// <summary>True when the action may run now without a person, which also uses up one of the automatic runs of this hour.</summary>
     bool TryTakeAutomaticRun(string action, IReadOnlyDictionary<string, string> arguments);
 
@@ -43,7 +50,7 @@ public interface IHarness
 /// runs one action at a time, and writes each request and result to the audit log. The LLM has no reference to it that could
 /// execute something: it can only name an action, which <see cref="PlanAsync"/> then accepts or rejects.
 /// </summary>
-public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings settings, AuditLog audit, TimeProvider clock) : IHarness, IDisposable
+public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings settings, AuditLog audit, TimeProvider clock, ActionModes? chosen = null) : IHarness, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Queue<DateTimeOffset> _automatic = [];
@@ -64,7 +71,29 @@ public sealed class Harness(IEnumerable<IServerAction> actions, HarnessSettings 
 
     public IReadOnlyList<IServerAction> Available => _all.Where(a => a.IsOffered && Mode(a.Name) != ActionMode.Off).ToList();
 
-    public ActionMode Mode(string action) => settings.Modes.GetValueOrDefault(action) switch
+    public IReadOnlyList<ActionChoice> Choices => _all.Where(a => a.IsOffered).Select(a => new ActionChoice(a.Name, a.Description, Mode(a.Name), a.AlwaysAsks, IsFixed(a.Name))).ToList();
+
+    public void Choose(string action, ActionMode mode, string by)
+    {
+        if (chosen is null || !settings.ChangeOnDashboard) throw new RejectedException("The settings of this server say that the modes can only be changed there (harness.changeOnDashboard).");
+        if (_all.Find(a => a.Name == action && a.IsOffered) is not { } known) throw new RejectedException($"There is no action '{Text.OneLine(action, 60)}'.");
+        if (IsFixed(action)) throw new RejectedException($"The settings file switches {action} off (harness.modes). It can only be switched on there.");
+        if (mode == ActionMode.Auto && known.AlwaysAsks) throw new RejectedException($"{action} cannot run by itself. A person has to approve it each time.");
+        // Written first, so that no mode counts without a trace.
+        audit.Write("mode_changed", new { by, action, from = NameOf(Mode(action)), to = NameOf(mode) });
+        chosen.Set(action, NameOf(mode));
+    }
+
+    private bool IsFixed(string action) => chosen is null || !settings.ChangeOnDashboard || settings.Modes.GetValueOrDefault(action) == "off";
+
+    private static string NameOf(ActionMode mode) => mode switch
+    {
+        ActionMode.Auto => "auto",
+        ActionMode.Off => "off",
+        _ => "ask",
+    };
+
+    public ActionMode Mode(string action) => ((IsFixed(action) ? null : chosen!.Of(action)) ?? settings.Modes.GetValueOrDefault(action)) switch
     {
         "auto" => _all.Find(a => a.Name == action) is { AlwaysAsks: true } ? ActionMode.Ask : ActionMode.Auto,
         "off" => ActionMode.Off,

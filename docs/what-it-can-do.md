@@ -11,7 +11,7 @@ This page describes version 0.49.0. [design.md](design.md) explains how it works
 |---|---|---|
 | Read the state of the server | yes | you choose the services, logs, websites and backups |
 | Change something | no, dry run is on | yes, with `"dryRun": false` |
-| Run an action without asking you | no | yes, for some actions, one by one, with the mode `auto` |
+| Run an action without asking you | no | yes, for some actions, one by one, with the mode `auto` or "Runs by itself" under "Safety" |
 | Block attackers without asking you | no | yes, a switch under "Safety" |
 | Suggest any command, not only listed actions | no | yes, with `anyCommand`. You approve each one |
 | Open a terminal in the browser | no | yes, on Linux, for people only |
@@ -43,7 +43,8 @@ It never shows the environment of a container, which often holds passwords.
 
 ## What it can change
 
-Each action has a mode: `ask` (the default), `auto` or `off`. You see exactly what will run before you approve it. If the server has
+Each action has a mode: `ask` (the default), `auto` or `off`. The settings file sets it, and an administrator can choose another one under "Safety" on the dashboard, except
+for what the file sets to `off`. You see exactly what will run before you approve it. If the server has
 changed since then, so that the action would now do something else, it does not run.
 
 | Action | Can it run without you? | Can you take it back? |
@@ -114,7 +115,7 @@ Quibbon does not update itself. `sudo quibbon update` and the installation downl
 - **It is no replacement** for updates, backups, a firewall and good passwords. It sees a new account or an open port within minutes, but not everything
   that an attacker does.
 - **Somebody who is already root** can change or stop Quibbon.
-- **Somebody with the token, or with the account of an administrator,** can approve every action that is not `off`. Keep it like a root password.
+- **Somebody with the token, or with the account of an administrator,** can approve every action that is not `off`, and an administrator can let some run without asking. Keep it like a root password.
 - **Somebody who takes over the part with the dashboard** can start the same actions, read what the checks show, and
   change what is watched. The helper refuses anything else.
 - **Other people with an account on the server** can write to some logs, and so mislead Quibbon. Be careful with `auto` and with automatic blocking on a
@@ -128,7 +129,7 @@ Nobody independent has reviewed Quibbon yet. Windows has had much less testing t
 
 1. Install it on a server that is not your most important one, and leave dry run on for a week or two.
 2. Read what it would have done. Then set `"dryRun": false` with `sudo quibbon edit`.
-3. Set to `off` what you never want, for example `"modes": { "reboot_server": "off" }` in `harness`.
+3. Set to `off` what you never want, for example `"modes": { "reboot_server": "off" }` in `harness`. The dashboard cannot switch that on again.
 4. Leave the rest on `ask`. Use `auto` only for something harmless that you have approved several times.
 5. Give people [accounts](../README.md#people-and-roles) with the smallest role that is enough, and keep the token for yourself.
 

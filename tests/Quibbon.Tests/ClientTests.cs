@@ -117,6 +117,7 @@ public partial class FleetTests
         using var mia = await SignInAsync(url, "mia", miller);
         Assert.That(await PostAsync(mia, "/api/servers/bikes/incidents/i1/proposals/p1/approve"), Is.EqualTo(HttpStatusCode.Forbidden));
         Assert.That(await PostAsync(mia, "/api/servers/bikes/incidents", new { text = "What do the other servers do?" }), Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await PostAsync(mia, "/api/servers/bikes/actions/restart_service/mode", new { text = "auto" }), Is.EqualTo(HttpStatusCode.Forbidden));
         var id = Accounts.FindByName("mia")!.Id;
         foreach (var role in new[] { Role.Operator, Role.Administrator }) Assert.Throws<RejectedException>(() => Accounts.SetRole(id, role));
         Assert.Throws<RejectedException>(() => Accounts.Add("max", Role.Administrator, miller.Id));

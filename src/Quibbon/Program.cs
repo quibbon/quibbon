@@ -191,6 +191,7 @@ services.AddSingleton(new WebsiteChecker(WebsiteChecker.CreateClient()));
 services.AddSingleton<AttackWatch>().AddSingleton<Collector>();
 services.AddSingleton<IWatchSource>(p => new WatchSources(ServerParts.OpenWatches(p, settings), useHelper ? new RemoteWatches(p.GetRequiredService<HelperClient>()) : p.GetRequiredService<WatchBoard>()));
 var autoBlock = new AutoBlock(Path.Combine(data, "auto-block.json"), TimeProvider.System);
+services.AddSingleton(new ActionModes(Path.Combine(data, "action-modes.json")));
 services.AddSingleton(autoBlock).AddSingleton(new RuleEngine(settings.Monitor, settings.Attacks.MaxPerHour, autoBlock));
 services.AddSingleton(new IncidentStore(Path.Combine(data, "incidents.json")));
 

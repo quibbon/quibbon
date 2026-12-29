@@ -102,6 +102,9 @@ public enum ServerOperation
 
     /// <summary>Block clear attackers without asking, or not. The text is on or off.</summary>
     SwitchAutoBlock,
+
+    /// <summary>The name of an action. The text is ask, auto or off.</summary>
+    ChooseMode,
 }
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
@@ -377,6 +380,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
                     autoBlock.Switch(request.Text == On);
                     foreach (var announcer in announcers ?? []) announcer.Announce($"🟢 Clear attackers are {(autoBlock.IsOn ? "now blocked for 24 hours without asking" : "no longer blocked without asking")}, changed by {request.By}.", quiet: true);
                     return ServerResponse.Done;
+                case ServerOperation.ChooseMode:
+                    return ChooseMode(request);
                 case ServerOperation.AttackDay:
                     return ServerResponse.Of(AttackDay.Of(store.All, _switches, DateTimeOffset.UtcNow));
                 case ServerOperation.LeaveNew:
@@ -642,6 +647,17 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         return ServerResponse.Done;
     }
 
+    private ServerResponse ChooseMode(ServerRequest request)
+    {
+        ActionMode? wanted = request.Text switch { "ask" => ActionMode.Ask, "auto" => ActionMode.Auto, "off" => ActionMode.Off, _ => null };
+        if (wanted is not { } mode) return ServerResponse.BadRequest;
+        if (harness.Choices.Any(c => c.Name == request.Name && c.Mode == mode && !c.IsFixed)) return ServerResponse.Done;
+        harness.Choose(request.Name, mode, request.By);
+        var what = mode switch { ActionMode.Auto => "now runs without asking", ActionMode.Off => "is switched off", _ => "now asks first" };
+        foreach (var announcer in announcers ?? []) announcer.Announce($"{(mode == ActionMode.Auto ? "🟠" : "🟢")} The action {request.Name} {what}, changed by {request.By}.", quiet: mode != ActionMode.Auto);
+        return ServerResponse.Done;
+    }
+
     /// <summary>Any command at all is approved on this server only, unless its settings say otherwise.</summary>
     private bool IsClosedToHub(string action) => action == AnyCommandAction.ActionName && !settings.Harness.AnyCommand.AllowFromHub;
 
@@ -718,6 +734,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             Memory = memory is null ? null : ViewOf(memory.Store.Content, MostShown, memory.IsForAi),
             Incidents = DeskOperations.List(store, _switches),
             Actions = harness.Available.Select(a => new { a.Name, a.Description, Mode = harness.Mode(a.Name) }),
+            // Apart from the actions, because an older hub shows each of those as one that is on.
+            harness.Choices,
             Blocks = active,
             BlockingProblem = WhyNotBlocking(settings, firewall),
             BlocksByItself = autoBlock?.IsOn,

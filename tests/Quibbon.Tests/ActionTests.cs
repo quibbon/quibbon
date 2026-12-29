@@ -57,6 +57,41 @@ public class ActionTests
     }
 
     [Test]
+    public void The_dashboard_chooses_modes_within_the_limits_of_the_settings_file()
+    {
+        var file = Path.Combine(_folder.Path, "modes.json");
+        var settings = Live();
+        settings.Modes["block_address"] = "off";
+        var here = new Settings { Monitor = { Services = ["nginx"] } };
+        using var blocks = new BlockList(new FakeFirewall(), Path.Combine(_folder.Path, "blocks.json"), Audit, _clock);
+        IServerAction[] actions = [new RestartServiceAction(here, new FakeServices()), new StopServiceAction(here, new StoppedServices(new FakeServices(), Path.Combine(_folder.Path, "stopped.json"), Audit, _clock)), new BlockAddressAction(settings.Firewall, blocks, new NeverBlock([]))];
+        Harness Open() => new(actions, settings, Audit, _clock, new ActionModes(file));
+        var harness = Open();
+        var nginx = Args.Of(("service", "nginx"));
+
+        Assert.That(harness.TryTakeAutomaticRun("restart_service", nginx), Is.False);
+        harness.Choose("restart_service", ActionMode.Auto, "ale");
+        Assert.That(harness.TryTakeAutomaticRun("restart_service", nginx), Is.True);
+        Assert.That(Open().Mode("restart_service"), Is.EqualTo(ActionMode.Auto), "after a restart");
+        Assert.That(File.ReadAllText(Path.Combine(_folder.Path, "audit.jsonl")), Does.Contain("mode_changed").And.Contain("ale"));
+
+        harness.Choose("restart_service", ActionMode.Off, "ale");
+        Assert.That(harness.Available.Select(a => a.Name), Is.EqualTo(new[] { "stop_service" }));
+        Assert.That(harness.Choices.Select(c => (c.Name, c.Mode, c.AlwaysAsks, c.IsFixed)), Is.EqualTo(new[] { ("restart_service", ActionMode.Off, false, false), ("stop_service", ActionMode.Ask, true, false), ("block_address", ActionMode.Off, false, true) }));
+        harness.Choose("restart_service", ActionMode.Ask, "ale");
+        Assert.That(harness.Mode("restart_service"), Is.EqualTo(ActionMode.Ask));
+
+        Assert.That(() => harness.Choose("stop_service", ActionMode.Auto, "ale"), Throws.TypeOf<RejectedException>());
+        Assert.That(() => harness.Choose("block_address", ActionMode.Ask, "ale"), Throws.TypeOf<RejectedException>());
+        Assert.That(() => harness.Choose("nothing", ActionMode.Ask, "ale"), Throws.TypeOf<RejectedException>());
+
+        harness.Choose("restart_service", ActionMode.Auto, "ale");
+        settings.ChangeOnDashboard = false;
+        Assert.That(harness.Mode("restart_service"), Is.EqualTo(ActionMode.Ask), "The settings file does not allow it any more.");
+        Assert.That(() => harness.Choose("restart_service", ActionMode.Off, "ale"), Throws.TypeOf<RejectedException>());
+    }
+
+    [Test]
     public async Task A_dry_run_changes_nothing()
     {
         var services = new FakeServices();

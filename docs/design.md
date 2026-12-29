@@ -173,6 +173,11 @@ never by a mode that is `auto`, and not be stopped. Whoever gets into the dashbo
 name, stop watching something, or have the server visit an address and see its status and whether the page contains a text. Each change is
 told and is in the audit log. `monitor.changeOnDashboard` turns all of it off.
 
+**The dashboard can change the mode of an action** (`ActionModes`), if an administrator does it. The service keeps this choice, not the helper: the service already
+passes on what people approved, so whoever takes it over could start the same actions without any mode. The helper still knows only the settings file, so it refuses what is
+`off` there, while the service refuses what was switched off on the dashboard. Actions that always ask cannot be set to `auto`. Each change is told and is in the audit log.
+`harness.changeOnDashboard` turns this off.
+
 **A restore test** (`RestoreTests`) runs in the helper, because only it may talk to Docker. A dump is a program for the database, and the tools that load it can even
 start a shell, so it only runs in a container without network, with five capabilities, no new privileges, and limits for memory, processor and processes. The container sees one
 file, read-only, and gets no password. Links in the backup folder are ignored, because whoever writes there could point one at any file. How to load and count is in the
