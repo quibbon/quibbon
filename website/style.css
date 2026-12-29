@@ -106,6 +106,7 @@ mark { background: var(--warn-soft); color: inherit; padding: .1rem .3rem; borde
   .hero, .story, .forecast, .questions, .dark .wide { grid-template-columns: minmax(0, 1fr); }
   .hero { gap: 2.75rem; padding-block: 3rem 4rem; }
   .forecast { gap: 1.75rem; }
+  .story ol { grid-auto-rows: auto; }
   section { padding-block: 4rem; }
 }
 @media (max-width: 700px) {
