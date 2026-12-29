@@ -603,6 +603,8 @@ If you look after servers of other companies, add each company as a client on th
 - **Their own servers go on as before.** Your team approves the fixes. When the AI looks at one server of a client, it gets no results from servers of another client.
 - **They can hear about their own servers,** by e-mail and as notifications in the browser: when a server is offline or back, and when a problem waits for approval, needs a person or is closed. Each person
   switches this on for themselves. It comes with the address on the internet below. All other alerts go to your team only.
+- **You can set limits** for each client, in its menu under "People": how many servers it may have, and [how much the AI of the hub does for them in a month](docs/install.md#limits-for-a-client). Without
+  a number there is no limit.
 - **They can have an address on the internet,** where they sign in with a passkey and without a password. [It is separate from your dashboard](docs/install.md#open-an-address-for-clients), which stays closed.
 
 ## On your phone

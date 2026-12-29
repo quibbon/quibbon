@@ -122,6 +122,9 @@ public static class SettingsCheck
         Require(settings.Devices.Count == 0 || settings.Dashboard.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase), "devices needs a dashboard.url with http, on 127.0.0.1. The viewer's connection is encrypted by itself.");
         Require(settings.Fleet.Access is "view" or "manage", "fleet.access must be view or manage.");
         Require(settings.Fleet.HubAwayMinutes is 0 or (>= 2 and <= 10080), "fleet.hubAwayMinutes must be between 2 and 10080, or 0 for no message.");
+        var counting = settings.Hub.AiCounting;
+        Require(new[] { counting.Input, counting.Output, counting.CacheRead, counting.CacheWrite, counting.CacheWriteLong, counting.LongFactor }.All(w => w is >= 0 and <= 1000) && counting is { Input: > 0, LongFactor: >= 1, LongFrom: >= 0 },
+            "hub.aiCounting: every weight must be between 0 and 1000, input above 0, longFactor at least 1, and longFrom 0 or more.");
         Require(settings.Hub.MaxAnswersPerHour is >= 0 and <= 100_000, "hub.maxAnswersPerHour must be between 0 and 100000.");
         Require(settings.Hub.OfflineMinutes is >= 1 and <= 10080, "hub.offlineMinutes must be between 1 and 10080.");
 

@@ -22,5 +22,7 @@ public static class OwnFile
         }
     }
 
-    public static void Write<T>(string path, T value) => AtomicFile.Write(path, JsonSerializer.Serialize(value, Json));
+    /// <param name="toDisk">See <see cref="AtomicFile.Write"/>.</param>
+    /// <param name="onlyOwner">The same.</param>
+    public static void Write<T>(string path, T value, bool toDisk = false, bool onlyOwner = false) => AtomicFile.Write(path, JsonSerializer.Serialize(value, Json), toDisk, onlyOwner);
 }

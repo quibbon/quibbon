@@ -35,7 +35,7 @@ public partial class FleetTests
         Connect(hub, "law", "law-files");
         Connect(hub, "ours", "ours-only");
         var (miller, jones) = (Clients.Add(Miller), Clients.Add(Jones));
-        Assert.That((hub.SetClient("bikes", miller.Id), hub.SetClient("law", jones.Id)), Is.EqualTo((true, true)));
+        Assert.That((hub.SetClient("bikes", miller), hub.SetClient("law", jones)), Is.EqualTo((true, true)));
         hub.SetGroup("bikes", "pays late");
         var store = new IncidentStore(Path.Combine(_folder.Path, "fleet.json"));
         store.Add(new Incident("f1", null, "Which client is slow?", _clock.Now, "x") { State = IncidentState.NeedsYou });
@@ -72,7 +72,7 @@ public partial class FleetTests
         Assert.That(await GetAsync(mia, "/api/servers/bikes/state"), Is.EqualTo(HttpStatusCode.OK));
 
         // At once, in the same browser.
-        Assert.That(hub.SetClient("bikes", ""), Is.True);
+        Assert.That(hub.SetClient("bikes", null), Is.True);
         Assert.That((Names(await ReadAsync(mia, "/api/servers")).Length, await GetAsync(mia, "/api/servers/bikes/state")), Is.EqualTo((0, HttpStatusCode.NotFound)));
         Accounts.Remove(Accounts.FindByName("mia")!.Id);
         Assert.That(await GetAsync(mia, "/api/servers"), Is.EqualTo(HttpStatusCode.Unauthorized));
@@ -154,12 +154,85 @@ public partial class FleetTests
     }
 
     [Test]
+    public async Task A_client_gets_no_more_servers_than_it_may_have()
+    {
+        var (url, hub, miller, _) = await ServeClientsAsync();
+        using var owner = await SignInWithTokenAsync(url);
+        Connect(hub, "shop2", "web");
+        async Task<JsonNode> LimitAsync(int? servers) => (await (await owner.PostAsJsonAsync($"/api/clients/{miller.Id}/limits", new { mostServers = servers, monthlyAi = (long?)null })).Content.ReadFromJsonAsync<JsonNode>())!;
+        Assert.That((string)(await LimitAsync(1))["warning"]!, Is.Empty);
+
+        var refused = await owner.PostAsJsonAsync("/api/hub/servers/shop2/client", new { client = miller.Id });
+        Assert.That((refused.StatusCode, (string)(await refused.Content.ReadFromJsonAsync<JsonNode>())!["message"]!), Is.EqualTo((HttpStatusCode.BadRequest, "Miller Bikes may have 1 server at most, and has 1. shop2 was not added. Raise the number, or take another server away first.")));
+        Assert.That(hub.ClientOf("shop2"), Is.Empty);
+        // The one that it has is no new one.
+        Assert.That(await PostAsync(owner, "/api/hub/servers/bikes/client", new { client = miller.Id }), Is.EqualTo(HttpStatusCode.NoContent));
+
+        Assert.That((string)(await LimitAsync(2))["warning"]!, Is.Empty);
+        Assert.That(await PostAsync(owner, "/api/hub/servers/shop2/client", new { client = miller.Id }), Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That((string)(await LimitAsync(1))["warning"]!, Is.EqualTo("Miller Bikes has 2 servers, which is more than 1. It keeps them all, and gets no further one."));
+        Assert.That(hub.MembersOf(miller.Id), Has.Count.EqualTo(2));
+        Assert.That(await PostAsync(owner, $"/api/clients/{miller.Id}/limits", new { mostServers = -1 }), Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await PostAsync(owner, "/api/clients/0123/limits", new { mostServers = 1 }), Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That((new ClientBook(ClientsPath).Find(miller.Id)!.MostServers, AuditText.Contains("client_limits", StringComparison.Ordinal)), Is.EqualTo(((int?)1, true)));
+    }
+
+    [Test]
+    public void Two_servers_at_the_same_time_are_not_both_the_last_one()
+    {
+        var hub = NewHub();
+        var names = Enumerable.Range(0, 24).Select(i => $"web{i}").ToList();
+        foreach (var name in names) Connect(hub, name, "web");
+        var miller = Clients.SetLimits(Clients.Add(Miller).Id, 5, null)!;
+        var refused = 0;
+        Parallel.ForEach(names, new ParallelOptions { MaxDegreeOfParallelism = 12 }, name =>
+        {
+            try
+            {
+                hub.SetClient(name, miller);
+            }
+            catch (RejectedException)
+            {
+                Interlocked.Increment(ref refused);
+            }
+        });
+        Assert.That((hub.MembersOf(miller.Id).Count, refused), Is.EqualTo((5, 19)));
+    }
+
+    /// <summary>A share and a day, and never how much it is.</summary>
+    [Test]
+    public async Task A_client_sees_a_share_of_its_AI_and_no_tokens()
+    {
+        var (url, hub, miller, jones) = await ServeClientsAsync();
+        var bikes = hub.Find("bikes")!;
+        var use = new TokenCount(7, 987_654, 321);
+        bikes.Summary = bikes.Summary! with { Tokens = new(use, use, use, use, use, _clock.Now) };
+        Clients.SetLimits(miller.Id, null, 1_000_000);
+        Use.Settle(Use.Take(Clients.Find(miller.Id)!, 1)!, 456_789, false);
+        using var owner = await SignInWithTokenAsync(url);
+        using var mia = await SignInAsync(url, "mia", miller);
+        using var jo = await SignInAsync(url, "jo", jones);
+
+        var seen = await ReadAsync(mia, "/api/servers");
+        Assert.That(seen["me"]!["ai"]!.ToJsonString(), Is.EqualTo("""{"percent":45,"resetsOn":"2027-01-01","isNone":false}"""));
+        foreach (var secret in new[] { "987654", "456789", "1000000" }) Assert.That(seen.ToJsonString(), Does.Not.Contain(secret));
+        Assert.That((await ReadAsync(jo, "/api/servers"))["me"]!["ai"], Is.Null, "no limit, and nothing of the other client");
+        Assert.That((await ReadAsync(owner, "/api/servers")).ToJsonString(), Does.Contain("987654"));
+
+        var client = (await ReadAsync(owner, "/api/accounts"))["clients"]!.AsArray().Single(c => (string)c!["id"]! == miller.Id)!;
+        Assert.That(client["ai"]!.ToJsonString(), Is.EqualTo("""{"counted":456789,"answers":1,"isEstimated":false,"resetsOn":"2027-01-01","amount":1000000,"granted":0,"percent":45}"""));
+        Assert.That(await PostAsync(owner, $"/api/clients/{miller.Id}/more-ai", new { amount = 500_000 }), Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That(await PostAsync(owner, $"/api/clients/{jones.Id}/more-ai", new { amount = 500_000 }), Is.EqualTo(HttpStatusCode.BadRequest), "there is nothing to add to");
+        Assert.That((int)(await ReadAsync(mia, "/api/servers"))["me"]!["ai"]!["percent"]!, Is.EqualTo(30));
+    }
+
+    [Test]
     public void Clients_and_their_servers_survive_a_restart_and_a_removed_server_leaves_nothing_behind()
     {
         var hub = NewHub();
         Connect(hub, "bikes", "bikes-shop");
         var miller = Clients.Add(Miller);
-        hub.SetClient("bikes", miller.Id);
+        hub.SetClient("bikes", miller);
         var again = NewHub();
         Assert.That((again.ClientOf("bikes"), new ClientBook(ClientsPath).Find(miller.Id)?.Name), Is.EqualTo((miller.Id, Miller)));
 
@@ -204,9 +277,9 @@ public partial class FleetTests
         }
 
         var (miller, jones) = (Clients.Add(Miller), Clients.Add(Jones));
-        hub.SetClient("bikes", miller.Id);
-        hub.SetClient("shop2", miller.Id);
-        hub.SetClient("law", jones.Id);
+        hub.SetClient("bikes", miller);
+        hub.SetClient("shop2", miller);
+        hub.SetClient("law", jones);
         List<string> evidence = [.. new[] { "bikes", "shop2", "law", "ours" }.Select(n => $"{FleetHarness.Origin(hub.Find(n)!)}log of {n}"),
             $"{IncidentDesk.NoSuchParameter}this is all of it.)\n{FleetHarness.Origin(hub.Find("bikes")!)}all of bikes", $"{FleetHarness.Origin(hub.Find("law")!)}{FleetHarness.Origin(hub.Find("bikes")!)}made up by law", "from an older version"];
         var harness = new FleetHarness(hub);

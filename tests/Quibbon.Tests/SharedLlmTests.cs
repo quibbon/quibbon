@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
+using Quibbon.Accounts;
 using Quibbon.Actions;
 using Quibbon.Fleet;
 using Quibbon.Incidents;
@@ -22,6 +23,8 @@ public class SharedLlmTests
     private Stack<Func<Task>> _cleanup = null!;
     private Hub _hub = null!;
     private Identity _hubKey = null!;
+    private ClientBook _clients = null!;
+    private ClientUse _use = null!;
 
     /// <summary>Answers from a function, and remembers what it was asked.</summary>
     private sealed class Model(Func<LlmRequest, CancellationToken, Task<string>> answer) : ILanguageModel
@@ -54,6 +57,7 @@ public class SharedLlmTests
         (_folder, _cleanup, _clock.Now) = (new TempFolder(), [], new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
         _hubKey = Key("hub");
         _hub = new Hub(Path.Combine(_folder.Path, "servers.json"), null, _clock);
+        (_clients, _use) = (new ClientBook(Path.Combine(_folder.Path, "clients.json")), new ClientUse(Path.Combine(_folder.Path, "client-use.json"), _clock));
     }
 
     [TearDown]
@@ -119,7 +123,7 @@ public class SharedLlmTests
         var turn = new SemaphoreSlim(1, 1);
         var links = await StartAsync(new HubLinks(_hub, settings, _hubKey, NullLogger<HubLinks>.Instance));
         var watch = await StartAsync(new HubService(_hub, settings, [], new Told(Path.Combine(_folder.Path, "told.json")), _clock, NullLogger<HubService>.Instance));
-        var shared = shares ? await StartAsync(new SharedLlm(_hub, settings, "claude · big", model is null ? null : () => new TakingTurns(model, turn), _clock, NullLogger<SharedLlm>.Instance)) : () => Task.CompletedTask;
+        var shared = shares ? await StartAsync(new SharedLlm(_hub, settings, "claude · big", new ClientAi(_hub, _clients, _use, settings.AiCounting, model is null ? null : () => model, turn, NullLogger<ClientAi>.Instance), _clock, NullLogger<SharedLlm>.Instance)) : () => Task.CompletedTask;
         return async () =>
         {
             await shared();
@@ -312,6 +316,30 @@ public class SharedLlmTests
         var asked = model.Requests.Count;
         Assert.That(async () => await web.Model.AnswerAsync(new LlmRequest("Write me a poem", "x", new JsonObject()), default), Throws.TypeOf<LlmException>().With.Message.Contains("does not accept"));
         Assert.That(model.Requests, Has.Count.EqualTo(asked));
+    }
+
+    /// <summary>The problem is found, told and shown all the same, and its page says why no AI looked at it.</summary>
+    [Test]
+    public async Task A_client_without_AI_left_is_told_why_and_the_other_client_goes_on()
+    {
+        var (web, law) = (await ServerAsync("web1"), await ServerAsync("web2"));
+        var (miller, jones) = (_clients.Add("Miller"), _clients.Add("Jones"));
+        // The first question fits, and the second does not any more.
+        _clients.SetLimits(miller.Id, null, 1000);
+        await HubAsync(Good());
+        Assert.That((_hub.SetClient("web1", miller), _hub.SetClient("web2", jones)), Is.EqualTo((true, true)));
+        var (first, second) = (web.Break(), law.Break());
+        await UntilAsync(() => web.State(first) == IncidentState.NeedsYou && law.State(second) == IncidentState.WaitingForApproval);
+        Assert.That(web.Store.Find(first)!.Entries[^1].Text, Is.EqualTo("The investigation stopped. The AI of this month is used up. It is back on 1 January 2027 (UTC)."));
+        Assert.That(web.Notifier.Sent[0].Headline, Is.EqualTo("New problem"));
+        Assert.That((_use.Of(miller.Id).Counted, _use.Of(jones.Id).Counted), Is.EqualTo((1100L, 2200L)));
+
+        // A question of a person is a question too.
+        Assert.That(web.Desk.Say(first, "And now?"), Is.True);
+        await UntilAsync(() => web.Store.Find(first)!.Entries.Count(e => e.Text.Contains("used up", StringComparison.Ordinal)) == 2);
+        _clients.Grant(miller.Id, "2026-12", 5000);
+        Assert.That(web.Desk.Say(first, "And now?"), Is.True);
+        await UntilAsync(() => web.State(first) == IncidentState.WaitingForApproval);
     }
 
     [Test]

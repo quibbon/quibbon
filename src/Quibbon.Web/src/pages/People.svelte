@@ -3,14 +3,16 @@
   import { app, call, isEntrance, message, nameOf, noAnswer, product } from '../lib/app.svelte.ts';
   import { roles } from '../lib/roles.ts';
   import { ask, open, tell } from '../lib/talk.svelte.ts';
-  import { count, since, time } from '../lib/text.ts';
-  import type { Account, Client, People, Role, WayIn } from '../lib/types.ts';
+  import { count, day, millions, since, time } from '../lib/text.ts';
+  import type { Account, AiUse, Client, People, Role, WayIn } from '../lib/types.ts';
   import Chip from '../parts/Chip.svelte';
   import Icon from '../parts/Icon.svelte';
   import Menu from '../parts/Menu.svelte';
+  import MyAi from '../parts/MyAi.svelte';
   import MyAlerts from '../parts/MyAlerts.svelte';
   import Passkeys from '../parts/Passkeys.svelte';
   import AddPerson from '../dialogs/AddPerson.svelte';
+  import ClientLimits from '../dialogs/ClientLimits.svelte';
   import EditClient from '../dialogs/EditClient.svelte';
   import EditEmail from '../dialogs/EditEmail.svelte';
   import ChangePassword from '../dialogs/ChangePassword.svelte';
@@ -37,6 +39,7 @@
     await read();
   }
   const clientOf = (a: Account) => a.client ? all?.clients?.find(c => c.id === a.client)?.name ?? 'A client that is gone' : '';
+  const aiOf = (use: AiUse) => use.amount === 0 ? 'none from the hub' : use.amount != null ? `${use.percent}% of ${millions(use.amount)} million tokens used, until ${day(use.resetsOn)}` : `${millions(use.counted)} million tokens used this month, no limit`;
   const peopleOf = (c: Client) => (all?.accounts ?? []).filter(a => a.client === c.id).map(a => a.name);
   async function invite(a: Account) {
     if (!isWaiting(a) && !await ask(`A new code for ${a.name}?`, `${a.passkeys ? 'All passkeys of this account stop' : 'The old password stops'} working now, and every browser of this account is signed out.`, 'Make a code', true)) return;
@@ -61,6 +64,7 @@
 <section class="card"><header><h2>You</h2>{#if app.me?.hasAccount && !isEntrance}<button type="button" class="small" onclick={() => open(ChangePassword)}>Change password</button>{/if}</header><div class="body">
   {#if app.me?.hasAccount}<p><b>{app.me.name}</b>, {roles[app.me.role].name.toLowerCase()}</p><p class="quiet">{app.isClient ? `You see the servers of ${app.me.client ?? 'your company'}, and change nothing.` : roles[app.me.role].own}</p>
   {:else}<p>You signed in with the token of the dashboard.</p><p class="quiet">It may do everything and always works, so nobody can be locked out. Whoever is root on the server can read it. In a team, give everybody an account, and keep the token for emergencies.</p>{/if}</div></section>
+{#if app.isClient}<MyAi />{/if}
 {#if isEntrance}<MyAlerts /><Passkeys />{/if}
 {#if app.isAdmin}
   <section class="card"><header><h2>Accounts</h2></header><div class="body">
@@ -70,8 +74,8 @@
     <dl class="facts">{#each Object.values(roles) as r (r.name)}<dt><b>{r.name}</b></dt><dd>{r.text}</dd>{/each}</dl></div></section>
   {#if all?.clients}<section class="card"><header><h2>Clients</h2><button type="button" class="small" onclick={() => edit(null)}>Add a client</button></header><div class="body">
     {#if all.clients.length === 0}<p class="quiet">If you look after servers of other companies, add them here. The people of a client see only its servers, and can only look.</p>{:else}
-      <ul class="items">{#each all.clients as c (c.id)}<li><div><b>{c.name}</b><p class="quiet">Servers: {c.servers.map(nameOf).join(', ') || 'none'}</p><p class="quiet">People: {peopleOf(c).join(', ') || 'none'}</p></div>
-        <div class="row"><button type="button" class="small" onclick={() => edit(c)}>Change</button><Menu label="More for {c.name}" items={[{ text: 'Add a person', run: () => add(c.id) }, { text: 'Remove', run: () => removeClient(c), isDangerous: true }]} /></div></li>{/each}</ul>
+      <ul class="items">{#each all.clients as c (c.id)}<li><div><b>{c.name}</b><p class="quiet">Servers{c.mostServers != null ? ` (${c.servers.length} of ${c.mostServers} at most)` : ''}: {c.servers.map(nameOf).join(', ') || 'none'}</p><p class="quiet">People: {peopleOf(c).join(', ') || 'none'}</p>{#if c.ai && (c.ai.amount != null || c.ai.counted > 0)}<p class={c.ai.amount && c.ai.percent! >= 80 ? 'warn' : 'quiet'}>AI: {aiOf(c.ai)}</p>{/if}</div>
+        <div class="row"><button type="button" class="small" onclick={() => edit(c)}>Change</button><Menu label="More for {c.name}" items={[{ text: 'Limits', run: () => { open(ClientLimits, { client: c, done: read }); } }, { text: 'Add a person', run: () => add(c.id) }, { text: 'Remove', run: () => removeClient(c), isDangerous: true }]} /></div></li>{/each}</ul>
       <p class="quiet">The people of a client see only its servers, and can only look. Accounts without a client belong to your team and see all servers.</p>{/if}
     {#if all.entrance}<p class="quiet">They sign in with a passkey at <b>{all.entrance}</b>.</p>{/if}</div></section>{/if}
   {#if all && (all.phones.length > 0 || all.telegram)}<section class="card"><header><h2>Phones and Telegram</h2></header><div class="body"><ul class="items">

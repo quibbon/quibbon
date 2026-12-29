@@ -168,6 +168,29 @@ Good to know:
 - **To remove a client,** remove its people and take away its servers first.
 - **They need a way in.** Either they reach the dashboard as your team does, or you [open an address for clients](#open-an-address-for-clients) on the internet.
 
+### Limits for a client
+
+In the menu beside a client under "People", choose "Limits". Everything there is optional, and empty means no limit.
+
+- **Servers at most.** The client then gets no further server. If it has more already, it keeps them.
+- **AI of the hub in a month.** One amount for all servers of the client together, for investigations, tasks and questions. A server with a model of its own does not use it. 0 means that the hub gives
+  this client no AI.
+  - A month begins on the first day at midnight, in UTC. What is left over does not go on to the next one.
+  - At 80%, your team and the people of the client are told, once. When all is used, your team is told, and the AI stops. Problems are still found, shown and told, and the page of each one says why there
+    is no answer. "More for this month only" lets the AI go on.
+  - The people of the client see a percentage and the day on which it starts again, and no amounts.
+  - The hub asks before each question to the model, not for each investigation. A question that has begun is finished, so the end can be a little above the amount.
+- **What counts** is the use as it is paid, not the plain number of tokens. The settings of the hub can change it, because it follows the prices of one model, Claude Haiku 5.5:
+
+  ```json
+  "hub": { "aiCounting": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 1.25, "cacheWriteLong": 2, "longFrom": 100000, "longFactor": 5 } }
+  ```
+
+  Each number says how much one token counts: read, written, read from a cache, kept in a cache for 5 minutes, and for an hour. When everything that the model reads for one answer is over `longFrom` tokens,
+  the whole answer counts `longFactor` times. Compare this with the prices of your model. For one without such a step, set `longFactor` to 1. When a model does not say what it used, Quibbon estimates it
+  and the page says so. An answer that fails after the question was sent counts too, and one that the model refused does not.
+- **Investigations across servers,** which only your team can start, count for no client. When the hub finds that a website of a client cannot be reached from outside, looking into it counts for that client.
+
 ## Open an address for clients
 
 The people of your clients then see their servers from everywhere, without a VPN or a tunnel. The address is separate from your dashboard, which stays as closed as it is. They sign in with a

@@ -12,6 +12,8 @@ internal static class AccountPages
     private sealed record NewEmail(string? Email);
     private sealed record Named(string? Name);
     private sealed record NewOwner(string? Client);
+    private sealed record NewLimits(int? MostServers, long? MonthlyAi);
+    private sealed record MoreAi(long Amount);
     private sealed record NewRole(Role Role);
     private sealed record NewPassword(string? Old, string? Password);
 
@@ -61,7 +63,14 @@ internal static class AccountPages
     }
 
     /// <summary>Who is signed in, for the page.</summary>
-    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = Reach.ClientOf(context.User) is { } id ? context.RequestServices.GetService<ClientBook>()?.Find(id)?.Name : null };
+    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context) };
+
+    private static Client? ClientOf(HttpContext context) => Reach.ClientOf(context.User) is { } id ? context.RequestServices.GetService<ClientBook>()?.Find(id) : null;
+
+    /// <summary>What somebody of a client learns about the AI: a share and a day, and no numbers.</summary>
+    /// <returns>Null when there is no limit.</returns>
+    private static object? AiFor(HttpContext context) =>
+        ClientOf(context) is { } client && context.RequestServices.GetService<ClientUse>()?.Of(client.Id) is { } use && client.AmountIn(use.Month) is { } amount ? new { Percent = use.PercentOf(amount), use.ResetsOn, IsNone = amount == 0 } : null;
 
     public static void Map(RouteGroupBuilder api, IServiceProvider services)
     {
@@ -89,7 +98,7 @@ internal static class AccountPages
             Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, Passkeys = a.Passkeys.Count, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id,
                 a.Email, a.MailOn, Browsers = a.Passkeys.Sum(p => p.Devices.Count), MailProblem = alerts?.ProblemOf(a.Id) ?? "" }),
             // Null when this is no hub.
-            Clients = clients?.All.Select(c => new { c.Id, c.Name, Servers = hub!.MembersOf(c.Id).Select(m => m.Name) }),
+            Clients = clients?.All.Select(c => Describe(c, hub!, services.GetService<ClientUse>())),
             // Where the people of clients sign in. Empty: on this dashboard.
             Entrance = settings.ClientAccess.Enabled ? settings.ClientAccess.Url.TrimEnd('/') : "",
             // Whether they can get alerts, and by e-mail.
@@ -135,6 +144,17 @@ internal static class AccountPages
         })).Needs(Role.Administrator);
     }
 
+    private static object Describe(Client client, Hub hub, ClientUse? uses)
+    {
+        var use = uses?.Of(client.Id);
+        var amount = use is null ? null : client.AmountIn(use.Month);
+        return new
+        {
+            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi,
+            Ai = use is null ? null : new { use.Counted, use.Answers, use.IsEstimated, use.ResetsOn, Amount = amount, Granted = amount - client.MonthlyAi, Percent = amount is { } most ? use.PercentOf(most) : (int?)null },
+        };
+    }
+
     /// <summary>For administrators of the team: the clients, and which servers each of them sees.</summary>
     private static void MapClients(RouteGroupBuilder api, ClientBook clients, Hub hub, AccountBook book)
     {
@@ -154,14 +174,28 @@ internal static class AccountPages
         {
             if (book.All.Any(a => a.Client == id) || hub.MembersOf(id).Count > 0) return Problem("This client still has people or servers. Remove the people and take the servers away first.", 409);
             if (clients.Remove(id) is not { } client) return TypedResults.NotFound();
+            context.RequestServices.GetService<ClientUse>()?.Forget(id);
             Record(context.RequestServices, "client_removed", new { client.Name, by = context.User.Identity!.Name });
+            return TypedResults.NoContent();
+        })).Needs(Role.Administrator);
+        api.MapPost("/clients/{id}/limits", IResult (string id, NewLimits wanted, HttpContext context) => Try(() =>
+        {
+            if (clients.SetLimits(id, wanted.MostServers, wanted.MonthlyAi) is not { } client) return TypedResults.NotFound();
+            Record(context.RequestServices, "client_limits", new { client.Id, client.Name, client.MostServers, client.MonthlyAi, by = context.User.Identity!.Name });
+            var has = hub.MembersOf(id).Count;
+            return Json(new { Warning = has > client.MostServers ? $"{client.Name} has {has} servers, which is more than {client.MostServers}. It keeps them all, and gets no further one." : "" });
+        })).Needs(Role.Administrator);
+        api.MapPost("/clients/{id}/more-ai", IResult (string id, MoreAi wanted, HttpContext context) => Try(() =>
+        {
+            if (context.RequestServices.GetService<ClientUse>() is not { } use || clients.Grant(id, use.Month, wanted.Amount) is not { } client) return TypedResults.NotFound();
+            Record(context.RequestServices, "client_more_ai", new { client.Id, client.Name, wanted.Amount, client.Extra!.Month, by = context.User.Identity!.Name });
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         api.MapPost("/hub/servers/{name}/client", IResult (string name, NewOwner wanted, HttpContext context) => Try(() =>
         {
             var client = wanted.Client is { Length: > 0 } id ? clients.Find(id) ?? throw new RejectedException("This client is not there any more.") : null;
             var before = clients.Find(hub.ClientOf(name));
-            if (!hub.SetClient(name, client?.Id ?? "")) return TypedResults.NotFound();
+            if (!hub.SetClient(name, client)) return TypedResults.NotFound();
             if (client == before) return TypedResults.NoContent();
             var by = context.User.Identity!.Name!;
             Record(context.RequestServices, "server_client", new { server = name, client = client?.Name ?? "", by });

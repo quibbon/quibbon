@@ -7,13 +7,30 @@ public sealed record LlmRequest(string System, string Prompt, JsonObject Schema)
 
 /// <param name="Input">All that the model read, including what it took from a cache.</param>
 /// <param name="Output">All that it wrote, including its thinking.</param>
-public sealed record TokenUse(long Input, long Output);
+public sealed record TokenUse(long Input, long Output)
+{
+    /// <summary>The part of <see cref="Input"/> that came from a cache, which costs less.</summary>
+    public long CacheRead { get; init; }
+
+    /// <summary>The part of <see cref="Input"/> that was written into a cache for five minutes, which costs more.</summary>
+    public long CacheWritten { get; init; }
+
+    /// <summary>The same, for an hour.</summary>
+    public long CacheWrittenLong { get; init; }
+}
 
 /// <param name="Use">What the model server says. Null: it does not say.</param>
 public sealed record LlmAnswer(string Text, TokenUse? Use = null);
 
 /// <summary>The model could not be reached or gave no usable answer.</summary>
-public class LlmException(string message) : Exception(message);
+public class LlmException(string message) : Exception(message)
+{
+    /// <summary>What it used all the same, if the model server said so.</summary>
+    public TokenUse? Use { get; init; }
+
+    /// <summary>The model certainly did not begin to work on the question.</summary>
+    public bool IsFree { get; init; }
+}
 
 /// <summary>The model is away for longer than anyone wants to wait silently. The question can be asked again when it is back.</summary>
 public sealed class LlmAwayException() : LlmException(Explanation)

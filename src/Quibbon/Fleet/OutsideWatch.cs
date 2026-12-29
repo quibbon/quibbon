@@ -23,6 +23,7 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
 
     /// <summary>One failed visit is no outage, so it takes at least three in a row.</summary>
     private const double LeastDownMinutes = 2;
+    private const string KeyPrefix = "website-down:";
 
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
     private readonly WebsiteChecker _checker = new(http);
@@ -73,7 +74,10 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
         _sites.Websites = judged.Select(v => new WebsiteSettings { Name = Name(v), DownMinutes = Math.Clamp(double.IsFinite(v.Site.DownMinutes) ? v.Site.DownMinutes : 0, LeastDownMinutes, 1440) }).ToList();
         var changes = _rules.Evaluate(new Snapshot(clock.GetUtcNow(), new MachineMetrics(0, 0, 0, [], 0, 0), [], judged.Select(v => v.Status!).ToList()));
         var opened = changes.Opened.Select(p => Describe(p, judged.First(v => Key(v) == p.Key))).ToList();
-        desk.Apply(changes with { Opened = opened }, _rules, opened.Count > 0 ? FleetLead.Overview(hub) : "");
+        desk.Apply(changes with { Opened = [] }, _rules);
+        // What is asked about the server of a client counts for that client, so it is about nobody else.
+        foreach (var ofClient in opened.GroupBy(p => hub.ClientOf(ServerOf(p.Key))))
+            desk.Apply(new RuleChanges([.. ofClient], []), _rules, FleetLead.Overview(hub, ofClient.Key));
     }
 
     private sealed record Visit(Member Member, Site Site, WebsiteStatus? Status, string Note = "");
@@ -95,7 +99,10 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
     private static bool IsKnown(Visit visit) => !visit.Member.IsOnline || visit.Site.IsUp == false;
 
     private static string Name(Visit visit) => visit.Status!.Name;
-    private static string Key(Visit visit) => $"website-down:{Name(visit)}";
+    private static string Key(Visit visit) => $"{KeyPrefix}{Name(visit)}";
+
+    /// <returns>The server that a problem from here is about, or empty.</returns>
+    internal static string ServerOf(string? key) => key?.StartsWith(KeyPrefix, StringComparison.Ordinal) == true ? key[KeyPrefix.Length..].Split('/')[0] : "";
     private static string Reason(WebsiteStatus status) => status.Up ? "" : status.StatusCode is { } code ? $"status {code}" : Text.OneLine(status.Error ?? "no answer", 200);
 
     private static Problem Describe(Problem problem, Visit visit) => problem with

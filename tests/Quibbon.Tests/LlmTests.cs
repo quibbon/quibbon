@@ -147,9 +147,9 @@ public class LlmTests
 
         const string usage = """{"input_tokens":10,"cache_creation_input_tokens":200,"cache_read_input_tokens":3000,"output_tokens":50}""";
         var claude = new FakeServer((200, $$"""{"stop_reason":"end_turn","content":[{"type":"text","text":"{}"}],"usage":{{usage}}}"""));
-        Assert.That((await new ClaudeModel(new HttpClient(claude), new LlmSettings { Model = "m", ApiKey = "k" }).AnswerAsync(Request, default)).Use, Is.EqualTo(new TokenUse(3210, 50)));
+        Assert.That((await new ClaudeModel(new HttpClient(claude), new LlmSettings { Model = "m", ApiKey = "k" }).AnswerAsync(Request, default)).Use, Is.EqualTo(new TokenUse(3210, 50) { CacheRead = 3000, CacheWritten = 200 }));
         var cli = new FakeRunner((_, _) => new ProcessResult(0, $$"""{"is_error":false,"structured_output":{"step":"diagnosis"},"usage":{{usage}}}""", ""));
-        Assert.That((await new ClaudeCliModel(cli, new LlmSettings()).AnswerAsync(Request, default)).Use, Is.EqualTo(new TokenUse(3210, 50)));
+        Assert.That((await new ClaudeCliModel(cli, new LlmSettings()).AnswerAsync(Request, default)).Use, Is.EqualTo(new TokenUse(3210, 50) { CacheRead = 3000, CacheWritten = 200 }));
     }
 
     [Test]

@@ -48,6 +48,9 @@
   // The last answer is shown at the top already.
   const last = $derived(incident?.entries.findLastIndex(e => e.kind === 'diagnosis') ?? -1), course = $derived(incident?.entries.filter((_, i) => i !== last || !incident.diagnosis) ?? []);
 
+  // Such as that the AI of this month is used up.
+  const stopped = $derived(incident?.entries.findLast(e => e.kind === 'note' && e.text.startsWith('The investigation stopped. '))?.text.slice('The investigation stopped. '.length));
+
   const names: Record<string, [IconName, string]> = { problem: ['alert', 'Problem'], task: ['clock', 'Scheduled task'], check: ['search', 'Checked'], rejected: ['refresh', 'The AI was corrected'], diagnosis: ['report', 'Earlier answer'], action: ['shield', 'Action'], note: ['file', 'Note'], person: ['person', 'You'] };
   /** A check says after its call what the AI wanted to know. */
   function titleOf(e: Entry): [string, string] {
@@ -83,7 +86,7 @@
         {#if d.cause}<section class="part"><h2>Why</h2><Prose text={d.cause} /></section>{/if}
         {#if steps.length > 0}<section class="part"><h2>What to do</h2><ol class="steps">{#each steps as s, i (i)}<li><Prose text={s.text} />{#if s.command}<Command text={s.command} />{/if}</li>{/each}</ol>
           {#if steps.some(s => s.command)}<p class="quiet">The AI wrote these commands and {product} does not run them. Read each one before you do.</p>{/if}</section>{/if}
-      {:else}<section class="part"><p class="quiet" role="status">{busy ? stateOf(now) : incident.state === 'resolved' ? 'It ended without an answer from the AI.' : 'There is no answer from the AI yet.'}</p></section>{/if}
+      {:else}<section class="part"><p class="quiet" role="status">{busy ? stateOf(now) : incident.state === 'resolved' ? 'It ended without an answer from the AI.' : stopped ? `There is no answer from the AI. ${stopped}` : 'There is no answer from the AI yet.'}</p></section>{/if}
       {#if busy && incident.diagnosis}<section class="part"><p class="quiet" role="status">{stateOf(now)}</p></section>{/if}
     </article>
     <aside class="side-by" aria-label="What you can do">

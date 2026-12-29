@@ -259,6 +259,11 @@ a route that changes something and does not say what it needs. A test tries ever
   version would take them for people of the team.
 - **The AI keeps clients apart where it looks at one server.** `FleetHarness` gives a server only results from servers of the same client. A question about all servers still puts the overviews
   of all of them into one prompt. Only the team can ask it and read the answer, and each action waits for approval of its full text.
+- **The number of servers** is checked in `Hub.SetClient`, under the lock of the list. It is the only way in which a client gets a server.
+- **The AI of a client is counted in one place.** Every server gets the LLM of the hub from `ClientAi`, which looks up its client right before each question. `ClientUse` writes an estimate to the disk before
+  the question leaves, and corrects it afterwards. So questions at the same time each hold their place, and a hub that stops halfway has counted what was running. When the estimate cannot be written, nothing is
+  asked. A question counts for the month and the client it began with. A test names everything that is given an LLM, so that a new way cannot be forgotten.
+- **Clients never get the numbers.** The hub takes the tokens out of every answer that goes to somebody of a client, and gives them a percentage.
 - **Every way in has the same check.** Phones and the Telegram chat name an account in the files that only root can change, and their role is looked up each time.
 - **A hub checks the role before it forwards something.** A server only sees that the hub asks, and limits it with `fleet.access`. It could not check a role that the hub claims.
 - **Other websites** in the same browser cannot use the dashboard (`OwnPagesOnly`). It answers only to addresses, names without a dot, and the names in `dashboard.hosts`. A request that changes

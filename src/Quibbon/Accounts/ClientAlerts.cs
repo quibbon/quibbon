@@ -168,7 +168,8 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
         if (account.Passkeys.Any(p => p.Devices.Count > 0)) yield return ByPush;
     }
 
-    private void Tell(ClientMessage message)
+    /// <summary>To everybody of the client of this message who wants alerts.</summary>
+    internal void Tell(ClientMessage message)
     {
         foreach (var account in book.All.Where(a => a.Client == message.Client))
         {

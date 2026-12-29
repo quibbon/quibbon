@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -231,7 +232,7 @@ public static class Dashboard
 
     /// <summary>The groups are notes of the team, so clients do not see them.</summary>
     private static List<object> Cards(Hub hub, HttpContext context) =>
-        [.. Reach.Members(hub, context.User).Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name)))];
+        [.. Reach.Members(hub, context.User).Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name)))];
 
     internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
         : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)
@@ -315,8 +316,25 @@ public static class Dashboard
             }
 
             // Not tied to the request: closing the browser must not interrupt an action halfway.
-            return Answer(await target.CallAsync(request, lifetime.ApplicationStopping));
+            var response = await target.CallAsync(request, lifetime.ApplicationStopping);
+            return Answer(Reach.IsClient(context.User) ? WithoutTokens(response) : response);
         }).Needs(Rights.For(read(_ => "", "").Operation)).ForClients();
+
+    /// <summary>Clients see which share of their AI is used, and not how much that is.</summary>
+    private static ServerResponse WithoutTokens(ServerResponse response)
+    {
+        if (!response.Json.Contains("\"tokens\"", StringComparison.Ordinal)) return response;
+        try
+        {
+            if (JsonNode.Parse(response.Json) is not JsonObject answer || !answer.Remove("tokens")) return response;
+            return response with { Json = answer.ToJsonString(IncidentStore.Json) };
+        }
+        catch (JsonException)
+        {
+            // An answer that is no JSON is not shown to anybody either.
+            return new ServerResponse(StatusCodes.Status502BadGateway);
+        }
+    }
 
     /// <summary>The action of a proposal that waits, or null.</summary>
     internal static async Task<string?> ActionOfAsync(IServer target, string incident, string proposal, CancellationToken cancellation)

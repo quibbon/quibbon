@@ -26,8 +26,9 @@ public interface INotifier
 /// rules whether it helped. Investigations run one at a time, which suits a local model.
 /// </summary>
 /// <param name="subject">Tells the LLM what is looked after, when it is not just this server.</param>
+/// <param name="modelFor">Another LLM for some incidents, or null for the usual one.</param>
 /// <param name="memory">Without one, every problem is new.</param>
-public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null)
+public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null, Func<Incident, ILanguageModel?>? modelFor = null)
 {
     private static readonly TimeSpan VerifyFor = TimeSpan.FromMinutes(3);
 
@@ -420,8 +421,9 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             if (store.Find(id) is not { State: IncidentState.Investigating } incident) return null;
             var mustConclude = left == 1 || circling;
             var schema = NextStep.Schema(checks, actions, mustConclude);
-            var request = new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(model.ContextTokens, system, schema)), schema);
-            var answer = await model.AnswerAsync(request, cancellation);
+            var its = modelFor?.Invoke(incident) ?? model;
+            var request = new LlmRequest(system, Prompt.History(incident, mustConclude, Prompt.RoomFor(its.ContextTokens, system, schema)), schema);
+            var answer = await its.AnswerAsync(request, cancellation);
             var use = TokenCount.Of(request, answer);
             tokens?.Add(use);
             store.TryUpdate(id, i => i with { Tokens = (i.Tokens ?? new TokenCount()).Add(use) });

@@ -7,12 +7,29 @@ namespace Quibbon.Accounts;
 
 /// <summary>Somebody whose servers this hub looks after. Their people see these servers, and nothing of the others.</summary>
 /// <param name="Id">Stays, and is never used again. A new client with the same name is somebody else.</param>
-public sealed record Client(string Id, string Name);
+public sealed record Client(string Id, string Name)
+{
+    /// <summary>How many servers it may have. Null: as many as you like. It may have more from before.</summary>
+    public int? MostServers { get; init; }
+
+    /// <summary>How much the LLM of the hub does for its servers in a month, in counted tokens. Null: no limit. 0: nothing.</summary>
+    public long? MonthlyAi { get; init; }
+
+    /// <summary>What an administrator granted on top, for one month.</summary>
+    public AiExtra? Extra { get; init; }
+
+    /// <summary>What it may use in a month, or null when there is no limit.</summary>
+    public long? AmountIn(string month) => MonthlyAi is { } amount ? amount + (Extra?.Month == month ? Extra.Amount : 0) : null;
+}
+
+/// <param name="Month">Such as <c>2027-01</c>, in UTC.</param>
+public sealed record AiExtra(string Month, long Amount);
 
 /// <summary>The clients of a hub. Which servers they have is in <see cref="Hub"/>, and their people are in <see cref="AccountBook"/>.</summary>
 public sealed class ClientBook(string path)
 {
-    private const int MostClients = 500, LongestName = 60;
+    private const int MostClients = 500, LongestName = 60, MostServers = 100_000;
+    private const long MostAi = 1_000_000_000_000_000;
 
     private readonly Lock _lock = new();
     private readonly List<Client> _clients = OwnFile.Read<List<Client>>(path) ?? [];
@@ -47,15 +64,39 @@ public sealed class ClientBook(string path)
 
     /// <returns>Null when there is no such client.</returns>
     /// <exception cref="RejectedException">This name is not possible.</exception>
-    public Client? Rename(string id, string name)
+    public Client? Rename(string id, string name) => Change(id, c => c with { Name = Checked(name, id) });
+
+    /// <param name="servers">Null: no limit. It may be below what the client has, which takes nothing away.</param>
+    /// <param name="ai">Counted tokens in a month. Null: no limit.</param>
+    /// <returns>Null when there is no such client.</returns>
+    /// <exception cref="RejectedException">These numbers are not possible.</exception>
+    public Client? SetLimits(string id, int? servers, long? ai)
+    {
+        if (servers is < 0 or > MostServers || ai is < 0 or > MostAi) throw new RejectedException("A limit is a number from 0 on, or empty for none.");
+        return Change(id, c => c with { MostServers = servers, MonthlyAi = ai });
+    }
+
+    /// <summary>Adds to the amount of one month. What is granted twice counts twice.</summary>
+    /// <returns>Null when there is no such client.</returns>
+    /// <exception cref="RejectedException">There is nothing to add to, or the number is not possible.</exception>
+    public Client? Grant(string id, string month, long amount) => Change(id, c =>
+    {
+        if (c.MonthlyAi is null) throw new RejectedException("This client has no monthly limit, so there is nothing to grant.");
+        var sum = (c.Extra?.Month == month ? c.Extra.Amount : 0) + amount;
+        return amount > 0 && sum is > 0 and <= MostAi ? c with { Extra = new AiExtra(month, sum) } : throw new RejectedException("Grant a number above 0.");
+    });
+
+    private Client? Change(string id, Func<Client, Client> change)
     {
         lock (_lock)
         {
             var i = _clients.FindIndex(c => c.Id == id);
             if (i < 0) return null;
-            _clients[i] = _clients[i] with { Name = Checked(name, id) };
+            var changed = change(_clients[i]);
+            if (changed == _clients[i]) return changed;
+            _clients[i] = changed;
             Save();
-            return _clients[i];
+            return changed;
         }
     }
 

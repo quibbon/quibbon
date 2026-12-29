@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using Quibbon.Accounts;
 using Quibbon.Incidents;
 using Quibbon.Platform;
 using Quibbon.Updates;
@@ -158,18 +159,21 @@ public sealed partial class Hub
     }
 
     /// <summary>Gives a server to a client, whose people see it from now on.</summary>
-    /// <param name="client">Empty: none, so only the team sees it.</param>
+    /// <param name="client">Null: none, so only the team sees it.</param>
     /// <returns>False when there is no such server. The hub's own can belong to nobody.</returns>
-    /// <exception cref="RejectedException">It belongs to another client.</exception>
-    public bool SetClient(string name, string client)
+    /// <exception cref="RejectedException">It belongs to another client, or this one has as many as it may have.</exception>
+    public bool SetClient(string name, Client? client)
     {
         lock (_lock)
         {
             if (_registrations.GetValueOrDefault(name) is not { } registration) return false;
-            if (registration.Client == client) return true;
+            if (registration.Client == (client?.Id ?? "")) return true;
             // In two steps, because a slip here would show the server of one client to another.
-            if (registration.Client.Length > 0 && client.Length > 0) throw new RejectedException($"{name} belongs to another client. Take it away there first.");
-            _registrations[name] = registration with { Client = client };
+            if (registration.Client.Length > 0 && client is not null) throw new RejectedException($"{name} belongs to another client. Take it away there first.");
+            // The only way in which a client gets a server. Under the lock, so that two at the same time cannot both be the last one.
+            if (client?.MostServers is { } most && _registrations.Values.Count(r => r.Client == client.Id) is var has && has >= most)
+                throw new RejectedException($"{client.Name} may have {most} server{(most == 1 ? "" : "s")} at most, and has {has}. {name} was not added. Raise the number, or take another server away first.");
+            _registrations[name] = registration with { Client = client?.Id ?? "" };
             Save();
             return true;
         }

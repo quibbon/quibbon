@@ -26,8 +26,8 @@ public sealed class OpenAiCompatibleModel(HttpClient http, LlmSettings settings)
             }
         }
 
-        if (status != HttpStatusCode.OK) throw new LlmException($"The model server answered with status {(int)status}: {HttpModel.ErrorOf(json)}");
-        return json?["choices"]?[0]?["message"]?["content"]?.ToString() is { Length: > 0 } content ? new LlmAnswer(content, HttpModel.UseOf(json["usage"])) : throw new LlmException("The model gave an empty answer.");
+        if (status != HttpStatusCode.OK) throw new LlmException($"The model server answered with status {(int)status}: {HttpModel.ErrorOf(json)}") { IsFree = HttpModel.IsRefusal(status) };
+        return json?["choices"]?[0]?["message"]?["content"]?.ToString() is { Length: > 0 } content ? new LlmAnswer(content, HttpModel.UseOf(json["usage"])) : throw new LlmException("The model gave an empty answer.") { Use = HttpModel.UseOf(json?["usage"]) };
     }
 
     private Task<(HttpStatusCode Status, JsonNode? Json)> SendAsync(LlmRequest request, bool withSchema, CancellationToken cancellation)
@@ -75,10 +75,10 @@ public sealed class ClaudeModel(HttpClient http, LlmSettings settings) : ILangua
         message.Headers.Add("anthropic-version", "2026-10-21");
 
         var (status, json) = await HttpModel.SendAsync(http, message, body, settings.TimeoutSeconds, cancellation);
-        if (status != HttpStatusCode.OK) throw new LlmException($"The Claude API answered with status {(int)status}: {HttpModel.ErrorOf(json)}");
-        if (json?["stop_reason"]?.ToString() is not "end_turn" and var reason) throw new LlmException($"Claude stopped without a complete answer ({reason}).");
+        if (status != HttpStatusCode.OK) throw new LlmException($"The Claude API answered with status {(int)status}: {HttpModel.ErrorOf(json)}") { IsFree = HttpModel.IsRefusal(status) };
+        if (json?["stop_reason"]?.ToString() is not "end_turn" and var reason) throw new LlmException($"Claude stopped without a complete answer ({reason}).") { Use = HttpModel.UseOf(json?["usage"]) };
         var text = string.Concat((json["content"] as JsonArray ?? []).Where(b => b?["type"]?.ToString() == "text").Select(b => b!["text"]!.ToString()));
-        return text.Length > 0 ? new LlmAnswer(text, HttpModel.UseOf(json["usage"])) : throw new LlmException("Claude gave an empty answer.");
+        return text.Length > 0 ? new LlmAnswer(text, HttpModel.UseOf(json["usage"])) : throw new LlmException("Claude gave an empty answer.") { Use = HttpModel.UseOf(json["usage"]) };
     }
 }
 
@@ -110,7 +110,10 @@ internal static class HttpModel
         }
         catch (HttpRequestException e)
         {
-            throw new LlmException($"The model server cannot be reached: {e.Message}");
+            throw new LlmException($"The model server cannot be reached: {e.Message}")
+            {
+                IsFree = e.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError,
+            };
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
@@ -118,11 +121,19 @@ internal static class HttpModel
         }
     }
 
+    /// <summary>The server did not accept the question at all. After any other error, the model may have worked.</summary>
+    public static bool IsRefusal(HttpStatusCode status) => (int)status is >= 400 and < 500;
+
     /// <summary>OpenAI and Anthropic use different names, and Anthropic counts what came from its cache apart.</summary>
     public static TokenUse? UseOf(JsonNode? usage)
     {
-        long Sum(params string[] names) => names.Sum(n => usage is JsonObject o && o[n] is JsonValue v && v.TryGetValue(out long tokens) ? Math.Clamp(tokens, 0, int.MaxValue) : 0);
-        var use = new TokenUse(Sum("prompt_tokens", "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"), Sum("completion_tokens", "output_tokens"));
+        static long Of(JsonNode? from, string name) => from is JsonObject o && o[name] is JsonValue v && v.TryGetValue(out long tokens) ? Math.Clamp(tokens, 0, int.MaxValue) : 0;
+        var (read, written) = (Of(usage, "cache_read_input_tokens"), Of(usage, "cache_creation_input_tokens"));
+        var forAnHour = Math.Min(written, Of((usage as JsonObject)?["cache_creation"], "ephemeral_1h_input_tokens"));
+        var use = new TokenUse(Of(usage, "prompt_tokens") + Of(usage, "input_tokens") + read + written, Of(usage, "completion_tokens") + Of(usage, "output_tokens"))
+        {
+            CacheRead = read, CacheWritten = written - forAnHour, CacheWrittenLong = forAnHour,
+        };
         return use.Input > 0 ? use : null;
     }
 

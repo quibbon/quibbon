@@ -140,10 +140,10 @@ internal sealed class FleetHarness(Hub hub) : IHarness
 public sealed class FleetLead(Hub hub, IncidentStore store, IncidentDesk desk, string llm) : IServer
 {
     /// <summary>What the investigations of a hub consist of.</summary>
-    public static IncidentDesk CreateDesk(Hub hub, IncidentStore store, Llm.ILanguageModel model, LlmSettings llm, IEnumerable<INotifier> notifiers, TimeProvider clock, Llm.TokenBook? tokens = null)
+    public static IncidentDesk CreateDesk(Hub hub, IncidentStore store, Llm.ILanguageModel model, LlmSettings llm, IEnumerable<INotifier> notifiers, TimeProvider clock, Llm.TokenBook? tokens = null, Func<Incident, Llm.ILanguageModel?>? modelFor = null)
     {
         var probes = new ProbeCatalog(() => FleetOffers.Merge(hub.Members.Where(m => m.IsOnline).Select(m => (m.Name, m.Summary!.Checks))).Select(o => new FleetProbe(hub, o)).ToList<IProbe>());
-        return new IncidentDesk(store, probes, new FirstChecks(new Settings()), new FleetHarness(hub), model, llm, notifiers, clock, () => Describe(hub), tokens: tokens);
+        return new IncidentDesk(store, probes, new FirstChecks(new Settings()), new FleetHarness(hub), model, llm, notifiers, clock, () => Describe(hub), tokens: tokens, modelFor: modelFor);
     }
 
     /// <summary>How many incidents of the hub need a person.</summary>
@@ -170,10 +170,11 @@ public sealed class FleetLead(Hub hub, IncidentStore store, IncidentDesk desk, s
         "Every check and action needs the server it is for. Compare the servers, and say in the summary which one you mean";
 
     /// <summary>The state of all servers, which saves the AI a check on each.</summary>
-    internal static string Overview(Hub hub)
+    /// <param name="client">Only the servers of this client.</param>
+    internal static string Overview(Hub hub, string client = "")
     {
         var text = new StringBuilder();
-        foreach (var member in hub.Members)
+        foreach (var member in client.Length > 0 ? hub.MembersOf(client) : hub.Members)
         {
             text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"== {member.Name}{(hub.GroupOf(member.Name) is { Length: > 0 } group ? $" (group {Text.OneLine(group, 40)})" : "")}{(member.IsOnline ? "" : $": OFFLINE, last seen {member.LastSeen:u}")}");
             if (member is not { IsOnline: true, Summary: { } summary }) continue;

@@ -24,9 +24,14 @@ export type UpdateStep = 'waiting' | 'installing' | 'watching' | 'done' | 'faile
 export interface UpdateRun { startedAt: string; finishedAt?: string | null; isStopping?: boolean; servers: { name: string; step: UpdateStep; text?: string }[] }
 export type Role = 'viewer' | 'operator' | 'administrator';
 /** Who is signed in. Without an account it is whoever has the token, or a phone. */
-export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null }
+export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null }
+/** For somebody of a client whose AI has a limit. isNone: it is to have none. */
+export interface MyAi { percent: number; resetsOn: string; isNone: boolean }
 /** Somebody whose servers this hub looks after. Their people see only these servers. */
-export interface Client { id: string; name: string; servers: string[] }
+/** mostServers, monthlyAi: nothing means no limit. AI is in counted tokens. */
+export interface Client { id: string; name: string; servers: string[]; mostServers?: number | null; monthlyAi?: number | null; ai?: AiUse | null }
+/** This month. amount: with what was granted on top. */
+export interface AiUse { counted: number; answers: number; isEstimated: boolean; resetsOn: string; amount?: number | null; granted?: number | null; percent?: number | null }
 /** client: the id of the client it belongs to. Empty: the team. The rest from "email" on is about alerts, which only the people of clients get here. */
 export interface Account { id: string; name: string; role: Role; client?: string; addedAt: string; lastSignIn?: string | null; hasPassword: boolean; passkeys?: number; codeUntil?: string | null; isMe: boolean; email?: string; mailOn?: boolean; browsers?: number; mailProblem?: string }
 /** "hasOwner" without a name: its account is gone, so it does nothing any more. */

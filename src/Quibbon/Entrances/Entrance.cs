@@ -136,6 +136,7 @@ public abstract class Entrance(Settings settings, EntranceAccess access, Entranc
         var services = builder.Services;
         // What the shared requests need. They stay the property of the main program.
         if (main.GetService<ClientBook>() is { } clients) services.AddSingleton(clients);
+        if (main.GetService<ClientUse>() is { } use) services.AddSingleton(use);
         services.AddSingleton(settings).AddSingleton(main.GetRequiredService<LocalServer>());
         if (main.GetService<Hub>() is { } hub)
             services.AddSingleton(hub).AddSingleton(main.GetRequiredService<FleetLead>()).AddSingleton(main.GetRequiredService<Rollout>()).AddSingleton(main.GetRequiredService<HubSettings>()).AddSingleton(main.GetRequiredService<Identity>());

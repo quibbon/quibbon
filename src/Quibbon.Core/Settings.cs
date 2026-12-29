@@ -151,11 +151,43 @@ public sealed class HubSettings
     /// <summary>How many answers the LLM of the hub gives each server without one of its own per hour, so that no server can run up a bill.</summary>
     public int MaxAnswersPerHour { get; set; } = 120;
 
+    /// <summary>How the use of the LLM is counted for the monthly amount of a client.</summary>
+    public AiCounting AiCounting { get; set; } = new();
+
     /// <summary>Whether the hub visits the websites of its servers, to find out whether they work for visitors.</summary>
     public bool CheckWebsites { get; set; } = true;
 
     /// <summary>How long a server may be away before you are told.</summary>
     public double OfflineMinutes { get; set; } = 3;
+}
+
+/// <summary>
+/// What one token of each kind counts, because they do not cost the same. The defaults follow the prices of one model, Claude Haiku 5.5. With another
+/// one, set them after its price list.
+/// </summary>
+public sealed class AiCounting
+{
+    public double Input { get; set; } = 1;
+    public double Output { get; set; } = 5;
+    public double CacheRead { get; set; } = 0.1;
+
+    /// <summary>Written into a cache for five minutes.</summary>
+    public double CacheWrite { get; set; } = 1.25;
+
+    /// <summary>Written into a cache for an hour.</summary>
+    public double CacheWriteLong { get; set; } = 2;
+
+    /// <summary>A question with more tokens than this, cached ones included, counts <see cref="LongFactor"/> times, with its answer. 0: length does not matter.</summary>
+    public long LongFrom { get; set; } = 100_000;
+    public double LongFactor { get; set; } = 5;
+
+    /// <returns>Counted tokens, rounded up.</returns>
+    public long Count(Llm.TokenUse use)
+    {
+        var fresh = Math.Max(0, use.Input - use.CacheRead - use.CacheWritten - use.CacheWrittenLong);
+        var sum = fresh * Input + use.CacheRead * CacheRead + use.CacheWritten * CacheWrite + use.CacheWrittenLong * CacheWriteLong + use.Output * Output;
+        return (long)Math.Ceiling(Math.Round(LongFrom > 0 && use.Input > LongFrom ? sum * LongFactor : sum, 3));
+    }
 }
 
 public sealed class FleetSettings

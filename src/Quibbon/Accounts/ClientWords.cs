@@ -5,12 +5,19 @@ using Quibbon.Phones;
 
 namespace Quibbon.Accounts;
 
-public enum ClientNews { Offline, Back, WaitsForApproval, NeedsPerson, Closed, More, Test }
+public enum ClientNews { Offline, Back, WaitsForApproval, NeedsPerson, Closed, AiSoon, More, Test }
 
 /// <summary>Something about one server for the people of its client.</summary>
 /// <param name="Peer">The id of the key of the server, because another one may get its name.</param>
 /// <param name="Title">Of the problem, as the server wrote it.</param>
-public sealed record ClientMessage(ClientNews News, string Client, string Server, string Peer, string Title, string Incident, DateTimeOffset At);
+public sealed record ClientMessage(ClientNews News, string Client, string Server, string Peer, string Title, string Incident, DateTimeOffset At)
+{
+    /// <summary>How much of the AI of this month is used.</summary>
+    public int Percent { get; init; }
+
+    /// <summary>When it begins again, in UTC.</summary>
+    public DateOnly Day { get; init; }
+}
 
 /// <summary>
 /// All words that the people of clients get in alerts, and nothing but these. They cannot decide anything yet, so nothing asks them to. The page says it
@@ -37,6 +44,7 @@ internal static class ClientWords
             ClientNews.WaitsForApproval => Problem("Waiting for approval."),
             ClientNews.NeedsPerson => Problem("Needs a person."),
             ClientNews.Closed => Problem("This problem is closed.", isGood: true),
+            ClientNews.AiSoon => new Words(string.Create(CultureInfo.InvariantCulture, $"{message.Percent}% of the AI for this month is used"), $"When all of it is used, problems are still found and shown, but no AI looks at them until {ClientAi.Day(message.Day)}.", $"{page}#fleet/people", "ai", false),
             ClientNews.More => new Words("There is more on the page", "You got many alerts in the last hour. The page shows everything.", page, "more", false),
             _ => new Words("This is a test", "Alerts about your servers arrive here.", page, "test", true),
         };

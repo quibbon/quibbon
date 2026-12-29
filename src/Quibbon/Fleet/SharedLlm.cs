@@ -1,4 +1,5 @@
 using System.Globalization;
+using Quibbon.Accounts;
 using Quibbon.Llm;
 
 namespace Quibbon.Fleet;
@@ -8,15 +9,14 @@ namespace Quibbon.Fleet;
 /// the server that asked, and nothing of one question is kept for the next.
 /// </summary>
 /// <param name="description">Shown on the servers, so that people there know which LLM gets their log lines.</param>
-/// <param name="newModel">Makes one for each server, so that no server can change how it works for the others. Null: the hub has none.</param>
-public sealed class SharedLlm(Hub hub, HubSettings settings, string description, Func<ILanguageModel>? newModel, TimeProvider clock, ILogger<SharedLlm> logger) : BackgroundService
+public sealed class SharedLlm(Hub hub, HubSettings settings, string description, ClientAi ai, TimeProvider clock, ILogger<SharedLlm> logger) : BackgroundService
 {
     // The system prompt and the schema can become arguments of a program, whose size is limited.
     private const int MaxPrompt = 200_000, MaxArgument = 100_000;
 
-    private sealed class Guest(ILanguageModel? model)
+    private sealed class Guest(ILanguageModel model)
     {
-        public ILanguageModel? Model => model;
+        public ILanguageModel Model => model;
         public Queue<DateTimeOffset> Answers { get; } = [];
         public Task Running { get; set; } = Task.CompletedTask;
     }
@@ -34,7 +34,7 @@ public sealed class SharedLlm(Hub hub, HubSettings settings, string description,
                 foreach (var gone in _guests.Keys.Except(members).ToList()) _guests.Remove(gone);
                 foreach (var member in members.Where(m => m is { Server: RemoteServer, IsOnline: true, Summary.UsesHubLlm: true }))
                 {
-                    if (!_guests.TryGetValue(member, out var guest)) _guests[member] = guest = new Guest(newModel?.Invoke());
+                    if (!_guests.TryGetValue(member, out var guest)) _guests[member] = guest = new Guest(ai.For(member));
                     if (guest.Running.IsCompleted) guest.Running = ServeAsync(member, guest, stoppingToken);
                 }
             }
@@ -53,7 +53,7 @@ public sealed class SharedLlm(Hub hub, HubSettings settings, string description,
         {
             while (true)
             {
-                var next = await member.Server.CallAsync(new ServerRequest(ServerOperation.NextQuestion) { Text = description, Arguments = { [LocalServer.ContextTokens] = (guest.Model?.ContextTokens ?? 0).ToString(CultureInfo.InvariantCulture) } }, either.Token);
+                var next = await member.Server.CallAsync(new ServerRequest(ServerOperation.NextQuestion) { Text = description, Arguments = { [LocalServer.ContextTokens] = guest.Model.ContextTokens.ToString(CultureInfo.InvariantCulture) } }, either.Token);
                 if (!next.IsOk) return;
                 if (next.Json.Length == 0) continue;
                 var question = next.Read<Question>();
@@ -75,7 +75,6 @@ public sealed class SharedLlm(Hub hub, HubSettings settings, string description,
 
     private async Task<(string Answer, TokenUse? Use, bool Failed)> ThinkAsync(string server, Guest guest, LlmRequest? request, CancellationToken cancellation)
     {
-        if (guest.Model is null) return ("The hub has no LLM. Choose one in the settings of the hub, or one for this server.", null, true);
         // Only the questions of Quibbon, not a free LLM for whoever took over a server. Whoever tries can still get around this, up to the limit.
         if (request is not { System: not null, Prompt: { Length: <= MaxPrompt }, Schema: not null } || !(request.System.StartsWith(Prompt.Opening, StringComparison.Ordinal) || request.System.StartsWith(Prompt.FormerOpening, StringComparison.Ordinal))
             || request.System.Length > MaxArgument || request.Schema.ToJsonString().Length > MaxArgument) return ("The hub does not accept this question.", null, true);
@@ -89,6 +88,10 @@ public sealed class SharedLlm(Hub hub, HubSettings settings, string description,
         {
             var answer = await guest.Model.AnswerAsync(request, cancellation);
             return (answer.Text, answer.Use, false);
+        }
+        catch (NoAiException e)
+        {
+            return (e.Message, null, true);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

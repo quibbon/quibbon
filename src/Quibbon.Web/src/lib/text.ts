@@ -8,6 +8,9 @@ export const size = (bytes: number) => bytes >= 2 ** 40 ? `${(bytes / 2 ** 40).t
 export const speed = (bytes: number) => `${size(bytes)}/s`;
 export const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 export const about = (n: number) => (n < 1000 ? n : Number(n.toPrecision(3))).toLocaleString('en');
+/** A date without a time, such as 2027-01-01, which is the same day everywhere. */
+export const day = (value: string) => new Date(`${value}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+export const millions = (n: number) => (n / 1e6).toLocaleString('en', { maximumFractionDigits: n < 1e6 ? 3 : 1 });
 export const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 export const times = (minutes: number) => minutes % 1440 === 0 ? count(minutes / 1440, 'day') : minutes % 60 === 0 ? count(minutes / 60, 'hour') : count(minutes, 'minute');
 /** Without the mark of a container in front. */

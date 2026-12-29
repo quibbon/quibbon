@@ -172,6 +172,26 @@ public class ClientAlertsTests
     }
 
     [Test]
+    public async Task The_people_of_a_client_hear_once_that_their_AI_is_nearly_used_up_and_the_others_do_not()
+    {
+        var use = new ClientUse(In("client-use.json"), _clock);
+        var team = new Heard();
+        _clients.SetLimits(_miller.Id, null, 1_234_567);
+        use.Settle(use.Take(_clients.Find(_miller.Id)!, 1)!, 1_000_000, false);
+        using var care = new ClientCare(_clients, use, new Told(In("told.json")), [team], _alerts, _clock, NullLogger<ClientCare>.Instance);
+        care.Look();
+        care.Look();
+        await _alerts.WhenSentAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        foreach (var text in _mail.Mails.Select(m => m.Body).Concat(_push.Texts.Select(t => t.Text))) Assert.That(text, Does.Contain("until 1 January 2027 (UTC)").And.Not.Contain("1234567").And.Not.Contain("1000000").And.Not.Contain("Miller"));
+        Assert.That(Take(), Is.EqualTo(OfMiller("81% of the AI for this month is used")));
+        Assert.That(team.Texts, Has.Count.EqualTo(1).And.One.Contains("Miller Bikes"));
+        use.Settle(use.Take(_clients.Find(_miller.Id)!, 1)!, 1_000_000, false);
+        care.Look();
+        await _alerts.WhenSentAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.That((Take().Count, team.Texts.Count), Is.EqualTo((0, 2)), "only the team hears of the end");
+    }
+
+    [Test]
     public async Task A_message_says_what_it_must_and_no_more()
     {
         await LookAsync();
@@ -257,9 +277,9 @@ public class ClientAlertsTests
         _clock.Now += TimeSpan.FromMinutes(10);
         await LookAsync();
         Take();
-        _hub.SetClient("law", "");
-        _hub.SetClient("law", _miller.Id);
-        _hub.SetClient("ours", _miller.Id);
+        _hub.SetClient("law", null);
+        _hub.SetClient("law", _miller);
+        _hub.SetClient("ours", _miller);
         await LookAsync();
         Put("ours", Problem("old", "from before", IncidentState.NeedsYou), Problem("busy", "from before", IncidentState.NeedsYou));
         await LookAsync();
@@ -281,7 +301,7 @@ public class ClientAlertsTests
         Take();
         Assert.That(_hub.Remove("bikes"), Is.True);
         Assert.That(_hub.Add("bikes", PeerOf("another")), Is.Null);
-        _hub.SetClient("bikes", _miller.Id);
+        _hub.SetClient("bikes", _miller);
         _hub.Put(new Member("bikes", new NoServer(), Peer.Parse(PeerOf("another"))) { Summary = SummaryOf(Problem("j1", "of the new one")), LastSeen = _clock.Now });
         await LookAsync();
         Assert.That(Take(), Is.Empty);
@@ -308,15 +328,15 @@ public class ClientAlertsTests
             switch (what)
             {
                 case "moved":
-                    _hub.SetClient("bikes", "");
-                    _hub.SetClient("bikes", _jones.Id);
+                    _hub.SetClient("bikes", null);
+                    _hub.SetClient("bikes", _jones);
                     break;
-                case "taken away": _hub.SetClient("bikes", ""); break;
+                case "taken away": _hub.SetClient("bikes", null); break;
                 case "removed from the hub": _hub.Remove("bikes"); break;
                 case "another server with its name":
                     _hub.Remove("bikes");
                     _hub.Add("bikes", PeerOf("another"));
-                    _hub.SetClient("bikes", _miller.Id);
+                    _hub.SetClient("bikes", _miller);
                     break;
                 case "person removed":
                     _book.Remove(_mia.Id);

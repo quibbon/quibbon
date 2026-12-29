@@ -261,7 +261,7 @@ public partial class FleetTests
         }
 
         Assert.That((await TryAsync(mia, ofServers[4], "bikes")).Status, Is.EqualTo(HttpStatusCode.Forbidden), "asking the AI, also about the own server");
-        Assert.That((care.Hub.SetClient("bikes", ""), care.Hub.SetClient("bikes", care.Jones.Id)), Is.EqualTo((true, true)));
+        Assert.That((care.Hub.SetClient("bikes", null), care.Hub.SetClient("bikes", care.Jones)), Is.EqualTo((true, true)));
         Assert.That((await TryAsync(mia, ofServers[0], "bikes")).Status, Is.EqualTo(HttpStatusCode.NotFound), "at once, when it belongs to somebody else");
     }
 
