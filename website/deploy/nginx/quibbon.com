@@ -1,5 +1,5 @@
 # The website. Enable it only when the certificate is there and no page has a marked gap.
-# When port 443 is sorted by name later, for app.quibbon.com, only the four "listen" lines move, to 127.0.0.1:8443.
+# Port 443 belongs to the stream block of names.example, which passes the connections on to 127.0.0.1:8443 with the address of the visitor.
 
 map $uri $quibbon_cache {
     default "public, max-age=300";
@@ -8,8 +8,10 @@ map $uri $quibbon_cache {
 }
 
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen 127.0.0.1:8443 ssl proxy_protocol;
+    set_real_ip_from 127.0.0.1;
+    real_ip_header proxy_protocol;
+    port_in_redirect off;
     http2 on;
     server_name www.quibbon.com;
     server_tokens off;
@@ -22,8 +24,10 @@ server {
 }
 
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen 127.0.0.1:8443 ssl proxy_protocol;
+    set_real_ip_from 127.0.0.1;
+    real_ip_header proxy_protocol;
+    port_in_redirect off;
     http2 on;
     server_name quibbon.com;
     server_tokens off;

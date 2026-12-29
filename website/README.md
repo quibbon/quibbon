@@ -40,14 +40,15 @@ in WSL. The server needs nginx 1.25.1 or newer and certbot.
 
 Once, on a new server:
 
-1. `website/deploy/deploy.sh root@SERVER --nginx`
-2. On the server, remove the default page and answer port 80:
+1. Install `libnginx-mod-stream`, and add the block of `deploy/nginx/names.example` at the end of `/etc/nginx/nginx.conf`. No other website there may listen on 443 any more.
+2. `website/deploy/deploy.sh root@SERVER --nginx`
+3. On the server, remove the default page and answer port 80:
    ```
    rm /etc/nginx/sites-enabled/default
    ln -s ../sites-available/quibbon-http /etc/nginx/sites-enabled/
    nginx -t && systemctl reload nginx
    ```
-3. If certbot renews another certificate there with `--standalone`, port 80 is now taken, and that renewal would fail. Give its name a file like `deploy/nginx/acme-only.example`, then:
+4. If certbot renews another certificate there with `--standalone`, port 80 is now taken, and that renewal would fail. Give its name a file like `deploy/nginx/acme-only.example`, then:
    ```
    certbot reconfigure --cert-name care.example.com --webroot -w /var/www/acme
    certbot renew --dry-run
@@ -70,9 +71,16 @@ To go online, when the list above is done and both names point to the server:
 
 Later changes need only step 2. `deploy.sh root@SERVER --back` returns to the version before.
 
-**app.quibbon.com on the same server.** Quibbon ends TLS itself and must see the address of the caller. So that both names can share port 443, nginx has to pass the connection on by its name (`stream` with
-`ssl_preread`) with the PROXY protocol, and Quibbon has to understand that protocol. It does not yet. The website then listens on 127.0.0.1:8443, with the PROXY protocol too, or its log has the wrong
-addresses. Until then, the address for clients needs another port or another server.
+`--back` changes only which version of the pages counts. It does not touch the files of nginx.
+
+**Port 443 is sorted by name,** since 2026-12-29, so that the website and the sign-in at app.quibbon.com can share it. nginx looks at the name (`stream` with `ssl_preread`) and passes the connection on with the
+PROXY protocol: app.quibbon.com to Quibbon on 127.0.0.1:5444, everything else to the website on 127.0.0.1:8443. That way both see the address of the visitor, and it is right in the log.
+"Share port 443 with websites" in [docs/install.md](../docs/install.md) has the steps for Quibbon. The sign-in is a trial, so the website does not link to it.
+
+- `deploy.sh` does not write `/etc/nginx/nginx.conf`. The block in it is in `deploy/nginx/names.example`. If you change one, change the other.
+- `--nginx` remembers on the server, in `/var/lib/quibbon-website/nginx`, what it installed. If a file there is different from that and from the repository, somebody changed it. Then the script shows the
+  difference and changes nothing. Take the change over into `deploy/nginx` first.
+- The website needs the block, also on a server without the sign-in, because it listens only on 127.0.0.1.
 
 ## Before the hosted version opens
 
@@ -100,7 +108,7 @@ On 2026-12-29 these points were open:
 - [ ] The prices and the words "Prices without tax" are confirmed, also for customers who are not companies.
 - [ ] The version that customers get is published at https://github.com/quibbon/quibbon.
 - [ ] The limits under "Your server has the last word" still fit the code (`Server.CallAsync`, `Harness.Choose`, `FleetLink.HandleAsync`).
-- [ ] A link "Sign in" to https://app.quibbon.com is in the navigation, as soon as something answers there.
+- [ ] A link "Sign in" to https://app.quibbon.com is in the navigation. A trial answers there since 2026-12-29, but not for customers.
 
 The font is Inter, under the SIL Open Font License in `fonts/inter-OFL.txt`. Keep that file beside it. It is the version with the axis for large sizes, from `@fontsource-variable/inter`.
 The icons are those of the dashboard, from `src/Quibbon.Web/src/parts/Icon.svelte`.
