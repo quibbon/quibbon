@@ -30,7 +30,7 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
 
     private readonly PhoneKeys _keys = new(book, new Uri(settings.Phone.Url), clock);
 
-    protected override string MorePolicy => "; manifest-src 'self'; worker-src 'self'";
+    protected override string MorePolicy => InstallablePolicy;
 
     public override async ValueTask DisposeAsync()
     {
@@ -45,13 +45,8 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
 
     protected override void Map(WebApplication app)
     {
-        MapPage(app, "phone", "<link rel=\"manifest\" href=\"/manifest.json\"><meta name=\"theme-color\" content=\"#0b6b57\">");
-        Dashboard.MapFile(app, "/worker.js", "worker.js", "text/javascript; charset=utf-8");
-        app.MapGet("/manifest.json", () => TypedResults.Json(new
-        {
-            id = "/", name = Dashboard.Product, short_name = Dashboard.Product, start_url = "/", scope = "/", display = "standalone", background_color = "#0f1513", theme_color = "#0b6b57",
-            icons = new[] { new { src = "/icon.svg", sizes = "any", type = "image/svg+xml", purpose = "any" } },
-        }, contentType: "application/manifest+json"));
+        MapPage(app, "phone", InstallableHead);
+        MapInstallable(app);
 
         if (Main.GetService<StatusPages>() is { } pages) StatusPages.Map(app, pages);
         MapSignIn(app.MapGroup("/api/phone").RequireRateLimiting(Strangers));

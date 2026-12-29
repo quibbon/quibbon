@@ -1,0 +1,65 @@
+using System.Globalization;
+using System.Net.Mail;
+using System.Text;
+using Quibbon.Phones;
+
+namespace Quibbon.Accounts;
+
+public enum ClientNews { Offline, Back, WaitsForApproval, NeedsPerson, Closed, More, Test }
+
+/// <summary>Something about one server for the people of its client.</summary>
+/// <param name="Peer">The id of the key of the server, because another one may get its name.</param>
+/// <param name="Title">Of the problem, as the server wrote it.</param>
+public sealed record ClientMessage(ClientNews News, string Client, string Server, string Peer, string Title, string Incident, DateTimeOffset At);
+
+/// <summary>
+/// All words that the people of clients get in alerts, and nothing but these. They cannot decide anything yet, so nothing asks them to. The page says it
+/// in the same way, with <c>forClients</c>.
+/// </summary>
+internal static class ClientWords
+{
+    private const int MaxTitle = 150;
+
+    /// <param name="Tag">A later notification with the same one replaces the one before.</param>
+    public sealed record Words(string Title, string State, string Link, string Tag, bool IsGood);
+
+    /// <param name="url">The address for clients.</param>
+    public static Words Of(ClientMessage message, Uri url)
+    {
+        var (server, title) = (Text.OneLine(message.Server, 60), Text.OneLine(message.Title, MaxTitle).Trim());
+        var page = $"{url.GetLeftPart(UriPartial.Authority)}/";
+        var ofServer = $"{page}#{Uri.EscapeDataString(message.Server)}";
+        Words Problem(string state, bool isGood = false) => new($"{server}: {title}", state, $"{ofServer}/problems/{Uri.EscapeDataString(message.Server)}/{Uri.EscapeDataString(message.Incident)}", $"{message.Server} {message.Incident}", isGood);
+        return message.News switch
+        {
+            ClientNews.Offline => new Words($"{server} is offline", "It cannot be reached. The server or its network may be down.", ofServer, $"{message.Server} offline", false),
+            ClientNews.Back => new Words($"{server} is back", "It can be reached again.", ofServer, $"{message.Server} offline", true),
+            ClientNews.WaitsForApproval => Problem("Waiting for approval."),
+            ClientNews.NeedsPerson => Problem("Needs a person."),
+            ClientNews.Closed => Problem("This problem is closed.", isGood: true),
+            ClientNews.More => new Words("There is more on the page", "You got many alerts in the last hour. The page shows everything.", page, "more", false),
+            _ => new Words("This is a test", "Alerts about your servers arrive here.", page, "test", true),
+        };
+    }
+
+    public static MailMessage Mail(ClientMessage message, Uri url, string from, string to)
+    {
+        var words = Of(message, url);
+        var mail = new MailMessage
+        {
+            From = new MailAddress(from), Subject = words.Title, SubjectEncoding = Encoding.UTF8, BodyEncoding = Encoding.UTF8,
+            Body = string.Create(CultureInfo.InvariantCulture, $"{words.Title}\n{words.State}\n{message.At.UtcDateTime:yyyy-MM-dd HH:mm} UTC\n\n{words.Link}\n\n-- \nTo switch these e-mails off, open \"Your account\" on that page.\n"),
+        };
+        mail.To.Add(new MailAddress(to));
+        // So that nobody's out of office reply comes back.
+        mail.Headers.Add("Auto-Submitted", "auto-generated");
+        return mail;
+    }
+
+    /// <summary>For the notification of a browser. The screen lock shows it to everybody, so addresses are left out, as on the phones of the team.</summary>
+    public static PhoneAlerts.PushText Push(ClientMessage message, Uri url)
+    {
+        var words = Of(message, url);
+        return new PhoneAlerts.PushText(PhoneAlerts.WithoutAddresses(words.Title), string.Create(CultureInfo.InvariantCulture, $"{words.State} ({message.At.UtcDateTime:HH:mm} UTC)"), new Uri(words.Link).PathAndQuery + new Uri(words.Link).Fragment, words.Tag);
+    }
+}

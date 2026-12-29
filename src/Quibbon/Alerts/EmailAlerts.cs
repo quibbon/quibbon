@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Mail;
 using System.Text;
 
@@ -6,27 +5,10 @@ namespace Quibbon.Alerts;
 
 public sealed class EmailAlerts(EmailSettings settings, ILogger<EmailAlerts> logger) : AlertChannel("e-mail", logger)
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(45);
-
     public override async Task SendAsync(Alert alert, CancellationToken cancellation)
     {
         using var message = Compose(settings, alert, Environment.MachineName);
-        using var client = new SmtpClient(settings.Host, settings.Port) { EnableSsl = settings.Encrypted, UseDefaultCredentials = false };
-        if (settings.User.Length > 0) client.Credentials = new NetworkCredential(settings.User, settings.Password);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        limit.CancelAfter(Patience);
-        try
-        {
-            await client.SendMailAsync(message, limit.Token);
-        }
-        catch (SmtpException e)
-        {
-            throw new IOException($"{e.Message}{(e.InnerException is { } inner ? $" {inner.Message}" : "")}", e);
-        }
-        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-        {
-            throw new IOException($"{settings.Host} did not answer within {Patience.TotalSeconds:0} seconds.");
-        }
+        await MailPost.SendAsync(settings, message, cancellation);
     }
 
     internal static MailMessage Compose(EmailSettings settings, Alert alert, string server)

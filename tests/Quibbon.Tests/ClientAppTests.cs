@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Quibbon.Accounts;
 using Quibbon.Fleet;
+using Quibbon.Phones;
 
 namespace Quibbon.Tests;
 
@@ -24,6 +25,11 @@ public partial class FleetTests
 {
     private const string CareHost = "care.example.test";
     private static readonly string[] ForStrangers = ["/api/client/invited", "/api/client/join", "/api/client/ask", "/api/client/sign-in"];
+
+    private readonly PushReceiver _pushes = new();
+
+    [OneTimeTearDown]
+    public void EndPushes() => _pushes.Dispose();
 
     private sealed record Care(string Dashboard, Hub Hub, Client Miller, Client Jones, ClientApp App, Settings Settings, int Port);
 
@@ -48,7 +54,10 @@ public partial class FleetTests
 
     private async Task<ClientApp> OpenAsync(Settings settings)
     {
-        var app = new ClientApp(settings, Accounts, Clients, _folder.Path, _running.OfType<WebApplication>().Single().Services, _clock, NullLogger<ClientApp>.Instance);
+        var services = _running.OfType<WebApplication>().Single().Services;
+        var alerts = new ClientAlerts(settings, services.GetRequiredService<Hub>(), Clients, Accounts, new WebPush(WebPush.LoadOrCreateKey(Path.Combine(_folder.Path, "client-push-key.pem")), new HttpClient(_pushes, disposeHandler: false), settings.ClientAccess.Url, _clock),
+            Path.Combine(_folder.Path, "client-alerts.json"), _clock, NullLogger<ClientAlerts>.Instance) { Waits = [] };
+        var app = new ClientApp(settings, Accounts, Clients, _folder.Path, alerts, services, _clock, NullLogger<ClientApp>.Instance);
         await app.StartAsync(default);
         _running.Insert(0, app);
         return app;
@@ -107,6 +116,15 @@ public partial class FleetTests
         {
             var allowed = await PostAsync("/api/me/passkeys/confirm", await SignAsync(await PostAsync("/api/me/passkeys/ask")));
             return allowed.IsSuccessStatusCode ? await PostAsync("/api/me/passkeys/add", await MakeAsync(allowed, key, "", name)) : allowed;
+        }
+
+        /// <param name="signedFor">Another browser than the one that is sent.</param>
+        public async Task<HttpResponseMessage> AlertAsync(PushAddress address, Passkey? key = null, string? signedFor = null)
+        {
+            var body = JsonSerializer.SerializeToNode(address, JsonSerializerOptions.Web)!;
+            var signed = JsonSerializer.SerializeToNode(await SignAsync(await PostAsync("/api/me/alerts/browser/ask", new { endpoint = signedFor ?? address.Endpoint }), key))!;
+            foreach (var part in new[] { "ticket", "credential" }) body[part] = signed[part]?.DeepClone();
+            return await PostAsync("/api/me/alerts/browser", body);
         }
 
         public async Task<HttpResponseMessage> RemoveAsync(string id, Passkey? key = null) => await PostAsync($"/api/me/passkeys/{id}/remove", await SignAsync(await PostAsync("/api/me/passkeys/ask", new { remove = id }), key));
@@ -220,7 +238,8 @@ public partial class FleetTests
         var routes = care.App.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => $"{m} /{e.RoutePattern.RawText!.Trim('/')}")).Where(r => r.Contains("/api/", StringComparison.Ordinal)).ToList();
         string[] ofServers = ["GET /api/servers/{server}/state", "GET /api/servers/{server}/trends", "GET /api/servers/{server}/timeline", "GET /api/servers/{server}/incidents/{id}", "POST /api/servers/{server}/incidents", "POST /api/servers/{server}/incidents/{id}/messages"];
-        string[] own = ["POST /api/logout", "GET /api/servers", "GET /api/me/passkeys", "POST /api/me/passkeys/ask", "POST /api/me/passkeys/confirm", "POST /api/me/passkeys/add", "POST /api/me/passkeys/{id}/remove"];
+        string[] own = ["POST /api/logout", "GET /api/servers", "GET /api/me/passkeys", "POST /api/me/passkeys/ask", "POST /api/me/passkeys/confirm", "POST /api/me/passkeys/add", "POST /api/me/passkeys/{id}/remove",
+            "GET /api/me/alerts", "POST /api/me/alerts/mail", "POST /api/me/alerts/browser", "POST /api/me/alerts/browser/is", "POST /api/me/alerts/browser/ask", "POST /api/me/alerts/browser/off", "POST /api/me/alerts/test"];
         Assert.That(routes, Is.EquivalentTo(ofServers.Concat(own).Concat(ForStrangers.Select(r => $"POST {r}"))), "Nothing else exists here. Whoever adds a route thinks about strangers first.");
 
         static async Task<(HttpStatusCode Status, string Text)> TryAsync(Visitor who, string route, string server)
@@ -252,7 +271,7 @@ public partial class FleetTests
         await Accounts.JoinAsync(InviteOf("mia", care.Miller), Password, default);
         foreach (var (path, body) in new (string, object)[] { ("/api/login", new { token = DashboardToken }), ("/api/login", new { name = "mia", password = Password }), ("/api/join", new { code = "x", password = Password }), ("/api/invited", new { code = "x" }), ("/api/phone/ask", new { }), ("/api/phone/sign-in", new { }), ("/api/accounts", new { }), ("/api/me/password", new { }), ("/api/push", new { }) })
             Assert.That((await visitor.PostAsync(path, body)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
-        foreach (var path in new[] { "/status/x", "/terminal", "/terminal.html", "/manifest.json", "/worker.js", "/api/me", "/api/accounts", "/api/week" }) Assert.That((await visitor.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
+        foreach (var path in new[] { "/status/x", "/terminal", "/terminal.html", "/api/me", "/api/accounts", "/api/week" }) Assert.That((await visitor.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
 
         // The code of somebody of the team is no code here, and stays good on the dashboard.
         var ofTeam = Accounts.Add("anna", Role.Administrator).Code;
@@ -593,5 +612,68 @@ public partial class FleetTests
         var watch = new ClientCertificateWatch(settings.ClientAccess, new CertificateSettings { Days = 14 }, _clock);
         _clock.Now += TimeSpan.FromDays(25);
         Assert.That((await watch.ReadAsync(default)).Findings.Single().Title, Is.EqualTo("The certificate of the address for clients expires soon"));
+    }
+
+    [Test]
+    public async Task Somebody_of_a_client_chooses_alerts_and_an_administrator_sees_which()
+    {
+        var care = await OpenForClientsAsync();
+        using var owner = await SignInWithTokenAsync(care.Dashboard);
+        using var mia = await JoinAsync(care, "mia", care.Miller);
+        using var jo = await JoinAsync(care, "jo", care.Jones);
+        var id = Accounts.FindByName("mia")!.Id;
+        async Task<JsonNode> MineAsync(Visitor who) => (await (await who.GetAsync("/api/me/alerts")).Content.ReadFromJsonAsync<JsonNode>())!;
+        Assert.That((await MineAsync(mia)).ToJsonString(), Does.StartWith("""{"hasMail":false,"email":"","mailOn":false,"browsers":0,"publicKey":"B"""));
+
+        // Without mail settings on the hub, and without an address, there is nothing to switch on.
+        Assert.That((await mia.PostAsync("/api/me/alerts/mail", new { on = true })).StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+        await using var mails = new MailReceiver();
+        care.Settings.Email.Host = "127.0.0.1";
+        (care.Settings.Email.Port, care.Settings.Email.Encrypted, care.Settings.Email.From) = (mails.Port, false, "alerts@example.com");
+        Assert.That((await mia.PostAsync("/api/me/alerts/mail", new { on = true })).StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+        Assert.That((await mia.PostAsync("/api/me/alerts/test")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+        // Only an administrator writes the address, and only the person switches it on.
+        using var worker = await SignInAsync(care.Dashboard, "otto", Role.Operator);
+        Assert.That(await PostAsync(worker, $"/api/accounts/{id}/email", new { email = "mia@example.com" }), Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await PostAsync(owner, $"/api/accounts/{id}/email", new { email = "mia@example.com, eve@example.com" }), Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await PostAsync(owner, $"/api/accounts/{id}/email", new { email = " mia@example.com " }), Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That(AuditText, Does.Contain("account_email"));
+        Assert.That((bool)(await MineAsync(mia))["mailOn"]!, Is.False);
+        Assert.That((await mia.PostAsync("/api/me/alerts/mail", new { on = true })).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+
+        // The browser. Addresses of services that nobody knows are refused, as for phones.
+        var browser = _pushes.Browser("mia");
+        foreach (var bad in new[] { browser with { Endpoint = "https://127.0.0.1/x" }, browser with { Endpoint = "http://fcm.googleapis.com/x" }, browser with { Auth = "" }, new PushAddress("", "", "") })
+            Assert.That((await mia.AlertAsync(bad)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+        // The sign-in alone is not enough, and neither is the passkey of somebody else or a signature for another browser.
+        Assert.That((await mia.PostAsync("/api/me/alerts/browser", browser)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await mia.AlertAsync(browser, jo.Own)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await mia.AlertAsync(browser, signedFor: _pushes.Browser("eve").Endpoint)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((int)(await MineAsync(mia))["browsers"]!, Is.Zero);
+        Assert.That((await mia.AlertAsync(browser)).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That(await (await mia.PostAsync("/api/me/alerts/browser/is", new { browser.Endpoint })).Content.ReadAsStringAsync(), Is.EqualTo("""{"on":true}"""));
+        Assert.That(await (await jo.PostAsync("/api/me/alerts/browser/is", new { browser.Endpoint })).Content.ReadAsStringAsync(), Is.EqualTo("""{"on":false}"""));
+        await jo.PostAsync("/api/me/alerts/browser/off", new { browser.Endpoint });
+        Assert.That((int)(await MineAsync(mia))["browsers"]!, Is.EqualTo(1), "nobody else can switch it off");
+        Assert.That((await MineAsync(jo)).ToJsonString(), Does.Not.Contain("mia"));
+
+        _pushes.Texts.Clear();
+        Assert.That((await mia.PostAsync("/api/me/alerts/test")).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+        Assert.That((mails.Mails.Single().To, _pushes.Texts.Single().Of), Is.EqualTo(("mia@example.com", "mia")));
+
+        // On the dashboard: who gets what, without the address of a browser.
+        var people = await owner.GetStringAsync("/api/accounts");
+        Assert.That(people, Does.Contain("\"email\":\"mia@example.com\",\"mailOn\":true,\"browsers\":1").And.Not.Contain("googleapis"));
+        using var added = await owner.PostAsJsonAsync("/api/accounts", new { name = "max", role = "viewer", client = care.Miller.Id, email = "max@example.com" });
+        Assert.That((added.StatusCode, Accounts.FindByName("max")!.Email), Is.EqualTo((HttpStatusCode.OK, "max@example.com")));
+        Assert.That(await PostAsync(owner, "/api/accounts", new { name = "vera", role = "viewer", email = "vera@example.com" }), Is.EqualTo(HttpStatusCode.BadRequest), "one of the team");
+
+        // It ends with the passkey.
+        Accounts.Invite(id);
+        Assert.That((int)(await MineAsync(jo))["browsers"]!, Is.Zero);
+        Assert.That(Accounts.Find(id)!.Passkeys, Is.Empty);
+        Assert.That((await mia.GetAsync("/api/me/alerts")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
     }
 }

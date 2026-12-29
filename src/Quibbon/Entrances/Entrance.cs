@@ -199,6 +199,22 @@ public abstract class Entrance(Settings settings, EntranceAccess access, Entranc
         Dashboard.MapLook(app);
     }
 
+    /// <summary>For <see cref="MapPage"/>, when the page can be on a home screen and shows alerts while it is closed.</summary>
+    protected const string InstallableHead = "<link rel=\"manifest\" href=\"/manifest.json\"><meta name=\"theme-color\" content=\"#0b6b57\">";
+
+    /// <summary>For <see cref="MorePolicy"/>.</summary>
+    protected const string InstallablePolicy = "; manifest-src 'self'; worker-src 'self'";
+
+    protected static void MapInstallable(WebApplication app)
+    {
+        Dashboard.MapFile(app, "/worker.js", "worker.js", "text/javascript; charset=utf-8");
+        app.MapGet("/manifest.json", () => TypedResults.Json(new
+        {
+            id = "/", name = Dashboard.Product, short_name = Dashboard.Product, start_url = "/", scope = "/", display = "standalone", background_color = "#0f1513", theme_color = "#0b6b57",
+            icons = new[] { new { src = "/icon.svg", sizes = "any", type = "image/svg+xml", purpose = "any" } },
+        }, contentType: "application/manifest+json"));
+    }
+
     protected static ClaimsPrincipal PrincipalOf(string by, Role role, params IEnumerable<Claim> more) =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.Name, by), new Claim(ClaimTypes.Role, role.ToString()), .. more], CookieAuthenticationDefaults.AuthenticationScheme));
 

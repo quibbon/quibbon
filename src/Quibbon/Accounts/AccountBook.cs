@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Quibbon.Entrances;
+using Quibbon.Phones;
 using Quibbon.Platform;
 
 namespace Quibbon.Accounts;
@@ -14,7 +15,13 @@ namespace Quibbon.Accounts;
 public sealed record AccountPasskey(string Id, string Name, KeptPasskey Key, DateTimeOffset AddedAt)
 {
     public DateTimeOffset? LastUsed { get; init; }
+
+    /// <summary>The browsers that get alerts, each switched on in a sign-in with this passkey. They end with it.</summary>
+    public IReadOnlyList<AlertDevice> Devices { get; init; } = [];
 }
+
+/// <summary>A browser that gets the alerts of somebody who belongs to a client.</summary>
+public sealed record AlertDevice(PushAddress Address, DateTimeOffset AddedAt);
 
 /// <summary>One person of the team, or of a client.</summary>
 /// <param name="Id">Stays, and is never used again. A new account with the same name is somebody else.</param>
@@ -34,6 +41,12 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
 
     /// <summary>With these, somebody of a client signs in at the address for clients. Nobody of the team has any.</summary>
     public IReadOnlyList<AccountPasskey> Passkeys { get; init; } = [];
+
+    /// <summary>Where alerts about the servers of the client go. An administrator writes it, only for somebody of a client. Empty: nowhere.</summary>
+    public string Email { get; init; } = "";
+
+    /// <summary>The person wants alerts there. Nobody else decides that.</summary>
+    public bool MailOn { get; init; }
 }
 
 /// <summary>
@@ -42,7 +55,7 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
 /// </summary>
 public sealed partial class AccountBook : IDisposable
 {
-    public const int ShortestPassword = 12, LongestPassword = 200, MostPasskeys = 10;
+    public const int ShortestPassword = 12, LongestPassword = 200, MostPasskeys = 10, MostDevices = 10;
     private const int TriesBeforeWaiting = 5, MostAccounts = 200, LongestPasskeyName = 40;
     private static readonly TimeSpan CodeLasts = TimeSpan.FromDays(3), FirstWait = TimeSpan.FromMinutes(1), LongestWait = TimeSpan.FromMinutes(15), Patience = TimeSpan.FromSeconds(10);
 
@@ -67,7 +80,7 @@ public sealed partial class AccountBook : IDisposable
         (_path, _clientsPath, _clock) = (path, ClientsFileOf(path), clock);
         var wasThere = (File.Exists(path), File.Exists(_clientsPath));
         // Whatever the files say, nobody of a client becomes one of the team, or gets another role.
-        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [] }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = a.Passkeys ?? [] })];
+        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [], Email = "", MailOn = false }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = [.. (a.Passkeys ?? []).Select(p => p with { Devices = p.Devices ?? [] })], Email = IsEmail(a.Email) ? a.Email : "" })];
         IsLost = wasThere != (File.Exists(path), File.Exists(_clientsPath));
         _nobody = _hasher.HashPassword(null!, NewSecret());
     }
@@ -105,8 +118,10 @@ public sealed partial class AccountBook : IDisposable
     /// <returns>The account, and the code for the person. Only its hash is kept.</returns>
     /// <exception cref="RejectedException">This name or role is not possible.</exception>
     /// <param name="client">The id of the client that the person belongs to. Empty: the team.</param>
-    public (Account Account, string Code) Add(string name, Role role, string client = "")
+    /// <param name="email">Where alerts for the person go, if the person switches them on.</param>
+    public (Account Account, string Code) Add(string name, Role role, string client = "", string email = "")
     {
+        email = Checked(email, client);
         name = Plain(name);
         if (!Name().IsMatch(name)) throw new RejectedException("A name has small letters, digits, dots and dashes, and at most 30 of them.");
         if (Reserved.Contains(name)) throw new RejectedException("Quibbon uses this name itself. Choose another one.");
@@ -116,7 +131,7 @@ public sealed partial class AccountBook : IDisposable
         {
             if (_accounts.Exists(a => a.Name == name)) throw new RejectedException("There is already an account with this name.");
             if (_accounts.Count >= MostAccounts) throw new RejectedException($"There cannot be more than {MostAccounts} accounts.");
-            var account = new Account(NewSecret(), name, role, NewSecret(), _clock.GetUtcNow()) { Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts, Client = client };
+            var account = new Account(NewSecret(), name, role, NewSecret(), _clock.GetUtcNow()) { Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts, Client = client, Email = email };
             _accounts.Add(account);
             Save();
             return (account, code);
@@ -240,6 +255,52 @@ public sealed partial class AccountBook : IDisposable
         lock (_lock) return _accounts.Find(a => a.Passkeys.Any(p => p.Key.Has(key)));
     }
 
+    /// <param name="email">Empty: none.</param>
+    /// <returns>Null when there is no such account.</returns>
+    /// <exception cref="RejectedException">This is no address, or the person is one of the team.</exception>
+    public Account? SetEmail(string id, string email) => Change(id, a =>
+    {
+        email = Checked(email, a.Client);
+        // A new address may be a wrong one, so the person says again that alerts may go there.
+        return a.Email == email ? a : a with { Email = email, MailOn = false };
+    });
+
+    /// <summary>What the person chose.</summary>
+    /// <returns>Null when there is no address.</returns>
+    public Account? SetMail(string id, bool on) => Change(id, a => a is { Client.Length: > 0, Email.Length: > 0 } ? a with { MailOn = on } : null);
+
+    /// <param name="stamp">Of the sign-in that adds it.</param>
+    /// <param name="passkey">The one of that sign-in.</param>
+    /// <returns>Null when that sign-in ended meanwhile.</returns>
+    /// <exception cref="RejectedException">There are too many.</exception>
+    public Account? AddDevice(string id, string stamp, string passkey, PushAddress address)
+    {
+        lock (_lock)
+        {
+            if (_accounts.Find(a => a.Id == id) is not { Client.Length: > 0 } account || account.Stamp != stamp || account.Passkeys.All(p => p.Id != passkey)) return null;
+            if (Without(account, address.Endpoint).Passkeys.Sum(p => p.Devices.Count) >= MostDevices) throw new RejectedException($"You cannot have alerts in more than {MostDevices} browsers. Switch them off in one that you do not use.");
+            // Whoever used this browser before gets nothing here any more.
+            for (var i = 0; i < _accounts.Count; i++) _accounts[i] = Without(_accounts[i], address.Endpoint);
+            return Change(id, a => a with { Passkeys = [.. a.Passkeys.Select(p => p.Id == passkey ? p with { Devices = [.. p.Devices, new AlertDevice(address, _clock.GetUtcNow())] } : p)] });
+        }
+    }
+
+    public Account? RemoveDevice(string id, string endpoint) => Change(id, a => Without(a, endpoint));
+
+    private static Account Without(Account account, string endpoint) => account.Passkeys.Any(p => p.Devices.Any(d => d.Address.Endpoint == endpoint))
+        ? account with { Passkeys = [.. account.Passkeys.Select(p => p with { Devices = [.. p.Devices.Where(d => d.Address.Endpoint != endpoint)] })] } : account;
+
+    private static string Checked(string email, string client)
+    {
+        email = email.Trim();
+        if (email.Length == 0) return "";
+        if (client.Length == 0) throw new RejectedException("Only the people of a client have an e-mail address here. Alerts for your team go where the settings say.");
+        return IsEmail(email) ? email : throw new RejectedException("This is not an e-mail address, such as anna@example.com.");
+    }
+
+    /// <summary>One plain address, without a name, quotes, comments or anything else that a mail server could read in another way.</summary>
+    internal static bool IsEmail(string? email) => email is { Length: <= 254 } && Email().IsMatch(email);
+
     private bool IsKnown(byte[] key) => FindByPasskey(key) is not null;
 
     private static string NameOf(string name) => Text.OneLine(name, LongestPasskeyName).Trim() is { Length: > 0 } given ? given : "Passkey";
@@ -347,6 +408,9 @@ public sealed partial class AccountBook : IDisposable
     private static string NewSecret() => RandomNumberGenerator.GetHexString(32, lowercase: true);
 
     private static string HashOf(string code) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
+
+    [GeneratedRegex(@"\A(?=[^@]{1,64}@)[A-Za-z0-9_%+-]+(\.[A-Za-z0-9_%+-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]\z")]
+    private static partial Regex Email();
 
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9.-]{0,29}\z")]
     private static partial Regex Name();

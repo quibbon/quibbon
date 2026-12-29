@@ -335,7 +335,13 @@ if (settings.Phone.Enabled)
 }
 
 if (settings.ClientAccess.Enabled)
-    services.AddSingleton(p => new ClientApp(settings, accounts, p.GetRequiredService<ClientBook>(), data, p, TimeProvider.System, p.GetRequiredService<ILogger<ClientApp>>())).AddHostedService(p => p.GetRequiredService<ClientApp>());
+{
+    // With a key of its own, so that nothing of the phones works for clients, or the other way round.
+    services.AddSingleton(p => new ClientAlerts(settings, p.GetRequiredService<Hub>(), p.GetRequiredService<ClientBook>(), accounts,
+        new WebPush(WebPush.LoadOrCreateKey(Path.Combine(data, "client-push-key.pem")), new HttpClient(OutsideNetwork.CreateHandler(redirects: 0)) { Timeout = TimeSpan.FromSeconds(20) }, new Uri(settings.ClientAccess.Url).GetLeftPart(UriPartial.Authority), TimeProvider.System),
+        Path.Combine(data, "client-alerts.json"), TimeProvider.System, p.GetRequiredService<ILogger<ClientAlerts>>())).AddHostedService(p => p.GetRequiredService<ClientAlerts>());
+    services.AddSingleton(p => new ClientApp(settings, accounts, p.GetRequiredService<ClientBook>(), data, p.GetRequiredService<ClientAlerts>(), p, TimeProvider.System, p.GetRequiredService<ILogger<ClientApp>>())).AddHostedService(p => p.GetRequiredService<ClientApp>());
+}
 
 void AddChannel(Func<IServiceProvider, AlertChannel> create)
 {

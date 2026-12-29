@@ -8,7 +8,8 @@ internal static class AccountPages
 {
     private sealed record Login(string? Token, string? Name, string? Password);
     private sealed record Joining(string? Code, string? Password);
-    private sealed record NewAccount(string? Name, Role Role, string? Client);
+    private sealed record NewAccount(string? Name, Role Role, string? Client, string? Email);
+    private sealed record NewEmail(string? Email);
     private sealed record Named(string? Name);
     private sealed record NewOwner(string? Client);
     private sealed record NewRole(Role Role);
@@ -81,14 +82,18 @@ internal static class AccountPages
         if (clients is not null && hub is not null) MapClients(api, clients, hub, book);
         else clients = null;
 
+        var alerts = services.GetService<ClientAlerts>();
         var accounts = api.MapGroup("/accounts");
         accounts.MapGet("", (HttpContext context, Settings settings) => Json(new
         {
-            Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, Passkeys = a.Passkeys.Count, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id }),
+            Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, Passkeys = a.Passkeys.Count, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id,
+                a.Email, a.MailOn, Browsers = a.Passkeys.Sum(p => p.Devices.Count), MailProblem = alerts?.ProblemOf(a.Id) ?? "" }),
             // Null when this is no hub.
             Clients = clients?.All.Select(c => new { c.Id, c.Name, Servers = hub!.MembersOf(c.Id).Select(m => m.Name) }),
             // Where the people of clients sign in. Empty: on this dashboard.
             Entrance = settings.ClientAccess.Enabled ? settings.ClientAccess.Url.TrimEnd('/') : "",
+            // Whether they can get alerts, and by e-mail.
+            HasAlerts = alerts is not null, HasMail = alerts is { HasMail: true },
             // The other ways in, which only the settings on the server change.
             Phones = settings.Phone.Enabled ? settings.Phones.Select(p => new { p.Name, HasOwner = p.Account.Length > 0, Owner = book.Find(p.Account)?.Name }) : [],
             Telegram = settings.Telegram.Enabled ? new { HasOwner = settings.Telegram.Account.Length > 0, Owner = book.FindByName(settings.Telegram.Account)?.Name } : null,
@@ -97,7 +102,7 @@ internal static class AccountPages
         {
             // An unknown client must never become the team.
             var client = wanted.Client is { Length: > 0 } id ? clients?.Find(id) ?? throw new RejectedException("This client is not there any more.") : null;
-            var (account, code) = book.Add(wanted.Name ?? "", wanted.Role, client?.Id ?? "");
+            var (account, code) = book.Add(wanted.Name ?? "", wanted.Role, client?.Id ?? "", wanted.Email ?? "");
             Changed(context, "account_added", account, $"added the account {account.Name}, as {Describe(account.Role)}{(client is null ? "" : $" of the client {client.Name}")}");
             return Json(new { account.Id, account.Name, Code = code, Until = account.CodeUntil });
         })).Needs(Role.Administrator);
@@ -106,6 +111,12 @@ internal static class AccountPages
             if (IsMe(context, id)) return Problem("You cannot change your own role. Another administrator can, or whoever signs in with the token.", 409);
             if (book.SetRole(id, wanted.Role) is not { } account) return TypedResults.NotFound();
             Changed(context, "account_role", account, $"made {account.Name} {Describe(account.Role)}");
+            return TypedResults.NoContent();
+        })).Needs(Role.Administrator);
+        accounts.MapPost("/{id}/email", IResult (string id, NewEmail wanted, HttpContext context) => Try(() =>
+        {
+            if (book.SetEmail(id, wanted.Email ?? "") is not { } account) return TypedResults.NotFound();
+            Changed(context, "account_email", account, account.Email.Length > 0 ? $"wrote an e-mail address for the alerts of {account.Name}" : $"removed the e-mail address of {account.Name}");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/code", IResult (string id, Nothing _, HttpContext context) => Try(() =>
