@@ -124,14 +124,8 @@ public sealed class PhoneApp(Settings settings, PhoneBook book, WebPush push, st
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return Task.CompletedTask;
             };
-            o.Events.OnValidatePrincipal = context =>
-            {
-                // A phone that was removed is out at once, whatever its cookie says.
-                if (context.Principal?.FindFirstValue(PhoneId) is not { } id || !book.IsAdded(id) || PrincipalOf(id) is not { } current) context.RejectPrincipal();
-                // The role is that of its account now, not when it signed in.
-                else context.ReplacePrincipal(current);
-                return Task.CompletedTask;
-            };
+            // A phone that was removed is out at once, whatever its cookie says. The role is that of its account now, not when it signed in.
+            new SignIns(Path.Combine(dataPath, "phone-sign-ins.json"), clock).Guard(o, user => user.FindFirstValue(PhoneId) is { } id && book.IsAdded(id) ? PrincipalOf(id) : null);
         });
         services.AddAuthorization();
         services.AddRateLimiter(o =>
