@@ -113,7 +113,7 @@ public partial class FleetTests
             {
                 if ((await owner.GetStringAsync("/api/servers")) is var seen && !seen.Contains($"\"{id}\"", StringComparison.Ordinal)) wrong.Add($"{what}: the dashboard does not show the other server");
             });
-            await TryAsync("AI", () => Task.FromResult((FleetLead.Overview(hub), new FleetHarness(hub).Available.Count)));
+            await TryAsync("AI", () => Task.FromResult((FleetLead.Overview(hub), new FleetHarness(new HubPart(hub)).Available.Count)));
         }
 
         Assert.That(number, Is.GreaterThan(500));
