@@ -63,7 +63,24 @@ section { padding-block: 5rem; }
 
 .panel { background: var(--panel); border-block: 1px solid var(--line); }
 .wide > h2 + .lead { margin-top: 1rem; max-width: 44rem; }
-.plans { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); margin-top: 2.5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+/* Which currency is shown, without a script. A browser that does not know :has() shows euros and no choice. */
+.prices { margin-top: 2rem; }
+.currency { margin: 0; padding: 0; border: 0; }
+.currency legend { float: left; margin-right: .9rem; padding: 0; color: var(--quiet); line-height: 2.75rem; }
+.currency input { position: absolute; opacity: 0; }
+.currency label { display: inline-block; box-sizing: border-box; min-height: 2.75rem; padding: 0 1.3rem 0 .7rem; border: 1px solid var(--line); background: var(--panel); color: var(--quiet); font-weight: 600; line-height: calc(2.75rem - 2px); cursor: pointer; }
+.currency label::before { content: "✓"; margin-right: .4rem; visibility: hidden; }
+.currency label:first-of-type { border-radius: 7px 0 0 7px; }
+.currency label:last-of-type { border-left: 0; border-radius: 0 7px 7px 0; }
+.currency input:checked + label { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.currency input:checked + label::before { visibility: visible; }
+.currency input:focus-visible + label { position: relative; outline: 3px solid var(--accent); outline-offset: 3px; }
+/* Apart, because an unknown selector switches off its whole rule. */
+.usd { display: none; }
+.prices:has(#in-usd:checked) .eur { display: none; }
+.prices:has(#in-usd:checked) .usd { display: block; }
+@supports not selector(:has(*)) { .currency { display: none; } }
+.plans { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); margin-top: 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
 .plans h3 { grid-column: 1 / -1; padding: .8rem 1.5rem; border-bottom: 1px solid var(--line); font-size: 1rem; }
 .own, .ours { display: grid; grid-template-rows: auto 1fr; }
 .own h3 { color: var(--quiet); }
@@ -75,12 +92,14 @@ section { padding-block: 5rem; }
 .price { margin-top: .4rem; }
 .price b { font-size: 2.3rem; line-height: 1.2; font-weight: 650; letter-spacing: -.03em; }
 .per { margin-bottom: 0; color: var(--quiet); font-size: .94rem; }
-.per + .per { margin-top: 0; }
 .many { margin-block: .9rem .4rem; font-weight: 600; }
 .act { margin-top: auto; padding-top: 1.5rem; }
 .act a:not(.button) { display: inline-block; padding-block: .65rem; font-weight: 600; line-height: 1.4; }
-.terms { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.5rem 4rem; margin-top: 2rem; }
-.terms p + p { margin-top: .5rem; }
+.terms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 4rem; margin: 2.25rem 0 0; }
+.terms dt { font-weight: 600; }
+.terms dd { margin: .2rem 0 0; }
+#ai-limit { scroll-margin-top: 6rem; }
+.note { margin-top: 1.75rem; }
 
 .forecast { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: 4rem; align-items: center; margin-top: 2.5rem; }
 .forecast p { margin-top: .5rem; }

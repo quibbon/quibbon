@@ -17,6 +17,8 @@ It follows the light or dark setting of the computer.
 `node website/pictures.js` takes them from the [demo](../docs/demo/serve.js), with invented servers, and writes them into `img`. It needs Playwright (`npm install -g playwright`).
 Do this when the dashboard looks different. If a picture gets another size, change `width` and `height` in `index.html` too.
 
+The choice of the currency works without a script, with two radio buttons and `:has()` in `style.css`. Every price is in `index.html` twice, with the classes `eur` and `usd`.
+
 The page says "full in about 9 days" about the disk. That is what the demo shows for it. The colours in `style.css` come from `src/Quibbon.Web/src/app.css`.
 
 ## Still open for the "coming soon" page

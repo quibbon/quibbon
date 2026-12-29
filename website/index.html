@@ -77,12 +77,18 @@
   <div class="wide">
     <h2>Run the hub yourself today, or let us do it soon</h2>
     <p class="lead">The hub is the Quibbon that shows all your servers on one dashboard. The program will be the same in every plan, with the same limits on each server.</p>
+    <div class="prices">
+    <fieldset class="currency">
+      <legend>Currency</legend>
+      <input type="radio" name="currency" id="in-eur" checked><label for="in-eur">€ EUR</label><input type="radio" name="currency" id="in-usd"><label for="in-usd">$ USD</label>
+    </fieldset>
     <div class="plans">
       <div class="own">
         <h3>Hosted by you, available now</h3>
         <div class="plan">
           <h4>Free</h4>
-          <p class="price"><b>€0</b></p>
+          <p class="price eur"><b>€0</b></p>
+          <p class="price usd"><b>$0</b></p>
           <p class="per">for good</p>
           <p class="many">Any number of servers</p>
           <p>You run the hub and the servers yourself, and look after updates and backups. Open source, under the AGPL.</p>
@@ -93,45 +99,56 @@
         <h3>Hosted by us, coming soon</h3>
         <div class="plan">
           <h4>Starter</h4>
-          <p class="price"><b>€6.99</b> a month</p>
-          <p class="per">or €69.90 a year</p>
-          <p class="per usd">$7.99 a month, $79.90 a year</p>
-          <p class="many">Up to 3 servers together<br>AI for about 100 problems a month</p>
-          <p>We will run, update and back up the hub. You will install Quibbon on each server and connect it.</p>
+          <div class="eur">
+            <p class="price"><b>€6.99</b> a month</p>
+            <p class="per">or €69.90 a year</p>
+          </div>
+          <div class="usd">
+            <p class="price"><b>$7.99</b> a month</p>
+            <p class="per">or $79.90 a year</p>
+          </div>
+          <p class="many">Up to 3 servers</p>
+          <p>AI for about 100 problems a month</p>
           <p class="act"><a class="button" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a></p>
         </div>
         <div class="plan">
           <h4>Pro</h4>
-          <p class="price"><b>€14.99</b> a month</p>
-          <p class="per">or €149.90 a year</p>
-          <p class="per usd">$16.99 a month, $169.90 a year</p>
-          <p class="many">Up to 10 servers together<br>AI for about 300 problems a month</p>
-          <p>Everything will be as in Starter.</p>
+          <div class="eur">
+            <p class="price"><b>€14.99</b> a month</p>
+            <p class="per">or €149.90 a year</p>
+          </div>
+          <div class="usd">
+            <p class="price"><b>$16.99</b> a month</p>
+            <p class="per">or $169.90 a year</p>
+          </div>
+          <p class="many">Up to 10 servers</p>
+          <p>AI for about 300 problems a month</p>
           <p class="act"><a class="button" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a></p>
         </div>
         <div class="plan">
           <h4>Ultra</h4>
-          <p class="price"><b>€39.99</b> a month</p>
-          <p class="per">or €399.90 a year</p>
-          <p class="per usd">$44.99 a month, $449.90 a year</p>
-          <p class="many">Up to 25 servers together<br>AI for about 750 problems a month</p>
-          <p>Everything will be as in Starter.</p>
+          <div class="eur">
+            <p class="price"><b>€39.99</b> a month</p>
+            <p class="per">or €399.90 a year</p>
+          </div>
+          <div class="usd">
+            <p class="price"><b>$44.99</b> a month</p>
+            <p class="per">or $449.90 a year</p>
+          </div>
+          <p class="many">Up to 25 servers</p>
+          <p>AI for about 750 problems a month</p>
           <p class="act"><a class="button" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a></p>
         </div>
       </div>
     </div>
-    <div class="terms">
-      <div>
-        <p>All your servers will share the AI use of the plan. Some problems need much more of it than others, so the real limit will count how much the AI reads and writes. You will see how many percent are used. Questions that you ask the AI will count too.</p>
-        <p>When it is used up, you will be able to use your own AI key, buy more from us or wait for the next month. Quibbon will keep watching your servers and show you the problems, but without looking for the cause. We will charge nothing extra unless you ask for it.</p>
-      </div>
-      <div>
-        <p>You will be able to try every plan from us for 30 days, without a card and with the AI use of Starter. Paying by the year will give you two months free.</p>
-        <p>Your servers will be able to call our hub, so you won’t have to open a port.</p>
-        <p>More than 25 servers? We will find a plan with you. <a href="mailto:quibbon@it-tudes.tech?subject=Quibbon%20for%20more%20than%2025%20servers">Write to us</a></p>
-        <p class="small">Planned prices, without tax. They can still change before we open.</p>
-      </div>
     </div>
+    <dl class="terms">
+      <div><dt>What we will do</dt><dd>We will run, update and back up the hub. You will install Quibbon on each server and connect it. Your servers will be able to call our hub, so you won’t have to open a port.</dd></div>
+      <div><dt>AI use</dt><dd>All your servers will share it. When it is used up, you will be able to use your own AI key, buy more from us or wait for the next month. We will charge nothing extra unless you ask for it. <a href="#ai-limit">How the limit will work</a></dd></div>
+      <div><dt>30 days to try</dt><dd>You will be able to try every plan from us without a card, with the AI use of Starter. Paying by the year will then give you two months free.</dd></div>
+      <div><dt>More than 25 servers?</dt><dd>We will find a plan with you. <a href="mailto:quibbon@it-tudes.tech?subject=Quibbon%20for%20more%20than%2025%20servers">Write to us</a></dd></div>
+    </dl>
+    <p class="small note">Planned prices, without tax. They can still change before we open.</p>
   </div>
 </section>
 
@@ -178,6 +195,7 @@
       <h3>The hosted version, coming soon</h3>
       <details><summary>When does the hosted version open?</summary><p>We have no date yet. Write to us, and we will tell you when it opens. We will start with a few customers.</p></details>
       <details><summary>Will the AI be included?</summary><p>Yes, a limited amount each month: enough for about 100 problems in Starter, 300 in Pro and 750 in Ultra. You will also be able to enter one AI key of your own for all your servers, or use an AI of its own on a server, for example a local model. You will ask it about one server at a time.</p></details>
+      <details id="ai-limit"><summary>How will the limit of the AI work?</summary><p>Some problems need much more AI than others, so the real limit will count how much the AI reads and writes. Questions that you ask the AI will count too. You will see how many percent are used. When it is used up, Quibbon will keep watching your servers and show you the problems, but without looking for the cause.</p></details>
       <details><summary>What will you see of my servers?</summary><p>Their measurements, their problems and the results of the read-only checks. These include log lines, which can contain addresses of your visitors. When an AI looks for a cause, it gets such results too: your own AI directly from your server, or, if the server uses the AI from us, an AI service through our hub. Known forms of passwords are masked before that, but no filter finds everything.</p></details>
       <details><summary>What if your hub is down?</summary><p>Your servers will keep watching themselves, and you will be able to approve fixes on the dashboard of each server. Until the hub is back, you will have no common dashboard, nobody will visit your websites from outside, and a server that uses the AI from us will wait with the search for the cause.</p></details>
       <details><summary>Will I be able to leave?</summary><p>Yes. You will remove your servers from our hub and connect them to your own. The program stays the same.</p></details>
