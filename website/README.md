@@ -23,7 +23,6 @@ The page says "full in about 9 days" about the disk. That is what the demo shows
 
 It is online since 2026-12-29.
 
-- [ ] `legal.html`: the tax number is missing.
 - [ ] `privacy.html`: the provider of the mailbox behind ImprovMX is not named. Ale confirmed the text about how long messages are kept.
 - [ ] Somebody who knows the law has read both pages. The privacy page names the legal basis and the rights, written without a lawyer.
 - [ ] The mailbox `quibbon@it-tudes.tech` receives mail, and somebody answers. The mail server accepts every address of the domain, so only a real message shows it. The address is in all three pages, also in the buttons.
