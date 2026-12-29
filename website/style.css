@@ -75,6 +75,7 @@ section { padding-block: 5rem; }
 .price { margin-top: .4rem; }
 .price b { font-size: 2.3rem; line-height: 1.2; font-weight: 650; letter-spacing: -.03em; }
 .per { margin-bottom: 0; color: var(--quiet); font-size: .94rem; }
+.per + .per { margin-top: 0; }
 .many { margin-block: .9rem .4rem; font-weight: 600; }
 .act { margin-top: auto; padding-top: 1.5rem; }
 .act a:not(.button) { display: inline-block; padding-block: .65rem; font-weight: 600; line-height: 1.4; }
@@ -116,7 +117,7 @@ footer a { color: var(--quiet); }
 .text p + p { margin-top: .9rem; }
 mark { background: var(--warn-soft); color: inherit; padding: .1rem .3rem; border-radius: 4px; }
 
-@media (max-width: 1150px) {
+@media (max-width: 1199px) {
   .plans { grid-template-columns: minmax(0, 1fr); }
   .ours { border-left: 0; border-top: 1px solid var(--line); }
 }
