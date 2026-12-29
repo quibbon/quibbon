@@ -11,7 +11,7 @@ internal static class EntrancePort
     private const int FirstFree = 1024;
 
     /// <returns>The port that systemd has to open, or null when Quibbon needs none or opens it itself.</returns>
-    public static int? ForSystemd(Settings settings) => settings.ClientAccess.Enabled && new Uri(settings.ClientAccess.Url).Port is < FirstFree and var port ? port : null;
+    public static int? ForSystemd(Settings settings) => settings.ClientAccess.Enabled && settings.ClientAccess.Port is < FirstFree and var port ? port : null;
 
     /// <returns>The descriptor of the socket that systemd opened for this port, or null when there is none.</returns>
     /// <exception cref="IOException">It cannot be used.</exception>
@@ -42,15 +42,17 @@ internal static class EntrancePort
             return null;
         }
 
-        return listening.ExitCode == 0 ? TakenBy(new Uri(settings.ClientAccess.Url).Port, listening.Output) : null;
+        return listening.ExitCode == 0 ? TakenBy(settings.ClientAccess.Port, listening.Output, settings.ClientAccess.LocalPort is null ? "url" : "behindPort") : null;
     }
 
     /// <param name="listening">What <c>ss</c> shows.</param>
-    internal static string? TakenBy(int port, string listening)
+    /// <param name="setting">Where the port comes from.</param>
+    internal static string? TakenBy(int port, string listening, string setting = "url")
     {
         // Quibbon itself may run now, with systemd beside it.
         var others = AccessReader.ProgramsAt(port, listening).Where(p => p is not ("quibbon" or "systemd")).ToList();
         return others.Count == 0 ? null
-            : $"Port {port}, which clientAccess.url needs, is already used on this server by {string.Join(" and ", others)}. Give clientAccess.url another port, or free this one.";
+            : $"Port {port}, which clientAccess.{setting} needs, is already used on this server by {string.Join(" and ", others)}. Give clientAccess.{setting} another port, or free this one."
+              + (setting == "url" ? " To share it with websites, see clientAccess.behindPort in docs/install.md." : "");
     }
 }

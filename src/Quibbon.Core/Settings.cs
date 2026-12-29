@@ -103,6 +103,12 @@ public abstract class EntranceAccess
     public string Key { get; set; } = "";
 
     public bool Enabled => Url.Length > 0;
+
+    /// <summary>Only this server reaches it, and a web server passes the callers on. Null: they come to Quibbon directly.</summary>
+    public virtual int? LocalPort => null;
+
+    /// <summary>The port that Quibbon listens on.</summary>
+    public int Port => LocalPort ?? (Uri.TryCreate(Url, UriKind.Absolute, out var url) ? url.Port : 0);
 }
 
 public sealed class PhoneAccess : EntranceAccess
@@ -112,7 +118,14 @@ public sealed class PhoneAccess : EntranceAccess
 }
 
 /// <summary>The address on the hub where the people of clients sign in, from everywhere.</summary>
-public sealed class ClientAccess : EntranceAccess;
+public sealed class ClientAccess : EntranceAccess
+{
+    /// <summary>For a server where a web server has the port of <see cref="EntranceAccess.Url"/>, because there are websites too. It passes the connections for this name on to
+    /// this port, still encrypted and with the PROXY protocol, which says who the caller is. 0: Quibbon has the port itself.</summary>
+    public int BehindPort { get; set; }
+
+    public override int? LocalPort => BehindPort == 0 ? null : BehindPort;
+}
 
 public sealed class PhoneSettings
 {

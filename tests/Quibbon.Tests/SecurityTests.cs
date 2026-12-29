@@ -86,6 +86,19 @@ public class SecurityTests
     }
 
     [Test]
+    public async Task Behind_a_web_server_the_port_for_clients_is_news_as_soon_as_others_reach_it()
+    {
+        using var folder = new TempFolder();
+        _watch = new SecurityWatch(new Settings { ClientAccess = { Url = "https://care.example.com", BehindPort = 5444 } }, _reader, new KnownAccess(Path.Combine(folder.Path, "access.json")), _changes);
+        await _watch.ReadAsync(default);
+        _ports += "LISTEN 0 512 127.0.0.1:5444 0.0.0.0:* users:((\"quibbon\",pid=9,fd=4))\nLISTEN 0 512 [::1]:5444 [::]:* users:((\"quibbon\",pid=9,fd=5))\n";
+        Assert.That(await TitlesAsync(), Is.Empty);
+        // Quibbon does not open the public one here, so whoever does is looked at like any other program.
+        _ports = _ports.Replace("127.0.0.1:5444", "*:5444", StringComparison.Ordinal) + "LISTEN 0 511 *:443 *:* users:((\"quibbon\",pid=9,fd=6))\n";
+        Assert.That(await TitlesAsync(), Is.EquivalentTo(new[] { "Port 443 is open now", "Port 5444 is open now" }));
+    }
+
+    [Test]
     public async Task What_is_there_at_first_is_known_and_everything_after_it_is_new()
     {
         var first = await _watch.ReadAsync(default);

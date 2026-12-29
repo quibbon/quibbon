@@ -78,7 +78,7 @@ public abstract class Entrance(Settings settings, EntranceAccess access, Entranc
         catch (Exception e) when (e is IOException or SocketException)
         {
             // The rest of Quibbon goes on without it.
-            logger.LogError("The dashboard is not open for {Who}, because port {Port} cannot be used: {Error}{Hint}", kind.Who, Url.Port, e.Message,
+            logger.LogError("The dashboard is not open for {Who}, because port {Port} cannot be used: {Error}{Hint}", kind.Who, access.Port, e.Message,
                 e is SocketException { SocketErrorCode: SocketError.AccessDenied } && OperatingSystem.IsLinux() ? ". Run this, so that systemd opens it: sudo quibbon restart" : "");
         }
     }
@@ -107,13 +107,20 @@ public abstract class Entrance(Settings settings, EntranceAccess access, Entranc
             o.Limits.MaxConcurrentConnections = 1000;
             o.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
             o.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(1);
-            if (LinkPort.OnlyThisComputer) o.Listen(IPAddress.Loopback, Url.Port, Answer);
+            // On 127.0.0.1 and ::1, if there are both.
+            if (access.LocalPort is { } local) o.ListenLocalhost(local, Answer);
+            else if (LinkPort.OnlyThisComputer) o.Listen(IPAddress.Loopback, Url.Port, Answer);
             else if (EntrancePort.Passed(Url.Port) is { } opened) o.ListenHandle(opened, Answer);
             else o.ListenAnyIP(Url.Port, Answer);
 
             void Answer(ListenOptions l)
             {
-                // Before anything is read.
+                // From here on, the caller is the one the web server names. Without this setting, nobody can name one.
+                if (access.LocalPort is not null) l.Use(next => async connection =>
+                {
+                    if (await ProxyHeader.TakeAsync(connection)) await next(connection);
+                });
+                // Before anything else is read.
                 l.Use(next => connection => connection.RemoteEndPoint is IPEndPoint { Address: var address } && Lets(address) ? _callers.ServeAsync(address, () => next(connection)) : Task.CompletedTask);
                 l.UseHttps(new TlsHandshakeCallbackOptions
                 {

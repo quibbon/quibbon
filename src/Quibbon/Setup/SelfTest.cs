@@ -102,26 +102,45 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
     private async Task ClientsAsync(CancellationToken cancellation)
     {
         await CertificateAsync("clients", settings.ClientAccess);
+        var url = new Uri(settings.ClientAccess.Url);
+        var local = settings.ClientAccess.LocalPort;
+        if (local is { } behind)
+            await TryAsync($"Quibbon waits for clients at 127.0.0.1:{behind}, behind the web server", () => PageAsync(async stop =>
+            {
+                var stream = await ConnectAsync(new IPEndPoint(IPAddress.Loopback, behind), stop);
+                await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"PROXY TCP4 127.0.0.1 127.0.0.1 {behind} {url.Port}\r\n"), stop);
+                return stream;
+            }));
         await TryAsync("The address for clients answers on this server", async () =>
         {
-            using var handler = new SocketsHttpHandler
+            try
             {
-                // Here and not where the name leads, which may be a router that lets nobody in from this side.
-                ConnectCallback = async (call, stop) =>
+                await PageAsync(async stop =>
                 {
-                    var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
                     try
                     {
-                        await socket.ConnectAsync(IPAddress.Loopback, call.DnsEndPoint.Port, stop);
-                        return new NetworkStream(socket, ownsSocket: true);
+                        // Here and not where the name leads, which may be a router that lets nobody in from this side.
+                        return await ConnectAsync(new IPEndPoint(IPAddress.Loopback, url.Port), stop);
                     }
-                    catch
+                    catch (SocketException) when (local is not null)
                     {
-                        socket.Dispose();
-                        throw;
+                        // A web server can have the port on its public address only.
+                        return await ConnectAsync(new DnsEndPoint(url.IdnHost, url.Port), stop);
                     }
-                },
-            };
+                });
+            }
+            catch (Exception e) when (local is not null && e is HttpRequestException or IOException or OperationCanceledException && !cancellation.IsCancellationRequested)
+            {
+                throw new IOException($"{e.Message} The web server has to pass the connections for {url.Host} at port {url.Port} on to 127.0.0.1:{local}, with proxy_protocol on.");
+            }
+        });
+        Note(local is null ? $"The people of your clients sign in at {settings.ClientAccess.Url}, from everywhere. The port must be open in every firewall in between."
+            : $"The people of your clients sign in at {settings.ClientAccess.Url}, from everywhere, through your web server. Its port must be open in every firewall in between, and {local} in none.");
+        if (!services.GetRequiredService<AccountBook>().All.Any(a => a.Client.Length > 0)) Note("No client has an account yet. An administrator adds clients and their people on the dashboard, under People.");
+
+        async Task PageAsync(Func<CancellationToken, Task<Stream>> connect)
+        {
+            using var handler = new SocketsHttpHandler { ConnectCallback = async (_, stop) => await connect(stop) };
             // Nothing is sent that matters, and the certificate has its own line above.
 #pragma warning disable CA5359
             handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
@@ -129,9 +148,22 @@ public sealed class SelfTest(IServiceProvider services, Settings settings, TextW
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
             var page = await http.GetStringAsync(settings.ClientAccess.Url, cancellation);
             if (!page.Contains("<body class=\"client\">", StringComparison.Ordinal)) throw new IOException("Another program answers there.");
-        });
-        Note($"The people of your clients sign in at {settings.ClientAccess.Url}, from everywhere. The port must be open in every firewall in between.");
-        if (!services.GetRequiredService<AccountBook>().All.Any(a => a.Client.Length > 0)) Note("No client has an account yet. An administrator adds clients and their people on the dashboard, under People.");
+        }
+
+        static async Task<Stream> ConnectAsync(EndPoint to, CancellationToken stop)
+        {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await socket.ConnectAsync(to, stop);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
     }
 
     private async Task PhoneAsync()

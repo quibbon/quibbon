@@ -72,8 +72,9 @@ public sealed class SecurityWatch(Settings settings, AccessReader reader, KnownA
         return (facts, known.NewOf(facts));
     }
 
-    /// <summary>The ports that an administrator gave Quibbon in the settings, also when systemd opened one for it. Another program there is still reported.</summary>
-    private bool IsOwnPort(Fact fact) => (fact.Text.EndsWith(", by the program quibbon", StringComparison.Ordinal) || fact.Text.EndsWith(", by the program quibbon, systemd", StringComparison.Ordinal)) && IsPort(fact, [settings.Port, .. settings.Entrances.Select(e => new Uri(e.Url).Port)]);
+    /// <summary>The ports that an administrator gave Quibbon in the settings, also when systemd opened one for it. Another program there is still reported.
+    /// One that only this server should reach is not among them: if others can, something is wrong.</summary>
+    private bool IsOwnPort(Fact fact) => (fact.Text.EndsWith(", by the program quibbon", StringComparison.Ordinal) || fact.Text.EndsWith(", by the program quibbon, systemd", StringComparison.Ordinal)) && IsPort(fact, [settings.Port, .. settings.Entrances.Where(e => e.LocalPort is null).Select(e => e.Port)]);
 
     private static bool IsPort(Fact fact, IEnumerable<int> ports) => ports.Any(p => fact.Text.StartsWith($"Port {p} ", StringComparison.Ordinal));
 

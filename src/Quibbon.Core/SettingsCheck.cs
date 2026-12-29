@@ -204,11 +204,15 @@ public static class SettingsCheck
     private static void CheckClientAccess(Settings settings, Action<bool, string> require)
     {
         var clients = settings.ClientAccess;
-        require(clients.Enabled || clients is { Certificate: "", Key: "" }, "clientAccess has a certificate or a key, but no url.");
+        require(clients.Enabled || clients is { Certificate: "", Key: "", BehindPort: 0 }, "clientAccess has a certificate, a key or behindPort, but no url.");
         if (!clients.Enabled) return;
         CheckEntrance(settings, "clientAccess", clients, require);
         require(settings.Hub.Enabled, "clientAccess is only for a hub. Set hub.enabled, or remove clientAccess.");
         require(PortOf(clients.Url) is not { } port || PortOf(settings.Phone.Url) != port, "clientAccess.url needs another port than phone.url.");
+        if (clients.LocalPort is not { } local) return;
+        require(local is >= 1024 and <= 65535, "clientAccess.behindPort must be between 1024 and 65535, such as 5444, or be left out.");
+        require(local != settings.Port && new[] { clients.Url, settings.Phone.Url, settings.Dashboard.Url }.All(u => PortOf(u) != local),
+            "clientAccess.behindPort needs a port of its own, which neither clientAccess.url, phone.url, the dashboard nor the port setting uses.");
     }
 
     private static int? PortOf(string address) => Uri.TryCreate(address, UriKind.Absolute, out var url) ? url.Port : null;

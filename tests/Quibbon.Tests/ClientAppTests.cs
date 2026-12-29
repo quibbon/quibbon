@@ -33,7 +33,8 @@ public partial class FleetTests
 
     private sealed record Care(string Dashboard, Hub Hub, Client Miller, Client Jones, ClientApp App, Settings Settings, int Port);
 
-    private async Task<Care> OpenForClientsAsync()
+    /// <param name="behind">Behind a web server, which has the port of the address.</param>
+    private async Task<Care> OpenForClientsAsync(bool behind = false)
     {
         // The browser of a test throws away what has expired by the real time.
         _clock.Now = DateTimeOffset.UtcNow;
@@ -48,7 +49,7 @@ public partial class FleetTests
         await File.WriteAllTextAsync(certificate, made.ExportCertificatePem());
         await File.WriteAllTextAsync(key, pair.ExportPkcs8PrivateKeyPem());
         var port = LinkTests.FreePort();
-        var settings = new Settings { Hub = { Enabled = true }, ClientAccess = { Url = $"https://{CareHost}:{port}", Certificate = certificate, Key = key } };
+        var settings = new Settings { Hub = { Enabled = true }, ClientAccess = { Url = behind ? $"https://{CareHost}" : $"https://{CareHost}:{port}", BehindPort = behind ? port : 0, Certificate = certificate, Key = key } };
         return new Care(url, hub, miller, jones, await OpenAsync(settings), settings, port);
     }
 
@@ -77,9 +78,10 @@ public partial class FleetTests
         private readonly string _origin;
         private readonly HttpClient _http;
 
-        public Visitor(int port)
+        /// <param name="from">Comes through a web server, which says that this is the caller.</param>
+        public Visitor(int port, string from = "")
         {
-            _origin = $"https://{CareHost}:{port}";
+            _origin = from.Length > 0 ? $"https://{CareHost}" : $"https://{CareHost}:{port}";
             _http = new HttpClient(new SocketsHttpHandler
             {
                 SslOptions = { RemoteCertificateValidationCallback = (_, certificate, _, _) => certificate!.Subject == $"CN={CareHost}" },
@@ -87,6 +89,7 @@ public partial class FleetTests
                 {
                     var client = new TcpClient();
                     await client.ConnectAsync(IPAddress.Loopback, port, cancellation);
+                    if (from.Length > 0) await client.GetStream().WriteAsync(Encoding.ASCII.GetBytes(LineOf(from)), cancellation);
                     return client.GetStream();
                 },
             }) { BaseAddress = new Uri(_origin) };
@@ -578,7 +581,7 @@ public partial class FleetTests
         const string Quibbon = "LISTEN 0 512 *:443 *:* users:((\"quibbon\",pid=9,fd=3),(\"systemd\",pid=1,fd=49))\nLISTEN 0 5 127.0.0.1:5088 0.0.0.0:* users:((\"quibbon\",pid=9,fd=5))\nLISTEN 0 5 *:1443 *:* users:((\"nc\",pid=7,fd=5))\n";
         Assert.That(EntrancePort.TakenBy(443, Quibbon), Is.Null);
         Assert.That(EntrancePort.TakenBy(443, "LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:((\"nginx\",pid=4,fd=6),(\"nginx\",pid=5,fd=6))\nLISTEN 0 511 [::]:443 [::]:* users:((\"nginx\",pid=4,fd=7))\n"),
-            Is.EqualTo("Port 443, which clientAccess.url needs, is already used on this server by nginx. Give clientAccess.url another port, or free this one."));
+            Is.EqualTo("Port 443, which clientAccess.url needs, is already used on this server by nginx. Give clientAccess.url another port, or free this one. To share it with websites, see clientAccess.behindPort in docs/install.md."));
         // Also one that only this server reaches is in the way.
         Assert.That(EntrancePort.TakenBy(443, "LISTEN 0 5 127.0.0.1:443 0.0.0.0:* users:((\"python3\",pid=4,fd=6))"), Does.Contain("by python3."));
     }
