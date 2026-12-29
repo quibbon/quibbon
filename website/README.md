@@ -84,13 +84,15 @@ On 2026-12-29 these points were open:
 - [ ] A security test shows that no customer reaches the servers of another.
 - [ ] The hosted hub accepts calls from servers (`acceptCalls`), as the page says.
 - [ ] We really update and back up the hub.
-- [ ] It is measured what an investigation by the AI costs. Then Ale chooses the monthly amount, and the page says it.
 - [ ] A customer can enter one AI key for all their servers.
 - [ ] A plan can be tried for 30 days without a card, and it is decided what happens when they end.
 - [ ] The AI that we include and add is chosen, with its price and monthly limit, and the agreement with a customer names it.
 - [ ] Customers cannot use more AI of the hosted hub than their plan and what they added. In 0.49.0 every connected server without an AI of its own uses it by default. A server can refuse that
       (`llm.provider` is `none`), but the hub cannot decide it for one customer or server.
-- [ ] AI use can be limited for each customer and month. In 0.49.0 there is only `hub.maxAnswersPerHour`: one number that counts for every server.
+- [ ] AI use can be limited for each customer and month. In 0.49.0 there is only `hub.maxAnswersPerHour`: one number that counts for every server. Planned are 7 million counted tokens for Starter, 20 for Pro,
+      50 for Ultra and 7 for the 30 days to try, with a warning at 80% and a stop at 100%. Counted: input + 5 x output, and input from the cache x 0.1, after the prices of Claude Haiku 5.5. Look at the
+      amounts again if the model changes, or when the use of real customers is known.
+- [ ] Customers see how many percent of their AI use are used, and can buy more.
 - [ ] The number of servers of a customer can be limited to the plan: 3 for Starter, 10 for Pro, 25 for Ultra.
 - [ ] There is a way to pay by the month and by the year, in euros and US dollars, and to send invoices.
 - [ ] The prices and the words "Prices without tax" are confirmed, also for customers who are not companies.
