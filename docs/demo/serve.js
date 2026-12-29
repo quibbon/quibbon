@@ -124,12 +124,16 @@ const people = () => ({
   accounts: [
     { id: 'a1', name: 'anna', role: 'administrator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(0), hasPassword: true, codeUntil: null, isMe: true }, { id: 'a2', name: 'ben', role: 'operator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(60 * 6), hasPassword: true, codeUntil: null, isMe: false },
     { id: 'a3', name: 'clara', role: 'viewer', addedAt: ago(90), lastSignIn: null, hasPassword: false, codeUntil: ago(-60 * 70), isMe: false },
-    { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: true, codeUntil: null, isMe: false },
+    { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: false, passkeys: 2, codeUntil: null, isMe: false },
+    { id: 'a5', name: 'frida', role: 'viewer', client: 'c1', addedAt: ago(120), lastSignIn: null, hasPassword: false, passkeys: 0, codeUntil: ago(-60 * 70), isMe: false },
   ],
-  clients: [{ id: 'c1', name: 'Miller', servers: ['shop', 'mail', 'staging'] }],
+  clients: [{ id: 'c1', name: 'Miller', servers: ['shop', 'mail', 'staging'] }], entrance: 'https://care.example.com',
   phones: [{ name: 'ben-phone', hasOwner: true, owner: 'ben' }, { name: 'spare', hasOwner: false, owner: null }], telegram: { hasOwner: true, owner: 'anna' },
 });
 const code = { name: 'dora', role: 'operator', code: '00112233445566778899aabbccddeeff', until: ago(-60 * 72) };
+
+const passkeys = () => [{ id: 'k1', name: 'Windows PC', addedAt: ago(60 * 24 * 3), lastUsed: ago(60 * 5), isThis: true }, { id: 'k2', name: 'My phone', addedAt: ago(60 * 24 * 2), lastUsed: null, isThis: false }];
+const question = { ticket: 'demo', options: JSON.stringify({ challenge: 'AAAA', rp: { name: 'Quibbon' }, user: { id: 'AAAA', name: 'erik', displayName: 'erik' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] }) };
 
 const ofMiller = ['shop', 'mail', 'staging'];
 const servers = role => role === 'client' ? { isHub: true, me: { name: 'erik', role: 'viewer', hasAccount: true, isClient: true, client: 'Miller' }, phone: '', id: '', port: 0, waiting: 0, updates: null, version: machines.map(card)[0].version, servers: machines.map(card).filter(s => ofMiller.includes(s.name)).map(s => ({ ...s, group: '' })) } : ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
@@ -229,18 +233,18 @@ const setStage = to => {
 const later = (seconds, to, from) => setTimeout(() => { if (stage === from) setStage(to); }, seconds * 1000).unref();
 
 const types = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const page = isPhone => {
+const page = where => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replaceAll('{product}', 'Quibbon').replaceAll('{source}', 'https://github.com/quibbon/quibbon');
-  return isPhone ? html.replace('<body>', '<body class="phone">').replace('<script type="module"', '<script src="/demo/phone.js"></script><script type="module"') : html;
+  return where ? html.replace('<body>', `<body class="${where}">`).replace('<script type="module"', '<script src="/demo/phone.js"></script><script type="module"') : html;
 };
 
 http.createServer((request, response) => {
   const send = (status, body, type = 'application/json; charset=utf-8') => { response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Security-Policy': rules }); response.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
   const url = new URL(request.url, 'http://demo').pathname, parts = url.split('/').map(decodeURIComponent);
   request.resume();
-  if (url === '/' || url === '/phone') return send(200, page(url === '/phone'), 'text/html; charset=utf-8');
+  if (['/', '/phone', '/clients'].includes(url)) return send(200, page({ '/phone': 'phone', '/clients': 'client' }[url]), 'text/html; charset=utf-8');
   // There is no passkey here, so this signs for one.
-  if (url === '/demo/phone.js') return send(200, "navigator.credentials.get = async () => ({ toJSON: () => ({}) });\n", types['.js']);
+  if (url === '/demo/phone.js') return send(200, "navigator.credentials.get = navigator.credentials.create = async () => ({ toJSON: () => ({}) });\n", types['.js']);
   if (parts[1] === 'demo') {
     if (parts[2] === 'reset') { opened = now() - 3 * 60000; stage = 'waiting'; } else if (['quiet', 'found', 'investigating', 'waiting', 'running', 'verifying', 'resolved'].includes(parts[2])) setStage(parts[2]); else return send(404, {});
     return send(200, { stage });
@@ -249,8 +253,14 @@ http.createServer((request, response) => {
   if (['/app.css', '/app.js', '/inter-latin-wght-normal.woff2'].includes(url)) return send(200, fs.readFileSync(path.join(built, url)), types[path.extname(url)]);
   if (url === '/api/push' && request.method === 'GET') return send(200, { publicKey: '', on: false });
   if (url === '/api/invited') return send(200, code);
+  if (url === '/api/client/invited') return send(200, { name: 'erik', ...question });
+  if (url === '/api/client/ask') return send(200, question);
+  if (['/api/client/join', '/api/client/sign-in'].includes(url)) { response.setHeader('Set-Cookie', 'demo-role=client; Path=/; SameSite=Strict'); return send(200, {}); }
   if (url.startsWith('/api/') && roleOf(request) === 'nobody') return send(401, {});
   if (url === '/api/accounts') return roleOf(request) === 'administrator' ? send(200, request.method === 'GET' ? people() : code) : send(403, { message: 'Only an administrator may do this.' });
+  if (parts[2] === 'accounts' && parts[4] === 'code' && roleOf(request) === 'administrator') return send(200, { ...code, name: people().accounts.find(a => a.id === parts[3])?.name });
+  if (url === '/api/me/passkeys') return send(200, passkeys());
+  if (['/api/me/passkeys/ask', '/api/me/passkeys/confirm'].includes(url)) return send(200, question);
   // Quibbon answers a client in the same way for a server of somebody else and for one that does not exist.
   if (roleOf(request) === 'client' && ((parts[2] === 'servers' && parts[3] && !ofMiller.includes(parts[3])) || ['/api/status', '/api/week', '/api/week/plan'].includes(url))) return send(404, {});
   if (url === '/api/servers') return send(200, servers(roleOf(request)));
@@ -273,4 +283,4 @@ http.createServer((request, response) => {
   }
   if (request.method === 'POST') return send(409, { message: 'This is a demo with invented servers. Only the fix for the shop can be approved.' });
   send(404, {});
-}).listen(port, '127.0.0.1', () => console.log(`Quibbon demo with invented servers: http://127.0.0.1:${port}  (as on a phone: /phone)`));
+}).listen(port, '127.0.0.1', () => console.log(`Quibbon demo with invented servers: http://127.0.0.1:${port}  (as on a phone: /phone, as for clients: /clients)`));

@@ -21,12 +21,66 @@ const dialogs = [
   ['shop', async p => { await p.keyboard.press('Control+k'); await p.keyboard.type('why is it slow'); }, 'Ask the AI, or jump to a server'], ['fleet', p => p.locator('.side').getByRole('button', { name: 'Add a server' }).click(), 'Add a server'],
   ['fleet/people', 'Add a person', 'Add a person'], ['fleet/people', 'Change password', 'Change your password'], ['fleet/people', 'Add a client', 'Add a client'], ['fleet/people', p => p.locator('.card', { hasText: 'Miller' }).filter({ hasText: 'Add a client' }).getByRole('button', { name: 'Change', exact: true }).click(), 'Change Miller'], ['fleet/people', p => choose(p, 'More for ben', 'Remove'), 'Remove ben?'],
   ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Name').fill('dora'); await button(p, 'Add').click(); }, 'A code for dora'],
+  ['fleet/people', p => choose(p, 'More for frida', 'New code'), 'A link for frida'], ['fleet/people', p => choose(p, 'More for erik', 'Lost passkey'), 'A new code for erik?'],
 ];
 /** What a role must not be offered, on any page. The server refuses it too, which the unit tests check. */
 const forAdministrators = ['Add a server', 'Change groups', 'Look for updates', 'Add a page', 'Add a person', 'New task', 'Look for more', 'Add by name', 'Expect a job', 'Choose logs', 'Manage', 'Forget', 'Remove from the hub'];
 const notFor = { operator: forAdministrators, viewer: [...forAdministrators, 'Approve and run', 'Decline', 'Send', 'Add a note', 'Run now', 'Unblock', 'Undo', 'Send it now', 'More for this problem'] };
 notFor.client = [...notFor.viewer, 'Add a client'];
 const ofClient = ['fleet', 'fleet/problems', 'fleet/people', 'shop', 'shop/problems', 'shop/problems/shop/demo-shop', 'shop/changes', 'shop/tasks', 'shop/watched', 'shop/messages', 'shop/safety', 'mail'];
+
+/** What is wider than the screen. */
+const tooWide = page => page.evaluate(() => {
+  const width = document.documentElement.clientWidth, isInside = e => { for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX)) return true; return false; };
+  return [document.documentElement.scrollWidth > width ? `the page is ${document.documentElement.scrollWidth} wide` : null,
+    ...[...document.querySelectorAll('body *')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 1 && getComputedStyle(e).visibility !== 'hidden' && b.right > width + 1 && !isInside(e); }).map(e => `${e.tagName} "${e.textContent.trim().slice(0, 40)}" goes out of the screen`)].filter(Boolean).slice(0, 3);
+});
+
+/** The address for clients: the link, the passkeys, and signing in again. */
+async function checkEntrance(browser, wrong) {
+  await Promise.all([['wide', { width: 1440, height: 900 }], ['narrow', { width: 390, height: 844 }]].flatMap(([kind, viewport]) => ['light', 'dark'].map(async colorScheme => {
+    const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Berlin', viewport, colorScheme }), page = await context.newPage(), say = text => wrong.push(`clients ${kind} ${colorScheme}: ${text}`);
+    page.setDefaultTimeout(8000);
+    page.on('pageerror', e => say(e.message));
+    page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) say(m.text()); });
+    const look = async name => { (await tooWide(page)).forEach(say); if (out) await page.screenshot({ path: path.join(out, `clients-${kind}-${colorScheme}-${name}.png`) }); };
+    try {
+      await page.clock.install({ time: new Date(night) });
+      await context.addCookies([{ name: 'demo-role', value: 'nobody', url: base }]);
+      await page.goto(`${base}/clients`);
+      await button(page, 'Sign in with your passkey').waitFor();
+      for (const text of ['token', 'password']) if (await page.getByText(text).count() > 0) say(`"${text}" is on the page to sign in`);
+      await look('sign-in');
+      // In the same tab, as when somebody clicks the link after the page.
+      await page.evaluate(() => { location.hash = '#join/00112233445566778899aabbccddeeff'; });
+      await page.getByText('Hello erik').waitFor();
+      if (page.url().includes('join')) say('the code stays in the address');
+      await look('link');
+      await page.getByLabel('Name of the passkey').fill('Laptop');
+      await page.evaluate(() => history.replaceState(null, '', '/clients'));
+      await button(page, 'Create a passkey').click();
+      await page.locator('.page > *').first().waitFor();
+      await look('servers');
+      await page.goto('about:blank');
+      await page.goto(`${base}/clients#fleet/people`);
+      await page.getByText('Used here').waitFor();
+      if (await page.getByRole('button', { name: 'Change password' }).count() > 0) say('a password is offered');
+      await look('account');
+      await button(page, 'Add a passkey').click();
+      await page.getByLabel('Name', { exact: true }).fill('My tablet');
+      await look('add');
+      await button(page, 'Confirm').click();
+      await button(page, 'Create the passkey').waitFor();
+      await look('add-confirmed');
+      await page.keyboard.press('Escape');
+      await page.locator('dialog[open]').waitFor({ state: 'detached' });
+      await button(page, 'Remove').click();
+      await page.getByRole('alertdialog', { name: 'Remove Windows PC?' }).waitFor();
+      await look('remove');
+    } catch (e) { say(e.message.split('\n')[0]); }
+    await context.close();
+  })));
+}
 
 (async () => {
   const server = spawn(process.execPath, [path.join(__dirname, 'serve.js')], { env: { ...process.env, PORT: port, DEMO_NOW: night, DEMO_MANUAL: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -53,12 +107,7 @@ const ofClient = ['fleet', 'fleet/problems', 'fleet/people', 'shop', 'shop/probl
         await page.waitForTimeout(250);
       };
       const look = async name => {
-        const over = await page.evaluate(() => {
-          const width = document.documentElement.clientWidth, isInside = e => { for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX)) return true; return false; };
-          return [document.documentElement.scrollWidth > width ? `the page is ${document.documentElement.scrollWidth} wide` : null,
-            ...[...document.querySelectorAll('body *')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 1 && getComputedStyle(e).visibility !== 'hidden' && b.right > width + 1 && !isInside(e); }).map(e => `${e.tagName} "${e.textContent.trim().slice(0, 40)}" goes out of the screen`)].filter(Boolean).slice(0, 3);
-        });
-        over.forEach(say);
+        (await tooWide(page)).forEach(say);
         if (out) await page.screenshot({ path: path.join(out, `${kind}-${colorScheme}-${name.replaceAll('/', '_')}.png`), fullPage: !name.startsWith('dialog') });
       };
       for (const address of list) {
@@ -128,6 +177,7 @@ const ofClient = ['fleet', 'fleet/problems', 'fleet/people', 'shop', 'shop/probl
       if (out) await page.screenshot({ path: path.join(out, 'sign-in-code.png') });
       await context.close();
     } catch (e) { wrong.push(`signing in: ${e.message.split('\n')[0]}`); }
+    await checkEntrance(browser, wrong);
     try { await approve(); } catch (e) { wrong.push(`approving: ${e.message.split('\n')[0]}`); }
   } finally {
     await browser.close();

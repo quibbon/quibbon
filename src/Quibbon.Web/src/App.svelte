@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { app, cardOf, isPhone, link, nameOf, product, tabs } from './lib/app.svelte.ts';
+  import { app, cardOf, isEntrance, isPhone, link, nameOf, product, tabs } from './lib/app.svelte.ts';
   import { talk } from './lib/talk.svelte.ts';
   import Frame from './pages/Frame.svelte';
   import Login from './pages/Login.svelte';
+  import Entrance from './pages/Entrance.svelte';
   import Fleet from './pages/Fleet.svelte';
   import FleetProblems from './pages/FleetProblems.svelte';
   import StatusPages from './pages/StatusPages.svelte';
@@ -26,7 +27,7 @@
 </script>
 <svelte:head><title>{title}</title></svelte:head>
 {#if app.isSignedIn === false}
-  <Login />
+  {#if isEntrance}<Entrance />{:else}<Login />{/if}
 {:else if app.isSignedIn}
   <Frame {crumbs}>
     {#if at.incident}

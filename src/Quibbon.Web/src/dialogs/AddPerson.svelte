@@ -9,13 +9,14 @@
   import Act from '../parts/Act.svelte';
   import Dialog from '../parts/Dialog.svelte';
   interface Invitation { name: string; code: string; until: string }
-  /** invitation: what the server answered already. Null to add somebody. client: the id of the one that is chosen at first. */
-  let { invitation, clients, client, done, close }: { invitation: Invitation | null; clients: Client[]; client: string; done: () => void; close: () => void } = $props();
+  /** invitation: what the server answered already. Null to add somebody. client: the id of the one that is chosen at first, or that the person belongs to. entrance: where the people of clients sign in, or nothing. */
+  let { invitation, clients, client, entrance, done, close }: { invitation: Invitation | null; clients: Client[]; client: string; entrance: string; done: () => void; close: () => void } = $props();
   // svelte-ignore state_referenced_locally
   let made = $state.raw(invitation), name = $state(''), role = $state<Role>('viewer'), problem = $state('');
   // svelte-ignore state_referenced_locally
   let owner = $state(client);
-  const address = $derived(made ? `${location.origin}/#join/${made.code}` : '');
+  const isLink = $derived(owner !== '' && entrance !== '');
+  const address = $derived(made ? `${isLink ? entrance : location.origin}/#join/${made.code}` : '');
   async function save() {
     const response = await call('/accounts', { name, role: owner ? 'viewer' : role, client: owner }).catch(() => null);
     problem = response?.ok ? '' : response ? await message(response) : noAnswer;
@@ -25,7 +26,14 @@
   }
   const take = async (text: string, what: string) => tell(await copy(text) ? `${what} is copied.` : 'It could not be copied. Mark it and copy it yourself.');
 </script>
-{#if made}
+{#if made && isLink}
+  <Dialog title="A link for {made.name}" {close} cancelText="Close">
+    <p>Send {made.name} this link. With it, they create a passkey on their own device, which then signs them in. It works once, until {time(made.until)}, and is not shown again.</p>
+    <pre class="break">{address}</pre>
+    <div class="row"><Act kind="" run={() => take(address, 'The link')}>Copy the link</Act></div>
+    <p class="quiet">Whoever opens the link first gets the account, so send it only to {made.name}. You get a message when the passkey is added.</p>
+  </Dialog>
+{:else if made}
   <Dialog title="A code for {made.name}" {close} cancelText="Close">
     <p>Give {made.name} this code. With it, they choose a password. It works once, until {time(made.until)}, and is not shown again.</p>
     <pre class="break">{made.code}</pre>

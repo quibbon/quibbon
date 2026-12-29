@@ -28,11 +28,11 @@ export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: 
 /** Somebody whose servers this hub looks after. Their people see only these servers. */
 export interface Client { id: string; name: string; servers: string[] }
 /** client: the id of the client it belongs to. Empty: the team. */
-export interface Account { id: string; name: string; role: Role; client?: string; addedAt: string; lastSignIn?: string | null; hasPassword: boolean; codeUntil?: string | null; isMe: boolean }
+export interface Account { id: string; name: string; role: Role; client?: string; addedAt: string; lastSignIn?: string | null; hasPassword: boolean; passkeys?: number; codeUntil?: string | null; isMe: boolean }
 /** "hasOwner" without a name: its account is gone, so it does nothing any more. */
 export interface WayIn { name?: string; hasOwner: boolean; owner?: string | null }
-/** clients: null when this is no hub. */
-export interface People { accounts: Account[]; clients?: Client[] | null; phones: WayIn[]; telegram?: WayIn | null }
+/** clients: null when this is no hub. entrance: the address where the people of clients sign in, or nothing. */
+export interface People { accounts: Account[]; clients?: Client[] | null; entrance?: string; phones: WayIn[]; telegram?: WayIn | null }
 export interface Fleet { isHub: boolean; me?: Me; phone?: string; id: string; port: number; waiting: number; terminal?: boolean; updates: UpdateRun | null; version?: string; servers: Card[] }
 
 export interface Disk { name: string; usedPercent: number; freeBytes: number; totalBytes: number }

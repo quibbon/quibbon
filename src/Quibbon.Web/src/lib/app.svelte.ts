@@ -7,6 +7,8 @@ export const product = document.title;
 export const source = document.querySelector<HTMLMetaElement>('meta[name=source]')?.content ?? '';
 /** The same page is the app on a phone. There one can look, ask, and decide on proposals, and nothing else exists. */
 export const isPhone = document.body.classList.contains('phone');
+/** And the page at the address for clients, where one signs in with a passkey only. */
+export const isEntrance = document.body.classList.contains('client');
 
 export const tabs = { overview: 'Overview', problems: 'Problems', changes: 'Changes', tasks: 'Tasks', watched: 'Watched', messages: 'Messages', safety: 'Safety' } as const;
 export type Tab = keyof typeof tabs;
@@ -79,7 +81,7 @@ function readAddress(fleet: Fleet): Place {
 
 export async function call(path: string, body?: unknown): Promise<Response> {
   const response = await fetch('/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (response.status === 401 && !['/login', '/join'].includes(path) && !path.startsWith('/phone/')) { signOut(); throw new Error('Signed out'); }
+  if (response.status === 401 && !['/login', '/join'].includes(path) && !/^\/(phone|client)\//.test(path)) { signOut(); throw new Error('Signed out'); }
   return response;
 }
 export const on = (server: string, path: string) => `/servers/${encodeURIComponent(server)}${path}`;

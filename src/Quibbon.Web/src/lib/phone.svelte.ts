@@ -1,5 +1,6 @@
 // The app on a phone: signing in and deciding with a passkey, and alerts.
 import { call, message, on, refresh } from './app.svelte.ts';
+import { create, sign, why as whyOn, type Question } from './passkey.ts';
 import { tell } from './talk.svelte.ts';
 
 class Phone {
@@ -10,11 +11,9 @@ class Phone {
   note = $state('');
 }
 export const phone = new Phone();
-export const canSign = typeof PublicKeyCredential !== 'undefined' && 'parseRequestOptionsFromJSON' in PublicKeyCredential;
 export const canAlert = 'PushManager' in window && 'serviceWorker' in navigator;
 
 let code = '', publicKey = '';
-type Question = { ticket: string; options: string };
 
 async function post(path: string, body: object = {}) {
   const response = await call(path, body);
@@ -22,14 +21,7 @@ async function post(path: string, body: object = {}) {
   return response.status === 204 ? null : response.json();
 }
 
-/** Asks the phone to sign the question of the server, after a look at the face, the finger or the code of the screen lock. */
-async function sign(question: Question) {
-  const key = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(JSON.parse(question.options)) }) as PublicKeyCredential;
-  return { ticket: question.ticket, credential: JSON.stringify(key.toJSON()) };
-}
-
-// The browser says the same when somebody cancels and when there is no passkey for this address.
-const why = (e: unknown) => e instanceof Error ? e.name === 'NotAllowedError' ? 'That was cancelled, or this phone has no passkey for this address.' : e.message : String(e);
+const why = (e: unknown) => whyOn(e, 'phone');
 
 /** @returns Whether this was opened to add the phone. */
 export function readCode() {
@@ -47,8 +39,7 @@ export async function signIn() {
       if (response.status === 404) { phone.isAdding = false; throw new Error('This code was used already, or its ten minutes are over. Run add-phone again for a new one.'); }
       if (!response.ok) throw new Error(await message(response));
       const question: Question = await response.json();
-      const key = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(JSON.parse(question.options)) }) as PublicKeyCredential;
-      const added = await call('/phone/add', { code, ticket: question.ticket, credential: JSON.stringify(key.toJSON()) });
+      const added = await call('/phone/add', { code, ...await create(question) });
       if (!added.ok) throw new Error('The phone was not added. Run add-phone again for a new code.');
       phone.isAdding = false;
     } else {

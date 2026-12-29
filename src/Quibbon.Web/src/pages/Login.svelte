@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { call, isPhone, message, noAnswer, product, refresh } from '../lib/app.svelte.ts';
-  import { canSign, phone, signIn } from '../lib/phone.svelte.ts';
+  import { canSign, tooOld } from '../lib/passkey.ts';
+  import { phone, signIn } from '../lib/phone.svelte.ts';
   import { codeIn, roles } from '../lib/roles.ts';
   import type { Role } from '../lib/types.ts';
   type Way = 'token' | 'account' | 'code';
@@ -56,7 +57,7 @@
       <h1>{phone.isAdding ? 'Add this phone' : 'Sign in'}</h1>
       <p class="quiet">{phone.isAdding ? 'The phone creates a passkey and keeps it. From then on, your face, finger or screen lock opens the dashboard.' : 'With the passkey of this phone. A new phone is added on the server with "sudo quibbon add-phone NAME".'}</p>
       <button class="primary" disabled={isBusy || !canSign}>{phone.isAdding ? 'Create a passkey' : 'Sign in'}</button>
-      {#if phone.problem || !canSign}<p class="bad" role="alert">{canSign ? phone.problem : 'This browser is too old for passkeys. Update it, or use another one.'}</p>{/if}
+      {#if phone.problem || !canSign}<p class="bad" role="alert">{canSign ? phone.problem : tooOld}</p>{/if}
     {:else}
       <h1>{way === 'code' ? invited ? `Hello ${invited.name}` : 'Use your code' : server || 'Sign in'}</h1>
       {#if opened && way !== 'code'}<p>This PC cannot reach <b>{opened}</b> itself, so it opens on your hub. {#if way === 'token'}Use the token of <b>{server}</b> here, not the one of {opened}.{:else}Sign in to <b>{server}</b> here.{/if}</p>{/if}

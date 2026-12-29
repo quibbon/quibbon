@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { deviceName } from './passkey.ts';
 import { blocks, pieces } from './prose.ts';
 import { about, canIgnore, forClients, health, percent, since, size, stateOf, times, waits } from './text.ts';
 import { longTime } from './trends.ts';
@@ -20,6 +21,11 @@ test('a silent problem does not wait for a person', () => {
   assert.equal(waits({ ...problem, isSilent: true }), false);
   assert.equal(canIgnore({ ...problem, state: 'investigating' }), false);
   assert.equal(stateOf({ ...problem, state: 'resolved', isIgnored: true }), 'Ignored');
+});
+
+test('a passkey is first called like the device', () => {
+  assert.deepEqual(['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Mozilla/5.0 (X11; Linux x86_64)', ''].map(deviceName),
+    ['iPhone', 'Android phone', 'Windows PC', 'Mac', 'Linux PC', 'My device']);
 });
 
 test('nothing asks a client to act', () => {
