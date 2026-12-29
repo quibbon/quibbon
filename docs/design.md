@@ -305,6 +305,10 @@ limits for each network, TLS only for the right name, the check of the origin, a
 - **Port 443 without a right for it.** On Linux, only root may open a port below 1024. For such an address, `install.sh` and `quibbon restart` write a socket for systemd (`client-port.sh`), which opens this one
   port and passes it to the service. The alternative, the capability `CAP_NET_BIND_SERVICE`, would be good for every low port, and the limit that systemd has for that does not work on every
   distribution. The service keeps its empty set of capabilities, and what it starts does not inherit the socket. When Quibbon stops, the port closes too.
+- **It can share the port with websites.** With `behindPort`, a web server sorts the connections by the name in the first TLS message and passes them on still encrypted, so it holds no key and sees no sign-in.
+  Quibbon then listens on the loopback addresses only. Each connection there begins with the PROXY protocol (`ProxyHeader`), and the address in it counts for the limits, the audit log and the messages. It is
+  read strictly, before anything else, within five seconds and 528 bytes. A connection without it ends without an answer. Programs on this machine could name any address there. That gets them past the
+  limits and into the log under a false address, but not past the passkey. Without `behindPort`, such a header is never read.
 - **You hear of each new passkey** on all channels. The audit log also has the sign-ins.
 
 ## Alerts for clients

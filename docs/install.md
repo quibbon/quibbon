@@ -183,7 +183,8 @@ examples, the address is `care.example.com`. Choose the name well: passkeys belo
    sudo ufw allow 443/tcp
    New-NetFirewallRule -DisplayName quibbon-clients -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow
    ```
-   If a web server on the hub already uses port 443, take another one, such as 5444, here and in the address in step 4. The people of your clients do not have to type it, because it is in their link.
+   If a web server on the hub already uses port 443, [share it](#share-port-443-with-websites), or take another one, such as 5444, here and in the address in step 4. The people of your clients do not
+   have to type it, because it is in their link.
 3. **Certificate.** certbot gets it, and renews it by itself. After each time it copies the files to where Quibbon may read them:
    ```
    sudo apt install certbot
@@ -194,7 +195,7 @@ examples, the address is `care.example.com`. Choose the name well: passkeys belo
    ```json
    "clientAccess": { "url": "https://care.example.com", "certificate": "/etc/quibbon/clients.crt", "key": "/etc/quibbon/clients.key" },
    ```
-   Do not put a web server or another proxy in front. Quibbon answers the callers itself, and counts the attempts of each network.
+   Do not put a web server or another proxy in front, except [in this way](#share-port-443-with-websites). Quibbon answers the callers itself, and counts the attempts of each network.
    When you save, Quibbon checks the settings and restarts. If another program has the port, it names that program and goes on with the settings from before.
 5. **Check.** `sudo quibbon check` tells whether the certificate fits, and whether the address answers on the hub. Then open it on a phone without your Wi-Fi, to see that the firewalls let it through.
 6. **Invite somebody.** Under "People", add a person to a client, and send them the link that appears. It works once, for three days. They open it, create a passkey on their device, and are signed in.
@@ -215,6 +216,51 @@ Good to know:
 - **Who had a password before** needs a new link once, with "Forgotten password" in the same menu.
 - **The audit log** has each sign-in, each passkey that was added or removed, and who switched alerts on or off, with the address it came from.
 - **Before you go back to an older version** of Quibbon, remove `clientAccess` from the settings, because versions that do not know it do not start with it.
+
+### Share port 443 with websites
+
+If nginx on the hub has port 443 for websites, both can use it. nginx looks only at the name that a caller asks for. It passes the connections for `care.example.com` on to Quibbon without opening them, and tells
+it who the caller is. So the certificate, the key and the limits for each network stay with Quibbon.
+
+1. **The module.** nginx needs its `stream` module. On Debian and Ubuntu it is a package of its own: `sudo apt install libnginx-mod-stream`.
+2. **Quibbon.** Do the steps above, with one more setting. Then Quibbon does not open port 443, but only 5444 on 127.0.0.1 and ::1, where nobody from outside reaches it. The `url` stays without a port.
+   Do not open 5444 in a firewall.
+   ```json
+   "clientAccess": { "url": "https://care.example.com", "behindPort": 5444, "certificate": "/etc/quibbon/clients.crt", "key": "/etc/quibbon/clients.key" },
+   ```
+3. **The websites.** In each `server` block that listens on 443, also for IPv6, replace these `listen` lines. The other lines tell the website who its real callers are, and keep 8443 out of its addresses:
+   ```
+   listen 127.0.0.1:8443 ssl proxy_protocol;
+   set_real_ip_from 127.0.0.1;
+   real_ip_header proxy_protocol;
+   port_in_redirect off;
+   ```
+   If an app behind nginx reads the port of the server, as PHP does with `SERVER_PORT`, tell it 443.
+4. **The names.** Add this at the end of `/etc/nginx/nginx.conf`, outside of `http`:
+   ```
+   stream {
+       map $ssl_preread_server_name $behind {
+           care.example.com  127.0.0.1:5444;
+           default           127.0.0.1:8443;
+       }
+       server {
+           listen 443;
+           listen [::]:443;
+           ssl_preread on;
+           preread_timeout 10s;
+           proxy_protocol on;
+           proxy_pass $behind;
+       }
+   }
+   ```
+5. **Check.** Run `sudo nginx -t && sudo systemctl reload nginx`, open one of your websites, and then run `sudo quibbon check`. It tries the port behind nginx, and then the way through nginx.
+
+Good to know:
+
+- **Every connection to 5444 must begin with the PROXY protocol,** version 1 or 2. Without it, Quibbon ends the connection. Without `behindPort`, it never reads one, so nobody from outside can claim another address.
+- **Change every website.** If one keeps its line `listen 443`, `nginx -t` finds no mistake, but nginx goes on with the settings from before, and does not start any more after a restart. Then
+  `/var/log/nginx/error.log` says that the address is already in use.
+- **To go back,** take the `stream` block and the lines in the websites out again, and `behindPort` out of the settings.
 
 ## Choose the AI
 
