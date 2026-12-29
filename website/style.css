@@ -10,6 +10,7 @@
   --quiet: light-dark(#53635d, #9aaaa4);
   --accent: light-dark(#0b6b57, #4fc3a4);
   --on-accent: light-dark(#ffffff, #0b1a16);
+  --soft: light-dark(#e3f1ed, #17332c);
   --rail: light-dark(#0d2b25, #0a1613);
   --rail-text: #e4efeb;
   --rail-line: light-dark(#1f463d, #1b2d28);
@@ -62,11 +63,22 @@ section { padding-block: 5rem; }
 
 .panel { background: var(--panel); border-block: 1px solid var(--line); }
 .wide > h2 + .lead { margin-top: 1rem; max-width: 44rem; }
-.two { display: grid; grid-template-columns: 1fr 1fr; margin-top: 2.5rem; }
-.two > div + div { border-left: 1px solid var(--line); padding-left: 3.5rem; }
-.two > div:first-child { padding-right: 3.5rem; }
-.two p { margin-top: .6rem; }
-.both { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.plans { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); margin-top: 2.5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.plans h3 { grid-column: 1 / -1; padding: .8rem 2rem; border-bottom: 1px solid var(--line); font-size: 1rem; }
+.own, .ours { display: grid; grid-template-rows: auto 1fr; }
+.own h3 { color: var(--quiet); }
+.ours { grid-template-columns: 1fr 1fr; border-left: 1px solid var(--line); }
+.ours h3 { background: var(--soft); color: var(--accent); }
+.plan { display: flex; flex-direction: column; padding: 1.6rem 2rem 2rem; }
+.plan + .plan { border-left: 1px solid var(--line); }
+.plan h4 { margin: 0; font-size: 1.25rem; line-height: 1.4; font-weight: 650; }
+.price { margin-top: .4rem; }
+.price b { font-size: 2.3rem; line-height: 1.2; font-weight: 650; letter-spacing: -.03em; }
+.per { margin-bottom: 1.1rem; color: var(--quiet); font-size: .94rem; }
+.act { margin-top: auto; padding-top: 1.5rem; }
+.act a:not(.button) { display: inline-block; padding-block: .65rem; font-weight: 600; line-height: 1.4; }
+.terms { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.5rem 4rem; margin-top: 2rem; }
+.terms p + p { margin-top: .5rem; }
 
 .forecast { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: 4rem; align-items: center; margin-top: 2.5rem; }
 .forecast p { margin-top: .5rem; }
@@ -105,6 +117,8 @@ mark { background: var(--warn-soft); color: inherit; padding: .1rem .3rem; borde
   header nav { display: none; }
   .hero, .story, .forecast, .questions, .dark .wide { grid-template-columns: minmax(0, 1fr); }
   .hero { gap: 2.75rem; padding-block: 3rem 4rem; }
+  .plans { grid-template-columns: minmax(0, 1fr); }
+  .ours { border-left: 0; border-top: 1px solid var(--line); }
   .forecast { gap: 1.75rem; }
   .story ol { grid-auto-rows: auto; }
   section { padding-block: 4rem; }
@@ -113,12 +127,14 @@ mark { background: var(--warn-soft); color: inherit; padding: .1rem .3rem; borde
   .wide, .text { width: calc(100% - 2rem); }
   .hero { padding-block: 2.25rem 3rem; }
   section { padding-block: 3.25rem; }
-  .after, .two { grid-template-columns: minmax(0, 1fr); }
+  .after, .plans, .terms { grid-template-columns: minmax(0, 1fr); }
   .after { margin-top: 2.5rem; }
   /* The picture above it is already the one of the phone. */
   .after > figure { display: none; }
-  .two > div + div { border-left: 0; border-top: 1px solid var(--line); padding: 1.6rem 0 0; margin-top: 1.6rem; }
-  .two > div:first-child { padding-right: 0; }
+  .own, .ours { display: block; }
+  .ours, .plan + .plan { border-left: 0; border-top: 1px solid var(--line); }
+  .plans h3 { padding-inline: 1.25rem; }
+  .plan { padding: 1.4rem 1.25rem 1.6rem; }
   .watched { columns: 1; margin-top: 2rem; }
   footer span { flex-basis: 100%; }
 }

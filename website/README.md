@@ -28,13 +28,19 @@ The page describes the offer as it should be at launch. On 2026-12-29 these poin
 - [ ] A security test shows that no customer reaches the servers of another.
 - [ ] The hosted hub accepts calls from servers (`acceptCalls`), as the page says.
 - [ ] We really update and back up the hub, and answer by e-mail.
-- [ ] The AI of the hub is chosen, and the agreement with a customer names it.
+- [ ] The AI that we can add is chosen, with its price and monthly limit, and the agreement with a customer names it.
+- [ ] Customers without this option cannot use the AI of the hosted hub. In 0.49.0 every connected server without an AI of its own uses it by default. A server can refuse that
+      (`llm.provider` is `none`), but the hub cannot decide it for one customer or server.
+- [ ] AI use can be limited for each customer and month. In 0.49.0 there is only `hub.maxAnswersPerHour`: one number that counts for every server.
+- [ ] The number of servers of a customer can be limited to the plan: 10 for Pro, 50 for Ultra.
+- [ ] There is a way to pay and to send invoices.
+- [ ] The prices and the words "Prices without tax" are confirmed, also for customers who are not companies.
 - [ ] https://github.com/quibbon/quibbon is public, with the version that customers get.
 - [ ] The limits under "Your server has the last word" still fit the code (`Server.CallAsync`, `Harness.Choose`, `FleetLink.HandleAsync`).
 
 ## Fill in before it goes online
 
-- [ ] The address `hello@quibbon.com` is a placeholder. It is in all three pages, also in the buttons. It must exist and be read.
+- [ ] Check that the mailbox `quibbon@it-tudes.tech` exists and receives mail. The address is in all three pages, also in the buttons.
 - [ ] `legal.html`: `[name]`, `[address]`, `[tax number]`, and what else the law asks for.
 - [ ] `privacy.html`: `[hosting provider]`, what its logs contain and for how long, `[e-mail provider]`, how long messages are kept, `[name]`, `[address]`, and the legal basis,
       rights and authority for complaints.
