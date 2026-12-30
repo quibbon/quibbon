@@ -585,6 +585,9 @@ public sealed class WebsiteSettings
 
     /// <summary>Optional: the service in <c>monitor.services</c> that serves this website.</summary>
     public string Service { get; set; } = "";
+
+    /// <summary>Its name leads to a proxy or load balancer in front of this server. Otherwise another address means that the website is hosted elsewhere.</summary>
+    public bool BehindProxy { get; set; }
 }
 
 public sealed class LlmSettings

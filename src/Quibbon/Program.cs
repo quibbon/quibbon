@@ -211,7 +211,7 @@ DashboardAuth.AddTo(services, identity.Id, token, accounts, new SignIns(Path.Com
 
 services.AddSingleton<IMetricsReader, MetricsReader>();
 services.AddSingleton(new WebsiteChecker(WebsiteChecker.CreateClient()));
-services.AddSingleton<AttackWatch>().AddSingleton<Collector>();
+services.AddSingleton<AttackWatch>().AddSingleton<SitePlaces>().AddSingleton<Collector>();
 services.AddSingleton<IWatchSource>(p => new WatchSources(ServerParts.OpenWatches(p, settings), useHelper ? new RemoteWatches(p.GetRequiredService<HelperClient>()) : p.GetRequiredService<WatchBoard>()));
 var autoBlock = new AutoBlock(Path.Combine(data, "auto-block.json"), TimeProvider.System);
 services.AddSingleton(new ActionModes(Path.Combine(data, "action-modes.json")));
@@ -320,7 +320,7 @@ if (settings.Hub.Enabled)
     services.AddHostedService(p => new ClientCare(p.GetRequiredService<ClientBook>(), p.GetRequiredService<ClientUse>(), p.GetRequiredService<AiKeys>(), p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), p.GetService<ClientAlerts>(), TimeProvider.System, p.GetRequiredService<ILogger<ClientCare>>()));
     services.AddSingleton(p => new Hub(Path.Combine(data, "servers.json"), p.GetRequiredService<LocalServer>(), TimeProvider.System) { Calling = (server, request) => p.GetRequiredService<ClientLog>().Calling(server, request), LetsTeamLook = settings.Hub.ForCustomers ? p.GetRequiredService<ClientBook>().LetsTeamLook : null });
     services.AddKeyedSingleton("fleet", (p, _) => FleetLead.CreateDesk(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredService<ILanguageModel>(), settings.Llm, p.GetServices<INotifier>(), TimeProvider.System, p.GetRequiredService<TokenBook>(),
-        incident => p.GetRequiredService<ClientAi>().ForProblem(OutsideWatch.ServerOf(incident.RuleKey))));
+        incident => p.GetRequiredService<ClientAi>().ForProblem(OutsideWatch.ServerOf(incident.RuleKey)), p.GetRequiredService<RulesFirst>()));
     services.AddSingleton(p => new FleetLead(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredKeyedService<IncidentDesk>("fleet"), LocalServer.DescribeLlm(settings)));
     services.AddHostedService(p => new SharedLlm(p.GetRequiredService<Hub>(), settings.Hub, LocalServer.DescribeLlm(settings), p.GetRequiredService<ClientAi>(), TimeProvider.System, p.GetRequiredService<ILogger<SharedLlm>>()));
     services.AddSingleton(p => new Rollout(p.GetRequiredService<Hub>(), Path.Combine(data, "rollout.json"), p.GetServices<IAnnouncer>(), TimeProvider.System, p.GetRequiredService<ILogger<Rollout>>())).AddHostedService(p => p.GetRequiredService<Rollout>());

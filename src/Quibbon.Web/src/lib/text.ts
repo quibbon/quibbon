@@ -33,7 +33,7 @@ export const isBusy = (i: Problem) => i.state === 'queued' || i.state === 'inves
 export const canIgnore = (i: Problem) => !!i.canIgnore && ['needsYou', 'waitingForApproval', 'verifying'].includes(i.state);
 /** What was over a week ago is only in the way. */
 export const isLately = (i: Problem, now = Date.now()) => now - Date.parse(i.resolvedAt ?? i.openedAt ?? '') < 7 * 24 * 36e5;
-export const stateOf = (i: Problem) => i.state === 'resolved' && i.isQuietNow ? 'The attacker is quiet' : i.state === 'resolved' && i.isIgnored ? 'Ignored' : stateText[i.state];
+export const stateOf = (i: Problem) => i.state === 'resolved' && i.isQuietNow ? 'The attacker is quiet' : i.state === 'resolved' && i.isIgnored ? 'Ignored' : i.state === 'needsYou' && i.mayEndSoon ? 'May come back by itself' : stateText[i.state];
 /** Clients only look, so nothing asks them to act. */
 export const forClients = (text: string) => text.replace('your approval', 'approval').replace(/\b(needs?) you\b/i, '$1 a person');
 export const kindOf = (i: Problem): Kind => waits(i) ? 'warn' : i.state === 'resolved' ? 'good' : 'quiet';

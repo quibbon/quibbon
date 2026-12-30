@@ -3,7 +3,7 @@
 Quibbon can change your server only through actions that the settings file allows. The AI has no access of its own: it reads the results of
 fixed checks and suggests actions from that list. A new installation starts in **dry run**, so it shows what an action would do and changes nothing.
 
-This page describes version 0.52.0. [design.md](design.md) explains how it works inside.
+This page describes version 0.53.0. [design.md](design.md) explains how it works inside.
 
 ## In short
 
@@ -14,6 +14,7 @@ This page describes version 0.52.0. [design.md](design.md) explains how it works
 | Run an action without asking you | no | yes, for some actions, one by one, with the mode `auto` or "Runs by itself" under "Safety" |
 | Block attackers without asking you | no | yes, a switch under "Safety" |
 | Explain known attacks without the AI | yes | yes, a switch under "Safety" |
+| Explain websites that are down without the AI when the cause is clear | yes | yes, a switch under "Safety" |
 | Suggest any command, not only listed actions | no | yes, with `anyCommand`. You approve each one |
 | Open a terminal in the browser | no | yes, on Linux, for people only |
 | Be reached from other machines | no, the dashboard answers on the server itself | yes, with a phone, a hub, the viewer or your own proxy |

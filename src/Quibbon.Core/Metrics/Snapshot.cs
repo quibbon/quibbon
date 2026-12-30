@@ -1,3 +1,8 @@
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using Quibbon.Attacks;
 using Quibbon.History;
 using Quibbon.Platform;
@@ -8,7 +13,22 @@ namespace Quibbon.Metrics;
 public sealed record ServiceStatus(string Name, ServiceState State);
 
 /// <param name="Up">The website answered with a status below 500.</param>
-public sealed record WebsiteStatus(string Name, string Url, bool Up, int? StatusCode, int LatencyMs, string? Error);
+public sealed record WebsiteStatus(string Name, string Url, bool Up, int? StatusCode, int LatencyMs, string? Error)
+{
+    public WebsiteFailure Failure { get; init; }
+
+    /// <summary>Its name leads to another machine than the server that watches it. Null: not known.</summary>
+    public bool? IsElsewhere { get; init; }
+}
+
+/// <summary>Reasons that are certain without looking any further.</summary>
+public enum WebsiteFailure
+{
+    None,
+    NameNotFound,
+    CertificateExpired,
+    CertificateOfAnother,
+}
 
 /// <summary>Everything one monitoring round measured.</summary>
 public sealed record Snapshot(DateTimeOffset At, MachineMetrics Machine, IReadOnlyList<ServiceStatus> Services, IReadOnlyList<WebsiteStatus> Websites)
@@ -24,15 +44,21 @@ public sealed record Snapshot(DateTimeOffset At, MachineMetrics Machine, IReadOn
 }
 
 /// <summary>Takes the measurements. It never involves the LLM, so a healthy server costs nothing.</summary>
-public sealed class Collector(Settings settings, IMetricsReader metrics, IServiceManager services, WebsiteChecker websites, AttackWatch attacks, IWatchSource watches, TimeProvider clock, Trends? trends = null)
+public sealed class Collector(Settings settings, IMetricsReader metrics, IServiceManager services, WebsiteChecker websites, AttackWatch attacks, IWatchSource watches, TimeProvider clock, Trends? trends = null, SitePlaces? places = null)
 {
     public async Task<Snapshot> CollectAsync(CancellationToken cancellation)
     {
         var serviceTasks = settings.Monitor.Services.Select(async name => new ServiceStatus(name, await StateAsync(name, cancellation))).ToList();
-        var websiteTasks = settings.Monitor.Websites.Select(site => websites.CheckAsync(site, cancellation)).ToList();
+        var websiteTasks = settings.Monitor.Websites.Select(site => VisitAsync(site, cancellation)).ToList();
         var report = await WatchesAsync(cancellation);
         var states = (await Task.WhenAll(serviceTasks)).Select(s => s.State == ServiceState.Stopped && report?.Stopped.Contains(s.Name) == true ? s with { State = ServiceState.StoppedOnPurpose } : s).ToList();
         return new Snapshot(clock.GetUtcNow(), metrics.Read(), states, await Task.WhenAll(websiteTasks)) { Attacks = await attacks.LookAsync(cancellation), Watches = report?.Results, Forecasts = trends?.Forecasts ?? [] };
+    }
+
+    private async Task<WebsiteStatus> VisitAsync(WebsiteSettings site, CancellationToken cancellation)
+    {
+        var place = places is null || site.BehindProxy ? Task.FromResult<bool?>(null) : places.IsElsewhereAsync(site.Url, cancellation);
+        return await websites.CheckAsync(site, cancellation) with { IsElsewhere = await place };
     }
 
     private async Task<WatchReport?> WatchesAsync(CancellationToken cancellation)
@@ -63,7 +89,8 @@ public sealed class Collector(Settings settings, IMetricsReader metrics, IServic
 /// <summary>The client refused to go there, which says nothing about the website.</summary>
 public abstract class NotCheckedException(string message) : Exception(message);
 
-public sealed class WebsiteChecker(HttpClient http)
+/// <param name="findsNames">Whether this machine can find names at all. Null: it tries a name that is always there.</param>
+public sealed class WebsiteChecker(HttpClient http, Func<CancellationToken, Task<bool>>? findsNames = null)
 {
     private const int MaxPage = 1024 * 1024;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
@@ -80,6 +107,33 @@ public sealed class WebsiteChecker(HttpClient http)
         var page = new byte[MaxPage];
         var length = await stream.ReadAtLeastAsync(page, MaxPage, throwOnEndOfStream: false, cancellation);
         return System.Text.Encoding.UTF8.GetString(page, 0, length).Contains(text, StringComparison.Ordinal);
+    }
+
+    private async Task<WebsiteFailure> FailureOfAsync(Exception error, CancellationToken cancellation)
+    {
+        for (var e = error; e is not null; e = e.InnerException)
+        {
+            if (e is AuthenticationException && e.Message.Contains(nameof(X509ChainStatusFlags.NotTimeValid), StringComparison.Ordinal)) return WebsiteFailure.CertificateExpired;
+            if (e is AuthenticationException && e.Message.Contains(nameof(SslPolicyErrors.RemoteCertificateNameMismatch), StringComparison.Ordinal)) return WebsiteFailure.CertificateOfAnother;
+            // Without internet access, a machine finds no name at all.
+            if (e is SocketException { SocketErrorCode: SocketError.HostNotFound or SocketError.NoData }) return await (findsNames ?? FindsNamesAsync)(cancellation) ? WebsiteFailure.NameNotFound : WebsiteFailure.None;
+        }
+
+        return WebsiteFailure.None;
+    }
+
+    private static async Task<bool> FindsNamesAsync(CancellationToken cancellation)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            return (await Dns.GetHostAddressesAsync("one.one.one.one", limit.Token)).Length > 0;
+        }
+        catch (Exception e) when (e is SocketException || e is OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     /// <exception cref="NotCheckedException">See there.</exception>
@@ -103,7 +157,7 @@ public sealed class WebsiteChecker(HttpClient http)
         }
         catch (HttpRequestException e) when (e.InnerException is not NotCheckedException)
         {
-            return new WebsiteStatus(site.Name, site.Url, false, null, Elapsed(), e.InnerException?.Message ?? e.Message);
+            return new WebsiteStatus(site.Name, site.Url, false, null, Elapsed(), e.InnerException?.Message ?? e.Message) { Failure = await FailureOfAsync(e, cancellation) };
         }
         catch (HttpRequestException e)
         {

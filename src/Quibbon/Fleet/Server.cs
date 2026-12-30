@@ -108,6 +108,9 @@ public enum ServerOperation
     /// <summary>Explain attacks without the LLM when the attacker surely got nothing, or not. The text is on or off.</summary>
     SwitchRulesFirst,
 
+    /// <summary>The same for websites that are down.</summary>
+    SwitchWebsiteRules,
+
     /// <summary>The name of an action. The text is ask, auto or off.</summary>
     ChooseMode,
 
@@ -186,6 +189,9 @@ public sealed record OpenIncident(string Id, string Title, IncidentState State, 
     public bool IsSilent { get; init; }
 
     public bool CanBeSilent { get; init; }
+
+    /// <summary>A website that is down, and the AI looks only if it stays so for some minutes.</summary>
+    public bool MayEndSoon { get; init; }
 
     /// <summary>With <see cref="IsSilent"/>: it is part of the daily summary.</summary>
     public bool IsCollected { get; init; }
@@ -317,7 +323,7 @@ internal static class DeskOperations
     /// <summary>For the list on the dashboard.</summary>
     public static object List(IncidentStore store, AlertSwitches? switches = null) =>
         // Automation runs that found nothing are reached through their automation.
-        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, i.IdentifiedBy, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, IsCollected = switches?.IsCollected(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !switches.IsCollected(key) });
+        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, i.IdentifiedBy, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, i.MayEndSoon, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, IsCollected = switches?.IsCollected(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !switches.IsCollected(key) });
 }
 
 /// <summary>The server this Quibbon looks after.</summary>
@@ -448,6 +454,10 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
                 case ServerOperation.SwitchRulesFirst:
                     if (rulesFirst is null || request.Text is not (On or Off)) return ServerResponse.BadRequest;
                     rulesFirst.Switch(request.Text == On);
+                    return ServerResponse.Done;
+                case ServerOperation.SwitchWebsiteRules:
+                    if (rulesFirst is null || request.Text is not (On or Off)) return ServerResponse.BadRequest;
+                    rulesFirst.SwitchForWebsites(request.Text == On);
                     return ServerResponse.Done;
                 case ServerOperation.ChooseMode:
                     return ChooseMode(request);
@@ -745,7 +755,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
         var machine = latest.Current?.Machine;
         return new ServerSummary(Environment.MachineName, OperatingSystem.IsWindows() ? "Windows" : "Linux", harness.DryRun,
             machine?.CpuPercent ?? 0, machine?.MemoryPercent ?? 0, machine?.Disks.Select(d => d.UsedPercent).DefaultIfEmpty().Max() ?? 0, latest.Overview, settings.AlertsItself, settings.Fleet.Access == "manage",
-            store.All.Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Take(50).Select(i => new OpenIncident(i.Id, i.Title, i.State, i.Diagnosis is { } d ? $"{d.Summary} Cause: {d.Cause}" : "") { IsSilent = _switches.IsSilent(i.RuleKey), CanBeSilent = i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !_switches.IsCollected(key), IsCollected = _switches.IsCollected(i.RuleKey), OpenedAt = i.OpenedAt, IdentifiedBy = i.IdentifiedBy }).ToList(),
+            store.All.Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Take(50).Select(i => new OpenIncident(i.Id, i.Title, i.State, i.Diagnosis is { } d ? $"{d.Summary} Cause: {d.Cause}" : "") { IsSilent = _switches.IsSilent(i.RuleKey), CanBeSilent = i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !_switches.IsCollected(key), IsCollected = _switches.IsCollected(i.RuleKey), OpenedAt = i.OpenedAt, IdentifiedBy = i.IdentifiedBy, MayEndSoon = i.MayEndSoon }).ToList(),
             probes.All.Select(p => new Offer(p.Name, p.Description, p.Parameters)).ToList(),
             harness.Available.Where(a => !IsClosedToHub(a.Name)).Select(a => new Offer(a.Name, a.Description, a.Parameters)).ToList())
         {
@@ -756,7 +766,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
             // One with proposals is among the open incidents.
             Reports = [.. new[] { latest.Restart, latest.News }.OfType<AutomationReport>(), .. store.All.Where(i => i is { Automation: not null, State: IncidentState.Answered, Proposals.IsEmpty: true, Diagnosis: not null } && (i.Reports || !i.IsQuiet)).Take(5)
                 .Select(i => new AutomationReport(i.Title, i.Entries.First(e => e.Kind == EntryKind.Diagnosis).At, i.Diagnosis!.Summary, i.IsQuiet))],
-            Websites = settings.Monitor.Websites.Select(w => new Site(w.Name, w.Url, w.DownMinutes, latest.Current?.Websites.FirstOrDefault(s => s.Name == w.Name)?.Up)).ToList(),
+            Websites = settings.Monitor.Websites.Select(w => (Set: w, Now: latest.Current?.Websites.FirstOrDefault(s => s.Name == w.Name))).Select(w => new Site(w.Set.Name, w.Set.Url, w.Set.DownMinutes, w.Now?.Up) { IsElsewhere = w.Now?.IsElsewhere }).ToList(),
         };
     }
 
@@ -811,6 +821,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
             BlockingProblem = WhyNotBlocking(settings, firewall),
             BlocksByItself = autoBlock?.IsOn,
             RulesFirst = rulesFirst?.IsOn,
+            WebsiteRules = rulesFirst?.IsOnForWebsites,
             // It is meant to work but does not.
             IsBlockingBroken = settings.Harness.Firewall.Enabled && firewall?.Problem is not null,
             Changes = undoable.Select(c => new { c.Id, c.Title, c.At }),

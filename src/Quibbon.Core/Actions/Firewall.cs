@@ -93,7 +93,12 @@ public sealed class NeverBlock
         "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
     ];
 
+    private static readonly List<IPNetwork> Private = [.. BuiltIn.Select(IPNetwork.Parse)];
+
     private readonly List<IPNetwork> _networks;
+
+    /// <summary>Not an address on the internet.</summary>
+    public static bool IsPrivate(IPAddress address) => Private.Exists(n => n.Contains(address));
 
     public NeverBlock(IEnumerable<string> extra) => _networks = BuiltIn.Concat(extra).Select(Parse).ToList();
 
@@ -116,7 +121,8 @@ public sealed class NeverBlock
         return address.ToNetwork();
     }
 
-    private static IEnumerable<IPAddress> OwnAddresses() =>
+    /// <summary>Those of this server.</summary>
+    public static IEnumerable<IPAddress> OwnAddresses() =>
         System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address);
 }
 

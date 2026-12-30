@@ -156,10 +156,18 @@ internal sealed class FleetHarness(Hub hub, HubPart part) : IHarness
 public sealed class FleetLead(Hub hub, IncidentStore store, IncidentDesk desk, string llm) : IServer
 {
     /// <summary>What the investigations of a hub consist of.</summary>
-    public static IncidentDesk CreateDesk(Hub hub, IncidentStore store, Llm.ILanguageModel model, LlmSettings llm, IEnumerable<INotifier> notifiers, TimeProvider clock, Llm.TokenBook? tokens = null, Func<Incident, Llm.ILanguageModel?>? modelFor = null)
+    public static IncidentDesk CreateDesk(Hub hub, IncidentStore store, Llm.ILanguageModel model, LlmSettings llm, IEnumerable<INotifier> notifiers, TimeProvider clock, Llm.TokenBook? tokens = null, Func<Incident, Llm.ILanguageModel?>? modelFor = null, Attacks.RulesFirst? rulesFirst = null)
     {
         var all = ScopeOf(hub, HubPart.OfClient(hub, ""));
-        return new IncidentDesk(store, all.Probes, new FirstChecks(new Settings()), all.Harness, model, llm, notifiers, clock, all.Subject, tokens: tokens, modelFor: modelFor, scopeOf: incident => ScopeOf(hub, HubPart.Of(hub, incident)));
+        return new IncidentDesk(store, all.Probes, new FirstChecks(new Settings(), key => FirstChecksOf(hub, key)), all.Harness, model, llm, notifiers, clock, all.Subject, tokens: tokens, modelFor: modelFor, scopeOf: incident => ScopeOf(hub, HubPart.Of(hub, incident)), rulesFirst: rulesFirst);
+    }
+
+    /// <summary>What an investigation of a website begins with, as far as its server has it.</summary>
+    private static List<(string, Dictionary<string, string>)> FirstChecksOf(Hub hub, string key)
+    {
+        var server = OutsideWatch.ServerOf(key);
+        var offers = hub.Find(server) is { IsOnline: true, Summary: { } summary } ? summary.Checks : [];
+        return new[] { RecentChangesProbe.CheckName, HistoryProbe.CheckName, PortsProbe.CheckName }.Where(c => offers.Any(o => o.Name == c)).Select(c => (c, new Dictionary<string, string> { [FleetOffers.ServerParameter] = server })).ToList();
     }
 
     private static Scope ScopeOf(Hub hub, HubPart part) => new(

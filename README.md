@@ -300,6 +300,17 @@ The AI is asked when somebody signed in from the address, when a website answere
 the same time, and when you ask it something about the attack. A website that answers every address with the same page is recognised by the size of the answers. You hear at once when a file like `/.env`
 may have been given away. Under "Safety", "Explain known attacks without the AI" switches this off for one server.
 
+**Most outages of websites need no AI either.** You hear of an outage as early as before, and then fixed rules look first:
+
+- They recognise a website that is hosted elsewhere, a name that cannot be found, a wrong or expired certificate, and a stopped service, if `service` of the website names it.
+- If the website is back within 5 minutes, they write how long it was down and how often in 7 days.
+- If the AI explained the same error of the same website in the last 7 days, they show that again. The AI looks anew after 30 minutes.
+- Otherwise the AI looks after 5 minutes, and gives at most 5 answers. It does not wait where an action may run without asking, and you can ask it at any time.
+
+A website counts as hosted elsewhere when its name leads to an address that this server does not have. Private addresses and those of Cloudflare do not count. If another proxy or a load
+balancer stands in front of the server, set `"behindProxy": true` for the website in `monitor.websites`. Under "Safety", "Explain websites that are down without the AI when the cause is clear" switches
+all of this off. For what a hub sees from outside, the switch of the hub counts.
+
 When several addresses of one provider take turns, block their range: "Block the range" on the alert, or the action `block_range`, for at most 256 addresses
 (a /24, or a /64 for IPv6). It always asks you, whatever its mode, because other people may use addresses of that range too. It is refused when a
 protected address is in it: private networks, the server itself and what is in `harness.firewall.neverBlock`. Put your own address there if it does not change.

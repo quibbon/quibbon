@@ -6,7 +6,11 @@ namespace Quibbon.Fleet;
 
 /// <summary>A website of a server.</summary>
 /// <param name="IsUp">Whether it works on the server itself. Null: not known yet.</param>
-public sealed record Site(string Name, string Url, double DownMinutes, bool? IsUp);
+public sealed record Site(string Name, string Url, double DownMinutes, bool? IsUp)
+{
+    /// <summary>The server says that the name of the website leads to another machine.</summary>
+    public bool? IsElsewhere { get; init; }
+}
 
 /// <summary>How the hub sees a website of a server.</summary>
 /// <param name="IsUp">Null: it cannot be checked from here, and the note says why.</param>
@@ -86,7 +90,7 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
         if (site.Url.Length > 2000 || !Uri.TryCreate(site.Url, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https") || url.UserInfo.Length > 0) return new Visit(member, site, null, "Its address cannot be used from here.");
         try
         {
-            return new Visit(member, site, await _checker.CheckAsync(new WebsiteSettings { Name = $"{member.Name}/{Text.OneLine(site.Name, 100)}", Url = site.Url }, cancellation));
+            return new Visit(member, site, await _checker.CheckAsync(new WebsiteSettings { Name = $"{member.Name}/{Text.OneLine(site.Name, 100)}", Url = site.Url }, cancellation) with { IsElsewhere = site.IsElsewhere });
         }
         catch (NotPublicException e)
         {
@@ -112,7 +116,8 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
     {
         Title = $"Website {Text.OneLine(visit.Site.Name, 100)} of {visit.Member.Name} is down for visitors",
         Details = $"{Text.OneLine(visit.Site.Url, 300)} does not work from the network of the hub: {Reason(visit.Status!)}. "
-            + (visit.Site.IsUp == true ? $"On the server {visit.Member.Name} itself it works, so the cause is probably on the way: a firewall, DNS, the certificate, or the network of the provider."
+            + (visit.Site.IsElsewhere == true ? $"It is hosted elsewhere. {visit.Member.Name} only watches it."
+                : visit.Site.IsUp == true ? $"On the server {visit.Member.Name} itself it works, so the cause is probably on the way: a firewall, DNS, the certificate, or the network of the provider."
                 : $"The server {visit.Member.Name} has not reported whether it works there."),
     };
 }

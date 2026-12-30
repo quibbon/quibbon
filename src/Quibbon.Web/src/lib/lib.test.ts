@@ -23,6 +23,7 @@ test('a silent problem does not wait for a person', () => {
   assert.equal(waits({ ...problem, isSilent: true }), false);
   assert.equal(canIgnore({ ...problem, state: 'investigating' }), false);
   assert.equal(stateOf({ ...problem, state: 'resolved', isIgnored: true }), 'Ignored');
+  assert.equal(stateOf({ ...problem, mayEndSoon: true }), 'May come back by itself');
 });
 
 test('a passkey is first called after where it was made', () => {

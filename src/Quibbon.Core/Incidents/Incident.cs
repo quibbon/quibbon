@@ -155,13 +155,24 @@ public sealed record Incident(string Id, string? RuleKey, string Title, DateTime
     /// <summary>The rules know what it is, so the LLM is only asked when a person wants that.</summary>
     public KnownAttack? Known { get; init; }
 
+    /// <summary>For a website that is down: the error, to recognise the same outage.</summary>
+    public string? Symptom { get; init; }
+
+    /// <summary>When the LLM is asked, if the problem is still there. Until then it may end by itself.</summary>
+    public DateTimeOffset? AskAiAt { get; init; }
+
+    public bool MayEndSoon => AskAiAt is not null && Diagnosis is null;
+
+    /// <summary>What the rules say about it, in place of the LLM.</summary>
+    public Diagnosis? ByRules { get; init; }
+
     /// <summary>It was blocked by itself, before anybody looked at it.</summary>
     public bool IsBlockedAtOnce { get; init; }
 
     /// <summary>Null: no problem, but a question or a task.</summary>
     public IdentifiedBy? IdentifiedBy => RuleKey is null ? null
         : Tokens is { Answers: > 0 } ? Incidents.IdentifiedBy.Ai
-        : Known is not null || IsBlockedAtOnce || RuleKey.StartsWith(IncidentDesk.NewerImage, StringComparison.Ordinal) ? Incidents.IdentifiedBy.Rules
+        : Known is not null || ByRules is not null || IsBlockedAtOnce || RuleKey.StartsWith(IncidentDesk.NewerImage, StringComparison.Ordinal) ? Incidents.IdentifiedBy.Rules
         : Diagnosis is not null ? Incidents.IdentifiedBy.Ai
         // Before 0.52.0, nothing else said that it was blocked at once.
         : Entries.Any(e => e.Kind == EntryKind.Note && e.Text.StartsWith(IncidentDesk.BlockedAtOnce, StringComparison.Ordinal)) ? Incidents.IdentifiedBy.Rules

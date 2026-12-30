@@ -30,11 +30,13 @@ public class OutsideTests
     private ScriptedModel _model = null!;
     private IncidentDesk _desk = null!;
     private OutsideWatch _watch = null!;
+    private Attacks.RulesFirst? _rulesFirst;
     private bool _online;
 
     [SetUp]
     public void SetUp()
     {
+        _rulesFirst = null;
         (_folder, _web, _notifier, _online, _clock.Now) = (new TempFolder(), new Web(), new FakeNotifier(), true, new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
         _hub = new Hub(Path.Combine(_folder.Path, "servers.json"), null, _clock);
         Start();
@@ -52,7 +54,7 @@ public class OutsideTests
     {
         _store = new IncidentStore(Path.Combine(_folder.Path, "fleet.json"));
         _model = new ScriptedModel(Diagnosis);
-        _desk = FleetLead.CreateDesk(_hub, _store, _model, new LlmSettings(), [_notifier], _clock);
+        _desk = FleetLead.CreateDesk(_hub, _store, _model, new LlmSettings(), [_notifier], _clock, rulesFirst: _rulesFirst);
         _watch = new OutsideWatch(_hub, _store, _desk, new HttpClient(_web, disposeHandler: false), _ => Task.FromResult(_online), _clock, NullLogger<OutsideWatch>.Instance);
     }
 
@@ -115,6 +117,48 @@ public class OutsideTests
         await VisitAsync(1);
         Assert.That(_store.All.Single().State, Is.EqualTo(IncidentState.Resolved));
         Assert.That(_notifier.Sent.Select(s => s.Headline), Is.EqualTo(new[] { "New problem", "Diagnosis", "Resolved" }));
+    }
+
+    /// <summary>What one website really did on two days: it did not answer for some minutes, four times, and was back each time.</summary>
+    [TestCase(true, 0)]
+    [TestCase(null, 1)]
+    public async Task Four_outages_that_ended_by_themselves_cost_little(bool? isElsewhere, int answers)
+    {
+        _rulesFirst = new Attacks.RulesFirst(null);
+        _watch.Dispose();
+        Start();
+        OnlineServer("web1", Shop() with { IsElsewhere = isElsewhere });
+        foreach (var minutes in new[] { 4, 11, 4, 6 })
+        {
+            _web.Sites["shop.example"] = () => throw new HttpRequestException("x", new IOException("No answer"));
+            for (var i = 0; i < minutes; i++)
+            {
+                await VisitAsync(1);
+                foreach (var due in _store.All.Where(o => o.State == IncidentState.Queued).ToList()) await _desk.InvestigateAsync(due.Id, default);
+            }
+
+            _web.Sites["shop.example"] = Good;
+            await VisitAsync(300);
+        }
+
+        Assert.That(_store.All.Select(i => i.State), Is.EqualTo(Enumerable.Repeat(IncidentState.Resolved, 4)));
+        Assert.That(_model.Requests, Has.Count.EqualTo(answers));
+        Assert.That(_store.All.All(i => i.Diagnosis is not null));
+        Assert.That(_notifier.Sent.Count(s => s.Headline == "New problem"), Is.EqualTo(4));
+        Assert.That(_store.All[0].Entries[0].Text, isElsewhere == true ? Does.Contain("hosted elsewhere").And.Not.Contain("firewall") : Does.Contain("a firewall"));
+    }
+
+    [Test]
+    public async Task An_investigation_begins_with_what_the_server_of_the_website_has()
+    {
+        var web = OnlineServer("web1", Shop());
+        web.Summary = web.Summary! with { Checks = [new Offer("recent_changes", "x", []), new Offer("history", "x", [])] };
+        _web.Sites["shop.example"] = Refused;
+        await VisitAsync(5);
+        await _desk.InvestigateAsync(_store.All.Single().Id, default);
+        var checks = _store.All.Single().Entries.Where(e => e.Kind is EntryKind.Check or EntryKind.Rejected).Select(e => e.Title).ToList();
+        Assert.That(checks.Where(c => c.Contains("web1", StringComparison.Ordinal) && !c.StartsWith("overview", StringComparison.Ordinal)).Count(), Is.EqualTo(2), string.Join(" | ", checks));
+        Assert.That(_store.All.Single().Entries.Any(e => e.Text.Contains("is missing", StringComparison.Ordinal)), Is.False);
     }
 
     [Test]

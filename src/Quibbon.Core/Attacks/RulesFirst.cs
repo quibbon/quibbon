@@ -3,29 +3,43 @@ using Quibbon.Platform;
 
 namespace Quibbon.Attacks;
 
-/// <summary>Whether attackers who surely got nothing are explained by the rules, without the LLM. On until somebody switches it off for this server.</summary>
+/// <summary>What the rules explain without the LLM: attackers who surely got nothing, and websites that are down. Each is on until somebody switches it off for this server.</summary>
 /// <param name="path">Null: nothing is kept.</param>
 public sealed class RulesFirst(string? path)
 {
-    private sealed record Kept(bool IsOn);
+    private sealed record Kept(bool IsOn, bool ForWebsites = true);
 
     private readonly Lock _lock = new();
-    private bool _isOn = path is null || OwnFile.Read<Kept>(path) is not { IsOn: false };
+    private Kept _kept = path is null ? new Kept(true) : OwnFile.Read<Kept>(path) ?? new Kept(true);
 
     public bool IsOn
     {
         get
         {
-            lock (_lock) return _isOn;
+            lock (_lock) return _kept.IsOn;
         }
     }
 
-    public void Switch(bool on)
+    /// <summary>Also whether the LLM waits a while for a website to come back.</summary>
+    public bool IsOnForWebsites
+    {
+        get
+        {
+            lock (_lock) return _kept.ForWebsites;
+        }
+    }
+
+    public void Switch(bool on) => Keep(k => k with { IsOn = on });
+
+    public void SwitchForWebsites(bool on) => Keep(k => k with { ForWebsites = on });
+
+    private void Keep(Func<Kept, Kept> change)
     {
         lock (_lock)
         {
-            if (path is not null) OwnFile.Write(path, new Kept(on));
-            _isOn = on;
+            var kept = change(_kept);
+            if (path is not null) OwnFile.Write(path, kept);
+            _kept = kept;
         }
     }
 }

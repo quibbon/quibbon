@@ -18,6 +18,12 @@ public sealed record Problem(string Key, string Title, string Details)
 
     /// <summary>Not null: an attack that the rules can explain without the LLM.</summary>
     public KnownAttack? Known { get; init; }
+
+    /// <summary>Not null: a website is down. The same error has the same text.</summary>
+    public string? Symptom { get; init; }
+
+    /// <summary>With <see cref="Symptom"/>: the reason, if the rules can name it.</summary>
+    public KnownOutage? Outage { get; init; }
 }
 
 public sealed record RuleChanges(IReadOnlyList<Problem> Opened, IReadOnlyList<string> ClosedKeys);
@@ -39,6 +45,7 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
 
     private readonly Dictionary<string, DateTimeOffset> _since = [];
     private readonly HashSet<string> _open = [];
+    private Dictionary<string, Problem> _now = [];
 
     /// <summary>Since when a container with an open problem runs again.</summary>
     private readonly Dictionary<string, DateTimeOffset> _runsSince = [];
@@ -49,11 +56,15 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
 
     public bool IsOpen(string key) => _open.Contains(key);
 
+    /// <summary>What the last round found for this rule, which can be another reason than when the problem opened. Null: nothing, or an attack.</summary>
+    public Problem? Now(string key) => _now.GetValueOrDefault(key);
+
     public RuleChanges Evaluate(Snapshot snapshot)
     {
         while (_attacks.TryPeek(out var oldest) && snapshot.At - oldest >= TimeSpan.FromHours(1)) _attacks.Dequeue();
         var conditions = Conditions(snapshot).ToList();
-        var keys = conditions.Select(c => c.Problem.Key).ToHashSet();
+        _now = conditions.DistinctBy(c => c.Problem.Key).ToDictionary(c => c.Problem.Key, c => c.Problem);
+        var keys = _now.Keys.ToHashSet();
         // What cannot be read now may still be so, and its time goes on.
         bool IsUnknownWatch(string key) => key.StartsWith(WatchResult.KeyPrefix, StringComparison.Ordinal) && (snapshot.Watches is null || snapshot.Watches.Any(w => !w.IsKnown && w.Owns(key)));
         foreach (var gone in _since.Keys.Where(k => !keys.Contains(k) && !IsUnknownWatch(k)).ToList()) _since.Remove(gone);
@@ -117,7 +128,11 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
             var mayActAlone = !settings.IsAddedWebsite(site.Name);
             if (!site.Up)
                 yield return (new Problem($"website-down:{site.Name}", $"Website {site.Name} is down",
-                    $"{(site.StatusCode is null ? $"{site.Url} does not answer: {site.Error}." : site.Error is { } wrong ? $"{site.Url} answers, but not as it should. {wrong}" : $"{site.Url} answers with status {site.StatusCode}.")}") { MayActAlone = mayActAlone }, TimeSpan.FromMinutes(rule.DownMinutes));
+                    $"{(site.StatusCode is null ? $"{site.Url} does not answer: {site.Error}." : site.Error is { } wrong ? $"{site.Url} answers, but not as it should. {wrong}" : $"{site.Url} answers with status {site.StatusCode}.")}")
+                {
+                    MayActAlone = mayActAlone, Symptom = $"{site.StatusCode} {site.Error}".Trim(),
+                    Outage = KnownOutage.Of(site, snapshot.Services.Any(s => s.Name == rule.Service && s.State is ServiceState.Stopped or ServiceState.NotFound) ? rule.Service : null),
+                }, TimeSpan.FromMinutes(rule.DownMinutes));
             else if (rule.SlowMs > 0 && site.LatencyMs > rule.SlowMs)
                 yield return (new Problem($"website-slow:{site.Name}", $"Website {site.Name} is slow",
                     $"{site.Url} took {site.LatencyMs} ms to answer; the limit is {rule.SlowMs} ms.") { MayActAlone = mayActAlone }, TimeSpan.FromMinutes(rule.SlowMinutes));

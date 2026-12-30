@@ -9,13 +9,14 @@ namespace Quibbon.Probes;
 /// The checks that obviously belong to a problem. Code runs them before the LLM is asked anything, so it starts from the right
 /// evidence. That saves steps with every model, and small local ones often do not find the way there by themselves.
 /// </summary>
-public sealed class FirstChecks(Settings settings)
+/// <param name="instead">On a hub, which knows nothing of the settings of its servers: the checks for a problem.</param>
+public sealed class FirstChecks(Settings settings, Func<string, IReadOnlyList<(string Check, Dictionary<string, string> Arguments)>>? instead = null)
 {
     /// <summary>Problems that come with time or from outside, not from a change on the server.</summary>
     private static readonly string[] NotFromChanges = ["attack", "watch:security", "watch:updates", "watch:reboot", "watch:restore", "watch:certificate", "watch:disk-health", IncidentDesk.NewerImage];
 
     public IReadOnlyList<(string Check, Dictionary<string, string> Arguments)> For(string ruleKey) =>
-        settings.Monitor.Changes.Enabled && !NotFromChanges.Any(k => ruleKey.StartsWith(k, StringComparison.Ordinal)) ? [.. Of(ruleKey), (RecentChangesProbe.CheckName, [])] : Of(ruleKey);
+        instead is not null ? instead(ruleKey) : settings.Monitor.Changes.Enabled && !NotFromChanges.Any(k => ruleKey.StartsWith(k, StringComparison.Ordinal)) ? [.. Of(ruleKey), (RecentChangesProbe.CheckName, [])] : Of(ruleKey);
 
     private IReadOnlyList<(string Check, Dictionary<string, string> Arguments)> Of(string ruleKey)
     {

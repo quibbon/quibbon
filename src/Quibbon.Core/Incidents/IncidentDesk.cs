@@ -33,7 +33,7 @@ public sealed record Scope(ProbeCatalog Probes, IHarness Harness, Func<string>? 
 /// <param name="modelFor">Another LLM for some incidents, or null for the usual one.</param>
 /// <param name="memory">Without one, every problem is new.</param>
 /// <param name="scopeOf">What some incidents have instead, or null for the usual.</param>
-public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null, Func<Incident, ILanguageModel?>? modelFor = null, Func<Incident, Scope?>? scopeOf = null, RulesFirst? rulesFirst = null)
+public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null, Func<Incident, ILanguageModel?>? modelFor = null, Func<Incident, Scope?>? scopeOf = null, RulesFirst? rulesFirst = null)
 {
     private Scope ScopeOf(Incident incident) => scopeOf?.Invoke(incident) ?? new Scope(probes, harness, subject);
 
@@ -55,7 +55,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     public void Apply(RuleChanges changes, RuleEngine rules, string overview = "")
     {
         foreach (var key in changes.ClosedKeys)
-            if (store.FindOpen(key) is { } gone && Resolve(gone.Id, "The problem is gone.") is { } resolved)
+            if (store.FindOpen(key) is { } gone && Resolve(EndShort(gone), "The problem is gone.") is { } resolved)
             {
                 memory?.Learn(resolved, clock.GetUtcNow());
                 Notify(resolved, "Resolved");
@@ -67,9 +67,15 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         {
             var isBlocked = problem.IsClearAttack && BlocksByItself;
             var known = isBlocked || rulesFirst?.IsOn != false ? problem.Known : null;
+            if (IsForRules(problem))
+            {
+                OpenOutage(problem, overview);
+                continue;
+            }
+
             var needsNoLlm = known is not null || NeedsNoLlm(problem.Key);
             var allowed = !isBlocked && (needsNoLlm || TakeInvestigation());
-            var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone, Known = known, IsBlockedAtOnce = isBlocked };
+            var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone, Known = known, IsBlockedAtOnce = isBlocked, Symptom = problem.Symptom };
             if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when the problem was found", overview));
             if (isBlocked)
                 incident = (incident with { State = IncidentState.NeedsYou, Diagnosis = known?.Explain() }).With(Note($"{BlockedAtOnce} It is blocked without asking you or the AI, because automatic blocking is on."));
@@ -80,6 +86,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
             if (allowed) (needsNoLlm ? _plain : _queue).Writer.TryWrite(incident.Id);
         }
 
+        FollowOutages(rules);
         foreach (var waiting in store.All.Where(i => i is { State: IncidentState.Verifying, RuleKey: not null } && clock.GetUtcNow() - i.ActedAt > VerifyFor && rules.IsOpen(i.RuleKey)))
             if (store.TryUpdate(waiting.Id, i => i.State != IncidentState.Verifying ? null : (i.Judge(helped: false) with { State = IncidentState.NeedsYou }).With(Note("The action ran, but the problem is still there."))) is { } failed)
                 Notify(failed, "Still not fixed");
@@ -136,7 +143,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     public bool Say(string id, string message)
     {
         var updated = store.TryUpdate(id, i => i.State is IncidentState.Queued or IncidentState.Investigating ? null
-            : (i.ExpirePending() with { State = IncidentState.Queued, MayActAlone = false }).With(new Entry(clock.GetUtcNow(), EntryKind.Person, "", Text.Clean(message).Trim())));
+            : (i.ExpirePending() with { State = IncidentState.Queued, MayActAlone = false, AskAiAt = null }).With(new Entry(clock.GetUtcNow(), EntryKind.Person, "", Text.Clean(message).Trim())));
         return updated is not null && _queue.Writer.TryWrite(id);
     }
 
@@ -202,7 +209,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     }
 
     public Incident? Resolve(string id, string note) => store.TryUpdate(id, i => i.State == IncidentState.Resolved ? null
-        : (WasFixed(i) ? i.Judge(helped: true) : i).ExpirePending() with { State = IncidentState.Resolved, ResolvedAt = clock.GetUtcNow(), Entries = i.Entries.Add(Note(note)) });
+        : (WasFixed(i) ? i.Judge(helped: true) : i).ExpirePending() with { State = IncidentState.Resolved, ResolvedAt = clock.GetUtcNow(), AskAiAt = null, Entries = i.Entries.Add(Note(note)) });
 
     /// <summary>A person does not want to see it any more. An action or an investigation that is running is not interrupted.</summary>
     public bool Ignore(string id, string by) => Close(id, $"{by} ignores this. You are told again only if it goes away and comes back.", quiet: false);
@@ -257,7 +264,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         i.State is not (IncidentState.NeedsYou or IncidentState.WaitingForApproval or IncidentState.Verifying) || i.Proposals.Any(p => p.State == ProposalState.Running) ? null
             : i.ExpirePending().With(Note(note)) with
             {
-                State = i.RuleKey is null ? IncidentState.Answered : IncidentState.Resolved, ResolvedAt = clock.GetUtcNow(), IsIgnored = i.RuleKey is not null, IsQuietNow = quiet, WaitsForLlm = false,
+                State = i.RuleKey is null ? IncidentState.Answered : IncidentState.Resolved, ResolvedAt = clock.GetUtcNow(), IsIgnored = i.RuleKey is not null, IsQuietNow = quiet, WaitsForLlm = false, AskAiAt = null,
             }) is not null;
 
     /// <summary>It ended so soon after an action that this was the reason.</summary>
@@ -314,7 +321,8 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         }
 
         if (incident is not null) incident = await OfferToAcceptAsync(incident, cancellation);
-        if (incident is { Diagnosis: null }) incident = await OfferRememberedAsync(incident, cancellation);
+        // What helped after the earlier explanation may help again.
+        if (incident is { Diagnosis: null } or { ByRules: not null, AskAiAt: not null }) incident = await OfferRememberedAsync(incident, cancellation);
         if (incident is null) return; // Resolved in the meantime.
 
         // Only a rule, or an automation that is allowed to, may lead to an action without a person. The answer to a question waits.
@@ -433,6 +441,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     {
         if (store.Find(id) is not { } about) return null;
         if (about is { Known: { } attack, Diagnosis: null } && !about.Entries.Any(e => e.Kind == EntryKind.Person)) return await ExplainAsync(about, attack, cancellation);
+        if (about is { ByRules: { } said, Diagnosis: null } && !about.Entries.Any(e => e.Kind == EntryKind.Person)) return Explain(about, said);
         // For all of the investigation, also when a person joins it later.
         var scope = ScopeOf(about);
         var (checks, actions) = (scope.Probes.All, scope.Harness.Available);
@@ -453,7 +462,8 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         if (!askLlm) throw new LlmAwayException();
 
         var told = new HashSet<string>(StringComparer.Ordinal);
-        for (var left = settings.MaxSteps; left > 0; left--)
+        var most = StepsFor(about);
+        for (var left = most; left > 0; left--)
         {
             if (store.Find(id) is not { State: IncidentState.Investigating } incident) return null;
             var mustConclude = left == 1 || circling;
@@ -512,7 +522,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                     .With(new Entry(clock.GetUtcNow(), EntryKind.Diagnosis, "", diagnosis.Describe()))));
         }
 
-        throw new LlmException($"The model gave no diagnosis within {settings.MaxSteps} steps.");
+        throw new LlmException($"The model gave no diagnosis within {most} steps.");
     }
 
     /// <summary>The facts of a routine. After a restart of Quibbon, those that are there already are not collected again.</summary>
@@ -646,7 +656,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                 }));
             if (IsStuck(incident)) _queue.Writer.TryWrite(incident.Id);
             if (incident.State is IncidentState.Queued or IncidentState.Investigating && store.TryUpdate(incident.Id, i => i with { State = IncidentState.Queued }) is not null)
-                (incident is { Known: not null, Diagnosis: null } ? _plain : _queue).Writer.TryWrite(incident.Id);
+                (incident is { Known: not null, Diagnosis: null } or { ByRules: not null, Diagnosis: null } ? _plain : _queue).Writer.TryWrite(incident.Id);
         }
     }
 

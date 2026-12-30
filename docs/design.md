@@ -73,6 +73,9 @@ a problem like any other: it opens an incident.
 
 - **The rules explain what is known** (`KnownAttack`, `RulesFirst`): no login from the address succeeded, and every suspicious request failed. The desk writes the
   explanation from fixed sentences and plans `block_address` or `block_range` through the harness, so the same checks count as for the LLM. No text of a stranger is in it.
+- **Websites that are down** get the same treatment (`KnownOutage`, `Outages`): the rules name a reason that is certain, or the incident waits (`AskAiAt`) before the LLM is asked. Each round of
+  the rules looks again, so a reason that shows later is used, and one that is gone starts the wait. `SitePlaces` compares the addresses of the name with those of the server and says nothing
+  when they prove nothing. It looks once an hour, so the answer is there before the outage. The server tells the hub, which visits websites itself.
 - **Everything else goes to the LLM**, also a known attack while a website, the CPU or the memory has a problem, and one with many denied requests (401, 403), because the log
   does not say whether a login page let somebody in.
 - **An answer to a scanner** has a key of its own (`attack:answered:`), so it is a new problem with a message, also when the attack was known before. This counts only for

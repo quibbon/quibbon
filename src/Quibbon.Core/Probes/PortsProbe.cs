@@ -11,7 +11,9 @@ public sealed partial class PortsProbe(IProcessRunner runner) : IProbe
 {
     private static readonly TimeSpan Quick = TimeSpan.FromSeconds(10);
 
-    public string Name => "ports";
+    public const string CheckName = "ports";
+
+    public string Name => CheckName;
     public string Description => "The TCP ports this server listens on, with the program behind each, and how many connections are open per state. Shows what holds a port that another program needs.";
     public IReadOnlyList<Parameter> Parameters => [];
 

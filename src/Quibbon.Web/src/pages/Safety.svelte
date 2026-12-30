@@ -17,6 +17,7 @@
       await act(card.name, `/actions/${encodeURIComponent(a.name)}/mode`, mode);
   }
   const switchRules = () => act(card.name, '/rules-first', state.rulesFirst ? 'off' : 'on');
+  const switchWebsites = () => act(card.name, '/website-rules', state.websiteRules ? 'off' : 'on');
   // Off until somebody switches it on, because it happens without a person.
   async function switchBlocking() {
     if (isOn || await ask('Block clear attackers without asking you?', `On ${labelOf(card)}, each is blocked for 24 hours. That is who fails 20 logins in a day, or tries at least 5 known weak spots of websites and gets none. You can unblock each here.`, 'Switch it on'))
@@ -38,4 +39,7 @@
 {#if state.rulesFirst != null}<section class="card"><header><h2>Attacks and the AI</h2></header><div class="body">
   <label class="choice"><input type="checkbox" role="switch" checked={state.rulesFirst} disabled={!mayManage(card)} onclick={e => { e.preventDefault(); switchRules(); }}><span>Explain known attacks without the AI</span></label>
   <p class="quiet">Known is who got nothing: every login failed, and so did every suspicious request to a website. Fixed rules explain such an attack and suggest whom to block. The AI still looks at everything else, and at every attack while a website, the CPU or the memory has a problem.</p></div></section>{/if}
+{#if state.websiteRules != null}<section class="card"><header><h2>Websites and the AI</h2></header><div class="body">
+  <label class="choice"><input type="checkbox" role="switch" checked={state.websiteRules} disabled={!mayManage(card)} onclick={e => { e.preventDefault(); switchWebsites(); }}><span>Explain websites that are down without the AI when the cause is clear</span></label>
+  <p class="quiet">Fixed rules recognise a website that is hosted elsewhere, a name that cannot be found, a wrong or expired certificate, and a service that has stopped. Otherwise the AI looks if the website is still down after 5 minutes, or after 30 minutes if it explained the same outage in the last 7 days. It does not wait where an action may run without asking. You get the message as early as before.</p></div></section>{/if}
 {#if card.name !== 'local' && !isPhone && app.isAdmin}<section class="card"><header><h2>Connection to the hub</h2></header><div class="body"><p class="quiet">After you remove it, this hub no longer watches the server.</p><div class="row"><Act kind="" run={() => removeServer(card.name)}>Remove from the hub</Act></div></div></section>{/if}

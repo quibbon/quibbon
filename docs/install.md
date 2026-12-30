@@ -549,6 +549,10 @@ had an older Quibbon than the hub for an hour.
 
 ## Update
 
+**From a version before 0.53.0:** if a proxy or load balancer other than Cloudflare stands in front of a server with its own public address, set `"behindProxy": true` for its websites in `monitor.websites`. Otherwise Quibbon
+says that they are hosted elsewhere when they are down. Rules now look first at a website that is down, and the AI only if it stays down for 5 minutes. To have the AI look at once as before, switch off
+"Explain websites that are down without the AI when the cause is clear" under "Safety". Update the servers of a hub too, because each server tells the hub which websites are hosted elsewhere.
+
 **From a version before 0.52.0:** nothing to do. Rules now explain attacks in which the attacker got nothing, so they use no tokens. To have the AI look at each of them as before,
 switch off "Explain known attacks without the AI" under "Safety". Each problem says whether rules or the AI identified it. The count begins with the problems that are still in the list.
 

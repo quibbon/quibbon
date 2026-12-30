@@ -177,7 +177,8 @@ public sealed partial class Memory
                 fixes = fixes.Add(new TriedFix(tried.Action, tried.Arguments.ToImmutableDictionary(), Text.Truncate(tried.Preview, 500), (before?.Helped ?? 0) + (helped ? 1 : 0), (before?.Failed ?? 0) + (helped ? 0 : 1), helped, now));
             }
 
-            var cause = ended.Diagnosis is { } diagnosis ? Text.OneLine(diagnosis.Cause.Length > 0 ? diagnosis.Cause : diagnosis.Summary, 400) : known?.Cause ?? "";
+            // That it was short says nothing about the cause.
+            var cause = ended.Diagnosis is { } diagnosis && !(ended.ByRules is not null && diagnosis.Cause.Length == 0) ? Text.OneLine(diagnosis.Cause.Length > 0 ? diagnosis.Cause : diagnosis.Summary, 400) : known?.Cause ?? "";
             var lesson = new Lesson(ended.RuleKey!, ended.Title, (known?.Times ?? 0) + 1, (known?.Unaided ?? 0) + (ended.Proposals.Any(p => p.Helped == true) ? 0 : 1), known?.FirstAt ?? ended.OpenedAt, now, cause)
             {
                 Fixes = fixes.Count > MostFixes ? fixes.RemoveRange(0, fixes.Count - MostFixes) : fixes,
