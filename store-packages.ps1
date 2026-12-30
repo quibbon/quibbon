@@ -2,11 +2,15 @@
 .SYNOPSIS
 Moves the packages of a version from the folder publish to a folder outside of git, and lets "latest" point to the newest one.
 .DESCRIPTION
-After building:    .\store-packages.ps1 0.50.1
+After building:           .\store-packages.ps1 0.50.1
+To delete old versions:   .\store-packages.ps1 -Keep 3
 Each version gets its own folder there. "latest" is a link to the unpacked package for Windows of the newest version, so that
 latest\view.cmd always opens that one. A version that lies there already is never replaced by a different build.
 .PARAMETER Version
 The version whose packages are in the folder publish. Without it, only the link is set again.
+.PARAMETER Keep
+How many of the newest versions stay. It shows the older ones and asks before it deletes them. Keep the version that runs on your
+servers, and the one before it as the way back.
 .PARAMETER From
 Where the packages are now.
 .PARAMETER To
@@ -15,6 +19,7 @@ The folder for all packages. Without it, quibbon-packages beside this repository
 #Requires -Version 7.4
 param(
     [Parameter(Position = 0)][ValidatePattern('^\d+\.\d+\.\d+$')][string] $Version,
+    [ValidateRange(1, 1000)][int] $Keep,
     [string] $From = (Join-Path $PSScriptRoot 'publish'),
     [string] $To = (Join-Path $PSScriptRoot '../quibbon-packages')
 )
@@ -63,3 +68,15 @@ if ($old) {
 # A junction, because a symbolic link needs an administrator.
 New-Item -ItemType Junction -Path $link -Target $newest | Out-Null
 Write-Host "latest is $newest"
+
+if ($Keep) {
+    # Only folders named like a version, and never the one that the link needs.
+    $old = @(Get-ChildItem $To -Directory | Where-Object Name -Match '^\d+\.\d+\.\d+$' | Sort-Object { [version]$_.Name } -Descending |
+        Select-Object -Skip $Keep | Where-Object FullName -NE (Split-Path $newest))
+    if (-not $old) { Write-Host "There are no more than $Keep versions, so nothing to delete."; return }
+    $size = ($old | Get-ChildItem -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB
+    Write-Host ("Older than the newest {0}: {1} ({2:N0} MB)" -f $Keep, ($old.Name -join ', '), $size)
+    if ((Read-Host 'Delete them for good? [y/N]') -notin 'y', 'yes') { Write-Host 'Nothing was deleted.'; return }
+    $old | Remove-Item -Recurse -Force
+    Write-Host "Deleted $($old.Name -join ', ')."
+}
