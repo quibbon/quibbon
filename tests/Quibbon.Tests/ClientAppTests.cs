@@ -26,7 +26,7 @@ namespace Quibbon.Tests;
 public partial class FleetTests
 {
     private const string CareHost = "care.example.test";
-    private static readonly string[] ForStrangers = ["/api/client/invited", "/api/client/join", "/api/client/ask", "/api/client/sign-in"];
+    private static readonly string[] ForStrangers = ["/api/client/invited", "/api/client/join", "/api/client/ask", "/api/client/sign-in", "/api/client/device", "/api/client/device/join", "/api/client/server"];
 
     private readonly PushReceiver _pushes = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _logged = new();
@@ -71,6 +71,7 @@ public partial class FleetTests
         await File.WriteAllTextAsync(key, pair.ExportPkcs8PrivateKeyPem());
         var port = LinkTests.FreePort();
         var settings = new Settings { Hub = { Enabled = true }, ClientAccess = { Url = behind ? $"https://{CareHost}" : $"https://{CareHost}:{port}", BehindPort = behind ? port : 0, Certificate = certificate, Key = key } };
+        if (_approvals.Length > 0) settings.ClientAccess.ApprovalPage = _approvals;
         return new Care(url, hub, miller, jones, await OpenAsync(settings), settings, port);
     }
 
@@ -393,8 +394,16 @@ public partial class FleetTests
         using var stranger = new Visitor(care.Port);
         var routes = care.App.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => $"{m} /{e.RoutePattern.RawText!.Trim('/')}")).Where(r => r.Contains("/api/", StringComparison.Ordinal)).ToList();
-        string[] ofServers = ["GET /api/servers/{server}/state", "GET /api/servers/{server}/trends", "GET /api/servers/{server}/timeline", "GET /api/servers/{server}/incidents/{id}", "POST /api/servers/{server}/incidents", "POST /api/servers/{server}/incidents/{id}/messages"];
+        string[] ofServers = ["GET /api/servers/{server}/state", "GET /api/servers/{server}/trends", "GET /api/servers/{server}/timeline", "GET /api/servers/{server}/incidents/{id}", "POST /api/servers/{server}/incidents", "POST /api/servers/{server}/incidents/{id}/messages",
+            .. new[] { "confirm", "approve", "decline" }.Select(d => $"POST /api/servers/{{server}}/incidents/{{id}}/proposals/{{proposal}}/{d}")];
+        // For servers that belong to the client alone. What each role may do there has its own test.
+        List<string> orders = [];
+        Dashboard.MapOrders((pattern, _) => orders.Add($"POST /api/servers/{{server}}/signed{pattern}"));
+        Assert.That(orders, Is.Unique.And.None.Contains("terminal").And.None.Contains("update"));
+        ofServers = [.. ofServers, .. orders];
         string[] own = ["POST /api/logout", "GET /api/servers", "GET /api/me/log", "GET /api/me/passkeys", "POST /api/me/passkeys/ask", "POST /api/me/passkeys/confirm", "POST /api/me/passkeys/add", "POST /api/me/passkeys/{id}/remove",
+            "GET /api/me/passkeys/keys", "GET /api/team", "POST /api/team", "POST /api/team/ask", "POST /api/team/list", "POST /api/team/servers", "GET /api/team/servers/{code}",
+            "POST /api/me/passkeys/device", "GET /api/me/passkeys/device/{code}", "POST /api/me/passkeys/device/{code}/end",
             "GET /api/me/alerts", "POST /api/me/alerts/mail", "POST /api/me/alerts/browser", "POST /api/me/alerts/browser/is", "POST /api/me/alerts/browser/ask", "POST /api/me/alerts/browser/off", "POST /api/me/alerts/test",
             // The only one that changes something for the whole client.
             "POST /api/me/ai-key/ask", "POST /api/me/ai-key", "POST /api/me/ai-key/remove"];
@@ -402,7 +411,7 @@ public partial class FleetTests
 
         async Task<(HttpStatusCode Status, string Text)> TryAsync(Visitor who, string route, string server)
         {
-            var (method, path) = (route.Split(' ')[0], route.Split(' ')[1].Replace("{server}", server, StringComparison.Ordinal).Replace("{id}", "i1", StringComparison.Ordinal));
+            var (method, path) = (route.Split(' ')[0], route.Split(' ')[1].Replace("{server}", server, StringComparison.Ordinal).Replace("{id}", "i1", StringComparison.Ordinal).Replace("{proposal}", "p1", StringComparison.Ordinal).Replace("{name}", "x", StringComparison.Ordinal).Replace("{key}", "x", StringComparison.Ordinal).Replace("{address}", "192.0.2.1", StringComparison.Ordinal));
             using var response = method == "GET" ? await who.GetAsync(path) : await who.PostAsync(path, new { text = "law-files" });
             return (response.StatusCode, await response.Content.ReadAsStringAsync());
         }

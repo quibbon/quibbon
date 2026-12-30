@@ -1,7 +1,7 @@
 <script lang="ts">
   // One problem: the answer first, what to do about it at its side, and below everything that was found on the way.
-  import { act, ignore } from '../lib/act.ts';
-  import { app, call, isManaged, isPhone, link, mayAct, message, nameOf, noAnswer, on, product, refresh } from '../lib/app.svelte.ts';
+  import { act, decide, ignore } from '../lib/act.ts';
+  import { app, call, cardOf, isManaged, isPhone, link, mayAct, message, nameOf, noAnswer, on, product, refresh, signs, whose } from '../lib/app.svelte.ts';
   import { ask, open, tell } from '../lib/talk.svelte.ts';
   import { about, canIgnore, count, isBusy, kindOf, stateOf, time } from '../lib/text.ts';
   import type { Entry, Proposal } from '../lib/types.ts';
@@ -24,7 +24,7 @@
     if (!incident || !may || isPhone) return [];
     return [
       ...(incident.ruleKey && isHere && app.state?.memory ? [{ text: 'Add a note for the AI', icon: 'file' as const, run: () => open(AddNote, { server: of, incident }) }] : []),
-      ...(known?.canBeSilent && app.isAdmin ? [{ text: known.isSilent ? 'Send messages again' : 'No messages about this', icon: 'talk' as const, run: () => act(of, `/alerts/${incident.id}`, known.isSilent ? 'on' : 'off') }] : []),
+      ...(known?.canBeSilent && (signs(of) ? app.me?.isOwner : app.isAdmin) ? [{ text: known.isSilent ? 'Send messages again' : 'No messages about this', icon: 'talk' as const, run: () => act(of, `/alerts/${incident.id}`, known.isSilent ? 'on' : 'off') }] : []),
       ...(known && canIgnore({ ...known, state: incident.state }) ? [{ text: 'Ignore', icon: 'off' as const, run: () => ignore(of, [known]) }] : []),
     ];
   });
@@ -40,9 +40,8 @@
 
   const said: Record<string, string> = { running: 'Running…', succeeded: 'Done', failed: 'Failed', declined: 'Declined' };
   const pending = $derived(incident?.proposals.filter(p => p.state === 'pending') ?? []), done = $derived(incident?.proposals.filter(p => p.state !== 'pending' && p.state !== 'expired') ?? []);
-  const decide = (p: Proposal, how: string) => act(of, `${base}/proposals/${encodeURIComponent(p.id)}/${how}`);
   /** Why this person cannot approve it here, or nothing. */
-  const reasonOf = (p: Proposal) => !isManaged(of) ? 'Waits for approval on the server itself.' : !may ? 'Waits for an operator or an administrator. Your account may only look.'
+  const reasonOf = (p: Proposal) => app.isClient ? p.effect ? '' : p.whyNot ?? 'The people who look after your servers decide on this.' : cardOf(of)?.signs ? 'Waits for one of the people whom this server knows, with their passkey.' : !isManaged(of) ? 'Waits for approval on the server itself.' : !may ? 'Waits for an operator or an administrator. Your account may only look.'
     : p.action !== 'run_command' ? '' : isPhone ? 'The AI wrote this command, so it can only be approved on a computer.' : app.isAdmin ? '' : 'The AI wrote this command, so only an administrator may approve it.';
   const steps = $derived(incident?.diagnosis?.steps ?? []);
   // The last answer is shown at the top already.
@@ -75,7 +74,7 @@
 </script>
 {#if !incident || !now}<p class="quiet" role="status">Loading…</p>{:else}
   <div class="head">
-    <div><h1>{incident.title}</h1><div class="about"><Chip kind={kindOf(now)} text={app.say(stateOf(now))} /><a href={of === 'fleet' ? link('fleet') : link(of)}>{nameOf(of)}</a>{#if incident.openedAt}<span>opened {time(incident.openedAt)}</span>{/if}{#if incident.resolvedAt}<span>ended {time(incident.resolvedAt)}</span>{/if}{#if known?.isSilent}<span>no messages about this</span>{/if}</div></div>
+    <div><h1>{incident.title}</h1><div class="about"><Chip kind={kindOf(now)} text={app.say(stateOf(now))} /><a href={of === 'fleet' ? link('fleet') : link(of)}>{of === 'fleet' && incident.isProblem === false ? whose(incident.client) : nameOf(of)}</a>{#if incident.openedAt}<span>opened {time(incident.openedAt)}</span>{/if}{#if incident.resolvedAt}<span>ended {time(incident.resolvedAt)}</span>{/if}{#if known?.isSilent}<span>no messages about this</span>{/if}</div></div>
     {#if actions.length > 0}<Menu kind="" label="More for this problem" text="More" items={actions} />{/if}
   </div>
   {#if notBlocking}<p class="notice inside"><Icon name="alert" />{notBlocking}</p>{:else if block}<p class="good">{block.address} is blocked until {time(block.until)}. "Safety" ends that.</p>{/if}
@@ -92,9 +91,9 @@
     <aside class="side-by" aria-label="What you can do">
       {#each pending as p (p.id)}
         <section class={['card fix', !reasonOf(p) && 'pending']}><header><Icon name="shield" />Proposed fix</header><div class="body">
-          <p class="preview break">{p.preview}</p>{#if p.estimate}<p class="quiet">{p.estimate}</p>{/if}<Prose text={p.reason} />
-          {#if reasonOf(p)}<p class="quiet">{reasonOf(p)}</p>{/if}
-          {#if may}<div class="row">{#if !reasonOf(p)}<Act kind="primary" busy="Starting…" run={() => decide(p, 'approve')}><Icon name="check" />Approve and run</Act>{/if}<Act kind="" run={() => decide(p, 'decline')}>Decline</Act></div>{/if}</div></section>
+          <p class="preview break">{p.preview}</p>{#if p.estimate}<p class="quiet">{p.estimate}</p>{/if}{#if p.effect}<p>{p.effect}</p>{/if}{#if app.isClient && reasonOf(p)}<p><b>You cannot approve this.</b> {reasonOf(p)}</p>{/if}<Prose text={p.reason} />
+          {#if !app.isClient && reasonOf(p)}<p class="quiet">{reasonOf(p)}</p>{/if}
+          {#if may || p.effect}<div class="row">{#if !reasonOf(p)}<Act kind="primary" busy="Starting…" run={() => decide(of, app.at.incident, incident!.title, p, 'approve')}><Icon name="check" />{p.effect ? 'Approve' : 'Approve and run'}</Act>{/if}<Act kind="" run={() => decide(of, app.at.incident, incident!.title, p, 'decline')}>Decline</Act></div>{/if}</div></section>
       {/each}
       {#if done.length > 0}<section class="card"><header><h2>What was proposed</h2></header><div class="body"><ul class="items">{#each done as p (p.id)}<li><div><p class="break"><b>{p.preview}</b></p>
         <p class={p.state === 'succeeded' ? 'good' : p.state === 'failed' ? 'bad' : 'quiet'}>{said[p.state] ?? p.state}{p.result ? `: ${p.result}` : ''}</p>

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Quibbon.Actions;
 using Quibbon.Fleet;
 using Quibbon.Incidents;
 
@@ -40,6 +41,8 @@ public sealed class ClientLog(string folder, Hub hub, TimeProvider clock, ILogge
     {
         ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Check, ServerOperation.Ask, ServerOperation.Say, ServerOperation.Plan, ServerOperation.NextQuestion, ServerOperation.Answer,
         ServerOperation.LookAround, ServerOperation.ShowJob, ServerOperation.SearchMemory, ServerOperation.ExportMemory, ServerOperation.Timeline, ServerOperation.Trends, ServerOperation.Week, ServerOperation.AttackDay,
+        // The hub passes on what an owner signed. That is in the log since the signature.
+        ServerOperation.People,
     };
 
     private readonly Lock _lock = new();
@@ -143,12 +146,26 @@ public sealed class ClientLog(string folder, Hub hub, TimeProvider clock, ILogge
     {
         // Whose server it was when somebody decided, and not after the action.
         if (hub.ClientOf(server) is not { Length: > 0 } client || WordsFor(request) is not { } words) return null;
+        var label = hub.LabelOf(server);
         return async response =>
         {
             if (!response.IsOk && response.Status != ServerResponse.Lost) return;
-            if (request.Operation is ServerOperation.Approve or ServerOperation.Decline) words += await DescribeAsync(server, client, request);
-            Write(client, AccountPages.Who(request.By), response.IsOk ? words : $"{words} (the server did not answer, so it may not have happened)", isTeam: true, server);
+            if (request.Operation is ServerOperation.Approve or ServerOperation.Decline) words += await DescribeAsync(label, client, request);
+            if (request.Operation == ServerOperation.Approve && response.IsOk) words = $"{words.TrimEnd('.')}. {(HasWorked(response) ? "It worked." : "It did not work.")}";
+            Write(client, AccountPages.Who(request.By), response.IsOk ? words : $"{words} (the server did not answer, so it may not have happened)", isTeam: !request.IsOfClient, label);
         };
+    }
+
+    private static bool HasWorked(ServerResponse response)
+    {
+        try
+        {
+            return response.Read<ActionResult>().Succeeded;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>What was approved or declined. The order has only its number.</summary>

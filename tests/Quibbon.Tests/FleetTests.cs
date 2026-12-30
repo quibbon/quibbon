@@ -30,7 +30,7 @@ public partial class FleetTests
     private AiKeys? _keys;
 
     [SetUp]
-    public void SetUp() => (_folder, _running, _accounts, _clients, _use, _keys, _clock.Now) = (new TempFolder(), [], null, null, null, null, new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
+    public void SetUp() => (_folder, _running, _accounts, _clients, _use, _keys, _lists, _care, _approvals, _clock.Now) = (new TempFolder(), [], null, null, null, null, null, null, "", new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
 
     [TearDown]
     public async Task TearDown()
@@ -68,7 +68,7 @@ public partial class FleetTests
         var services = new FakeServices();
         Directory.CreateDirectory(Path.Combine(_folder.Path, name));
         var audit = new AuditLog(Path.Combine(_folder.Path, name, "audit.jsonl"), _clock);
-        var harness = new Harness([new RestartServiceAction(settings, services), new AnyCommandAction(settings.Harness.AnyCommand, new FreeRunner(new FakeRunner()))], settings.Harness, audit, _clock);
+        var harness = new Harness([new RestartServiceAction(settings, services), new AnyCommandAction(settings.Harness.AnyCommand, new FreeRunner(new FakeRunner()))], settings.Harness, audit, _clock, new ActionModes(Path.Combine(_folder.Path, name, "modes.json")));
         var probes = new ProbeCatalog([new ServiceProbe(settings, services, new FakeRunner())]);
         var store = new IncidentStore(Path.Combine(_folder.Path, name, "incidents.json"));
         if (waiting.Length > 0) store.Add(new Incident("i1", null, "A question", _clock.Now, "x") { State = IncidentState.WaitingForApproval, Proposals = [.. waiting] });
@@ -76,8 +76,12 @@ public partial class FleetTests
         var latest = new LatestSnapshot();
         latest.Set(new Snapshot(_clock.Now, new MachineMetrics(12, 100, 50, [new DiskUsage("/", 100, 25)], 0, 0), [], []));
         var blocks = new BlockList(new FakeFirewall(), Path.Combine(_folder.Path, name, "blocks.json"), audit, _clock);
-        return (new LocalServer(settings, latest, store, desk, probes, harness, blocks, new AutomationSchedule([], _ => null, _clock)), services, settings);
+        var watched = _canWatch ? new WatchedKeeper(settings, new WatchedList(settings, Path.Combine(_folder.Path, name, "watched.json")), services, _ => Task.FromResult(new FoundHere([service], [], service, [])), (_, _) => { }, (_, _) => Task.FromResult<string?>(null)) : null;
+        return (new LocalServer(settings, latest, store, desk, probes, harness, blocks, new AutomationSchedule([], _ => null, _clock), watched: watched, websites: _canWatch ? new WebsiteChecker(new HttpClient()) : null), services, settings);
     }
+
+    /// <summary>Whether what a <see cref="Machine"/> watches can be changed.</summary>
+    private bool _canWatch;
 
     private Hub NewHub(LocalServer? local = null) => new(Path.Combine(_folder.Path, "servers.json"), local, _clock);
 
@@ -96,10 +100,11 @@ public partial class FleetTests
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders().AddProvider(new Logged(_logged)).SetMinimumLevel(LogLevel.Debug);
-        builder.Services.AddSingleton(hub).AddSingleton(Clients).AddSingleton(Use).AddSingleton(Keys).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
+        builder.Services.AddSingleton(hub).AddSingleton(Clients).AddSingleton(Use).AddSingleton(Keys).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true, AcceptCalls = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
             .AddSingleton(new StatusPages(Path.Combine(_folder.Path, "status.json"), (_, _) => true, () => [("web1", "shop-intern")], _clock, NullLogger<StatusPages>.Instance))
             .AddSingleton(new Rollout(hub, Path.Combine(_folder.Path, "rollout.json"), [], _clock, NullLogger<Rollout>.Instance));
         if (terminals is not null) builder.Services.AddSingleton(terminals);
+        if (_approvals.Length > 0) builder.Services.AddSingleton(Lists).AddSingleton(new ServerCodes(_clock)).AddSingleton(CareFor(hub));
         builder.Services.AddSingleton<IAnnouncer>(_announced).AddSingleton(new AuditLog(Path.Combine(_folder.Path, "requests.jsonl"), _clock));
         builder.Services.AddSingleton(new Weekly(local, hub, true, Path.Combine(_folder.Path, "weekly.json"), [], _clock, NullLogger<Weekly>.Instance));
         DashboardAuth.AddTo(builder.Services, Key("hub").Id, DashboardToken, Accounts);

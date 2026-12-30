@@ -2,6 +2,7 @@ using System.Text.Json;
 using Quibbon.Actions;
 using Quibbon.Attacks;
 using Quibbon.History;
+using Quibbon.Owners;
 using Quibbon.Platform;
 using Quibbon.Probes;
 using Quibbon.Security;
@@ -148,6 +149,22 @@ public sealed class RemoteChanges(HelperClient helper) : IChanges
 
     public async Task<bool> UndoAsync(string id, string by, CancellationToken cancellation) =>
         (await helper.SendAsync(new HelperRequest(HelperOperation.Undo, "", id) { By = by }, cancellation)).Succeeded;
+}
+
+/// <summary>The helper knows the owners and checks what they signed.</summary>
+public sealed class RemoteOwners(HelperClient helper) : IOwners
+{
+    public async Task<string> AskAsync(CancellationToken cancellation) => (await helper.SendAsync(new HelperRequest(HelperOperation.AskOwner, ""), cancellation)).Text;
+
+    public async Task<string> CheckAsync(Statement statement, OwnerSignature signature, CancellationToken cancellation) =>
+        (await helper.SendAsync(new HelperRequest(HelperOperation.CheckOwner, "") { Statement = statement, Signature = signature }, cancellation)).Text;
+
+    public async Task<PeopleNow> PeopleAsync(CancellationToken cancellation) => Of(await helper.SendAsync(new HelperRequest(HelperOperation.People, ""), cancellation));
+
+    public async Task<int> ChangePeopleAsync(SignedPeople people, CancellationToken cancellation) =>
+        Of(await helper.SendAsync(new HelperRequest(HelperOperation.ChangePeople, "") { People = people }, cancellation)).Version;
+
+    private static PeopleNow Of(HelperResponse response) => response.People ?? throw new HelperException("The helper did not say who may sign.");
 }
 
 /// <summary>The helper decides whether there is a terminal, and for whom.</summary>

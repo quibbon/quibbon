@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; --line: light-dark(#c9d1da, #3b4654); --main: light-dark(#0b6b62, #4fc3b5); --warn: light-dark(#8a4b00, #ffc069); }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem; }
+h1 { font-size: 1.4rem; line-height: 1.3; }
+pre { margin: 1rem 0; padding: .75rem; border: 1px solid var(--line); border-radius: .5rem; font: 15px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Letters that are written from right to left stay in the order in which the server has them. */
+#text span, #machine { unicode-bidi: bidi-override; direction: ltr; }
+#text span { display: block; overflow: clip; }
+#text.numbered { counter-reset: line; }
+#text.numbered span { position: relative; padding-left: 3rem; counter-increment: line; }
+#text.numbered span::before { content: counter(line); position: absolute; left: 0; width: 2.25rem; text-align: right; opacity: .6; }
+ul { margin: 1rem 0; padding: 0; list-style: none; }
+li { padding: .75rem 0; border-top: 1px solid var(--line); }
+code { display: block; font: 1.1rem/1.6 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.choice { display: flex; gap: .6rem; margin: .75rem 0; font-weight: 400; }
+.choice input { flex: none; width: 1.2rem; height: 1.2rem; margin: .15rem 0 0; }
+.quiet { font-size: .9rem; opacity: .75; }
+#server { overflow-wrap: anywhere; }
+.warning { color: var(--warn); font-weight: 600; }
+label { display: block; font-weight: 600; }
+input { box-sizing: border-box; width: 100%; margin-top: .25rem; padding: .6rem; font: inherit; border: 1px solid var(--line); border-radius: .5rem; }
+.buttons { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
+button { min-height: 2.75rem; padding: .5rem 1rem; font: inherit; border: 1px solid var(--line); border-radius: .5rem; cursor: pointer; }
+button.main { background: var(--main); border-color: var(--main); color: light-dark(#fff, #06201d); font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+[hidden] { display: none; }

@@ -157,13 +157,8 @@ public abstract class Entrance(Settings settings, EntranceAccess access, Entranc
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return Task.CompletedTask;
             };
-            o.Events.OnValidatePrincipal = context =>
-            {
-                // Who was removed is out at once, whatever the cookie says, and the role is the one of now.
-                if (Current(context.Principal!) is not { } current) context.RejectPrincipal();
-                else context.ReplacePrincipal(current);
-                return Task.CompletedTask;
-            };
+            // Who was removed is out at once, whatever the cookie says, and the role is the one of now.
+            new SignIns(Path.Combine(dataPath, kind.KeyFolder.Replace("-keys", "-sign-ins.json", StringComparison.Ordinal)), clock).Guard(o, Current);
         });
         services.AddAuthorization();
         services.AddRateLimiter(o =>

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Quibbon.Actions;
 using Quibbon.Alerts;
 using Quibbon.Fleet;
 using Quibbon.Incidents;
@@ -23,7 +24,7 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
     private const int MostWaiting = 50, MostTests = 3, MostAtOnce = 4, LongestId = 64;
 
     /// <summary>A server that comes and goes is offline only once in this time.</summary>
-    private static readonly TimeSpan BetweenOutages = TimeSpan.FromMinutes(30), Hour = TimeSpan.FromHours(1), TestTime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan BetweenOutages = TimeSpan.FromMinutes(30), Hour = TimeSpan.FromHours(1), TestTime = TimeSpan.FromMinutes(10), Patience = TimeSpan.FromSeconds(10);
 
     private const string ByMail = "mail", ByPush = "push";
 
@@ -106,15 +107,15 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
 
     private Seen Compare(string client, Member member, List<ClientMessage> news)
     {
-        var (now, peer) = (clock.GetUtcNow(), member.Peer?.Id ?? "");
-        void Add(ClientNews what, DateTimeOffset at, string title = "", string incident = "") => news.Add(new ClientMessage(what, client, member.Name, peer, title, incident, at));
+        var (now, peer, label) = (clock.GetUtcNow(), member.Peer?.Id ?? "", hub.LabelOf(member.Name));
+        void Add(ClientNews what, DateTimeOffset at, string title = "", string incident = "") => news.Add(new ClientMessage(what, client, label, peer, title, incident, at));
         // The hub may replace it at any time.
         var summary = member.Summary;
         var open = summary?.Open.Where(i => i is { Id: { Length: > 0 and <= LongestId }, Title: not null }).DistinctBy(i => i.Id).ToList();
         var isMissing = !member.IsOnline && hub.HasConnected(member.Name);
 
-        if (_seen.Find(s => s.Client == client && s.Server == member.Name && s.Peer == peer) is not { } seen)
-            return new Seen(client, member.Name, peer, isMissing ? Absence.FromBefore : Absence.None, null, open is null ? null : FromBefore(open));
+        if (_seen.Find(s => s.Client == client && s.Server == label && s.Peer == peer) is not { } seen)
+            return new Seen(client, label, peer, isMissing ? Absence.FromBefore : Absence.None, null, open is null ? null : FromBefore(open));
 
         if (member.IsOnline && seen.Absence != Absence.None)
         {
@@ -257,7 +258,10 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
             await gate.WaitAsync(cancellation);
             try
             {
+                // Asked for each try, because meanwhile somebody may have decided, or the right may be gone. Who receives it is looked up after that.
+                message = message with { IsForThem = await IsForAsync(id, message, cancellation) };
                 if (Receiver(id, message) is not { } account) return false;
+                if (!account.MayApprove) message = message with { IsForThem = false };
                 return way == ByMail ? await MailAsync(account, message, cancellation) : await PushAsync(id, message, reached, cancellation);
             }
             catch (IOException e)
@@ -271,6 +275,23 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
             }
 
             await Task.Delay(Waits[attempt], cancellation);
+        }
+    }
+
+    /// <summary>Whether a fix waits that this person may approve. When the server does not say, nobody is asked for anything.</summary>
+    private async Task<bool> IsForAsync(string id, ClientMessage message, CancellationToken cancellation)
+    {
+        if (message.News != ClientNews.WaitsForApproval || Receiver(id, message) is not { MayApprove: true } account || hub.FindOf(account.Client, message.Server) is not { } member || !(member.IsManaged || member.NeedsOwner)) return false;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(Patience);
+        try
+        {
+            var response = await member.Server.CallAsync(new ServerRequest(ServerOperation.Incident, message.Incident), limit.Token);
+            return response.Status == StatusCodes.Status200OK && response.Read<Incident>().Proposals.Any(p => p.State == ProposalState.Pending && (member.NeedsOwner ? p.Action != AnyCommandAction.ActionName : ClientFixes.EffectOf(p) is not null));
+        }
+        catch (Exception e) when (e is JsonException || e is OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            return false;
         }
     }
 

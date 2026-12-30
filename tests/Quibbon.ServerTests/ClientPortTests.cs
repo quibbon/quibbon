@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using static Quibbon.ServerTests.TestServer;
 
 namespace Quibbon.ServerTests;
@@ -57,6 +58,69 @@ public class ClientPortTests
         Assert.That((await ShellAsync(Files), await ShellAsync(At(843)), await ShellAsync("systemctl show -p TriggeredBy --value quibbon")), Is.EqualTo(("", "", "")));
         Assert.That(await ShellAsync(At(443)), Is.EqualTo("\"nginx\""));
         await KnownAsync();
+    }
+
+    /// <summary>A second server, which is only a service and a Quibbon of its own here. Its service is down, and somebody of the client who owns it lets it be started.</summary>
+    [Test, Order(3)]
+    public async Task Somebody_of_a_client_approves_with_a_passkey_and_the_service_runs_again()
+    {
+        const string Decide = "python3 /root/passkey.py care.shop.test:843 127.0.0.1 bikes approve", Audit = "cat /var/lib/quibbon/audit*.jsonl";
+        async Task<JsonNode?> ProblemAsync() => JsonNode.Parse(await ShellAsync("python3 /root/drive.py problems bikes"))!.AsArray().FirstOrDefault(i => ((string)i!["title"]!).Contains("bikes-shop", StringComparison.Ordinal));
+        async Task IsAsync(string state) => await UntilAsync(async () => (string?)(await ProblemAsync())?["state"] == state, async () => $"{await ShellAsync("python3 /root/drive.py problems bikes")}\n{await ShellAsync("journalctl -u bikes-care -n 40 --no-pager -o cat")}");
+
+        await ShellAsync("""
+            cp -p /etc/quibbon/quibbon.json /root/before.json; rm -f /root/alerts
+            sed -i '0,/"telegram":/s||"clientAccess": { "url": "https://care.shop.test:843", "certificate": "/etc/quibbon/clients.crt", "key": "/etc/quibbon/clients.key" },\n  &|' /etc/quibbon/quibbon.json
+            quibbon restart
+            printf '[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n' >/etc/systemd/system/bikes-shop.service
+            systemctl daemon-reload && systemctl enable --quiet --now bikes-shop
+            mkdir -p /root/bikes/data /root/bikes/helper
+            cat >/root/bikes/quibbon.json <<'EOF'
+            { "dashboard": { "url": "http://127.0.0.1:5188" }, "port": 5189, "dataPath": "/root/bikes/data", "helperDataPath": "/root/bikes/helper",
+              "monitor": { "intervalSeconds": 5, "services": ["bikes-shop"] }, "harness": { "dryRun": false }, "llm": { "provider": "openai", "baseUrl": "http://127.0.0.1:9999/v1", "model": "stand-in" } }
+            EOF
+            """);
+        try
+        {
+            await KnownAsync();
+            await ShellAsync("/opt/quibbon/quibbon /root/bikes/quibbon.json --join-hub=$(quibbon id | grep -oE '[0-9a-f]{64}' | head -n 1) --manage");
+            var id = await ShellAsync("/opt/quibbon/quibbon /root/bikes/quibbon.json --id | grep -oE '[0-9a-f]{64}' | head -n 1");
+            await ShellAsync("systemd-run --quiet --unit=bikes-care /opt/quibbon/quibbon /root/bikes/quibbon.json");
+            var code = await ShellAsync("python3 /root/drive.py invite 'Miller Bikes' mia");
+            await ShellAsync($"python3 /root/drive.py give bikes 127.0.0.1:5189/{id} 'Miller Bikes'");
+            await ShellAsync($"python3 /root/passkey.py care.shop.test:843 127.0.0.1 {code}");
+            await UntilAsync(async () => await ShellAsync("python3 /root/drive.py problems bikes >/dev/null 2>&1 && echo yes || echo no") == "yes");
+
+            await ShellAsync("systemctl stop bikes-shop");
+            await UntilAsync(async () => (string?)(await ProblemAsync())?["state"] is not (null or "queued" or "investigating"));
+            var title = (string)(await ProblemAsync())!["title"]!;
+            await ShellAsync($"python3 /root/drive.py say bikes '{title}' 'RUN start_service {{\"service\":\"bikes-shop\"}}'");
+            await IsAsync("waitingForApproval");
+
+            Assert.That(await ShellAsync($"{Decide} 2>&1 || true"), Does.Contain("/confirm: 403").And.Contain("Your account may not decide on fixes"));
+            Assert.That(await ShellAsync("systemctl is-active bikes-shop || true"), Is.EqualTo("inactive"));
+            await ShellAsync("python3 /root/drive.py right mia yes");
+            var decided = JsonNode.Parse(await ShellAsync(Decide))!;
+            Assert.That((string)decided["shown"]!["effect"]!, Is.Not.Empty);
+            Assert.That((bool)decided["answer"]!["succeeded"]!, Is.True, decided.ToJsonString());
+            Assert.That(await ShellAsync("systemctl is-active bikes-shop"), Is.EqualTo("active"));
+
+            Assert.That(await ShellAsync($"{Audit} | grep client_deci"), Does.Contain("client_decided").And.Contain("client_decision_ended").And.Contain("start_service").And.Contain("\"mia\"").And.Contain("Miller Bikes"));
+            Assert.That(await ShellAsync("cat /root/bikes/helper/audit*.jsonl /root/bikes/data/audit*.jsonl 2>/dev/null || true"), Does.Contain("the hub (mia)"));
+            await UntilAsync(async () => (await ShellAsync("cat /root/alerts 2>/dev/null || true")).Contains("mia of the client Miller Bikes approved this on bikes", StringComparison.Ordinal), async () => await ShellAsync("cat /root/alerts || true"));
+            // Nothing waits any more, and the rules see that it runs.
+            await UntilAsync(async () => (string?)(await ProblemAsync())?["state"] is null or "resolved");
+            await ShellAsync($"! {Decide}");
+        }
+        finally
+        {
+            await ShellAsync("""
+                python3 /root/drive.py take bikes || true; python3 /root/drive.py uninvite 'Miller Bikes' mia || true
+                systemctl stop bikes-care; systemctl disable --quiet --now bikes-shop; rm -rf /etc/systemd/system/bikes-shop.service /root/bikes /root/passkey.json; systemctl daemon-reload
+                cat /root/before.json >/etc/quibbon/quibbon.json && quibbon restart
+                """);
+            await KnownAsync();
+        }
     }
 
     /// <summary>With the set-up of docs/install.md. Two visitors come from addresses of their own.</summary>

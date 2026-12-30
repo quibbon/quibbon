@@ -44,7 +44,7 @@ public partial class FleetTests
         Assert.That(await SwitchAsync(), Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That(await GiveAsync(jones.Id), Is.EqualTo(HttpStatusCode.NoContent));
         // Any other way to the server counts too, such as the AI across all servers.
-        var harness = new FleetHarness(hub);
+        var harness = new FleetHarness(hub, new HubPart(hub, _ => true));
         await UntilAsync(() => hub.Find("web1")!.Summary is not null || Refresh());
         var plan = await harness.PlanAsync("restart_service", Args.Of(("server", "web1"), ("service", "bikes-shop")), new ActionContext([]), default);
         await harness.ExecuteAsync("restart_service", Args.Of(("server", "web1"), ("service", "bikes-shop")), plan.Preview, new ActionContext([]), "ben", default);
@@ -53,7 +53,7 @@ public partial class FleetTests
         Assert.That(ofMiller, Is.EqualTo(new[]
         {
             "mia|signed in|", "|added the server web1|web1",
-            "|approved an action: Restart the service bikes-shop, or start it if it is stopped.|web1", "|took the server web1 away|web1",
+            "|approved an action: Restart the service bikes-shop, or start it if it is stopped. It worked.|web1", "|took the server web1 away|web1",
         }));
         Assert.That((await LogAsync(anna, $"/api/clients/{miller.Id}/log"))[^2], Does.StartWith("anna|approved an action"));
         var ofJones = await LogAsync(jo, "/api/me/log");

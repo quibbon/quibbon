@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Quibbon.Actions;
 using Quibbon.Attacks;
 using Quibbon.History;
@@ -7,6 +8,7 @@ using Quibbon.Incidents;
 using Quibbon.Kits;
 using Quibbon.Llm;
 using Quibbon.Metrics;
+using Quibbon.Owners;
 using Quibbon.Platform;
 using Quibbon.Probes;
 using Quibbon.Security;
@@ -105,7 +107,14 @@ public enum ServerOperation
 
     /// <summary>The name of an action. The text is ask, auto or off.</summary>
     ChooseMode,
+
+    /// <summary>For a server that wants the signature of its owners: whose passkey counts there. The answer is a <see cref="PeopleAnswer"/>. With a
+    /// <see cref="Owners.SignedPeople"/> as the text, this list counts from now on, if one of its owners signed it.</summary>
+    People,
 }
+
+/// <param name="Version">Of the list that counts. 0: the server only knows those from the command that joined it.</param>
+public sealed record PeopleAnswer(int Version);
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
 /// <param name="Name">The incident, check, action, automation, address or change.</param>
@@ -119,6 +128,14 @@ public sealed record ServerRequest(ServerOperation Operation, string Name = "")
 
     /// <summary>With <see cref="ServerOperation.Answer"/>: there is no answer, and the text says why.</summary>
     public bool Failed { get; init; }
+
+    /// <summary>With <c>fleet.access</c> <c>owner</c>: the number of the <see cref="ToSign"/> that an owner signed, and the signature.</summary>
+    public string Number { get; init; } = "";
+    public OwnerSignature? Signature { get; init; }
+
+    /// <summary>It was somebody of the client of the server, and nobody of the team. For the log of the client on the hub. The server is not told.</summary>
+    [JsonIgnore]
+    public bool IsOfClient { get; init; }
 }
 
 /// <param name="Status">An HTTP status code, because most answers go straight to a browser.</param>
@@ -132,6 +149,9 @@ public sealed record ServerResponse(int Status, string Json = "", string Message
     /// <summary>The request was sent, and nobody knows what became of it.</summary>
     public const int Lost = 502;
 
+    /// <summary>Nothing was done yet: an owner has to sign it first. The answer is a <see cref="ToSign"/>.</summary>
+    public const int NeedsSignature = 428;
+
     public bool IsOk => Status is 200 or 204;
 
     public static readonly ServerResponse Done = new(204);
@@ -141,7 +161,13 @@ public sealed record ServerResponse(int Status, string Json = "", string Message
 
     public static ServerResponse Of<T>(T value) => new(200, JsonSerializer.Serialize(value, IncidentStore.Json));
 
-    public T Read<T>() => JsonSerializer.Deserialize<T>(Json, IncidentStore.Json) ?? throw new JsonException("The answer is empty.");
+    /// <exception cref="JsonException">It is something else, or nothing.</exception>
+    public T Read<T>() => JsonSerializer.Deserialize<T>(Json ?? "", IncidentStore.Json) ?? throw new JsonException("The answer is empty.");
+
+    /// <summary>As it is used after it came from another server.</summary>
+    internal ServerResponse Checked() => Json is not null && Message is { Length: <= LongestMessage } ? this : this with { Json = Json ?? "", Message = Text.Truncate(Message ?? "", LongestMessage) };
+
+    private const int LongestMessage = 4000;
 }
 
 public interface IServer
@@ -192,6 +218,9 @@ public sealed record ServerSummary(string Machine, string System, bool DryRun, d
     /// <summary>The CPU usage of the last hour, or as long as Quibbon runs, in a few steps.</summary>
     public IReadOnlyList<double> Trend { get; init; } = [];
 
+    /// <summary>It does what the hub passes on only with the signature of one of its owners.</summary>
+    public bool NeedsOwner { get; init; }
+
     /// <summary>It has questions for the LLM of the hub.</summary>
     public bool UsesHubLlm { get; init; }
 
@@ -206,6 +235,35 @@ public sealed record ServerSummary(string Machine, string System, bool DryRun, d
 
     /// <summary>Why its Quibbon needs an update, or empty.</summary>
     public string UpdateNotice { get; init; } = "";
+
+    /// <summary>A longer one is not read at all.</summary>
+    internal const int LongestJson = 1024 * 1024;
+
+    private const int MostOpen = 50, MostOffers = 200, MostParameters = 20, MostChoices = 1000, MostWebsites = 50, MostReports = 20, MostSteps = 200;
+
+    /// <summary>
+    /// What a hub keeps of it. Everything is there and of a sensible size after this, so nobody who uses it has to think of what else a server could send.
+    /// </summary>
+    /// <returns>Null when it is no summary.</returns>
+    internal ServerSummary? Checked() => Open is null || Checks is null || Actions is null || Overview is null ? null : this with
+    {
+        Machine = Line(Machine, 200), System = Line(System, 200), Version = Line(Version, 40), Os = Line(Os, 200), Overview = Text.Truncate(Text.Clean(Overview), 20_000), UpdateNotice = Line(UpdateNotice, 1000),
+        Open = [.. Open.Where(i => i is { Title: not null } && IsId(i.Id)).DistinctBy(i => i.Id).Take(MostOpen).Select(i => i with { Title = Line(i.Title, 500), Diagnosis = Text.Truncate(Text.Clean(i.Diagnosis ?? ""), 4000) })],
+        Checks = Checked(Checks), Actions = Checked(Actions),
+        Websites = [.. (Websites ?? []).Where(s => s is { Name: not null, Url: not null }).Select(s => s with { Name = Line(s.Name, 100) }).DistinctBy(s => s.Name).Take(MostWebsites)],
+        Reports = [.. (Reports ?? []).Where(r => r is { Name: not null, Text: not null }).Take(MostReports).Select(r => r with { Name = Line(r.Name, 100), Text = Text.Truncate(Text.Clean(r.Text), 4000) })],
+        Trend = [.. (Trend ?? []).Take(MostSteps)],
+    };
+
+    /// <summary>For the AI, and for the harness that asks a person.</summary>
+    private static List<Offer> Checked(IReadOnlyList<Offer> offers) => [.. offers.Where(o => o is { Name: { Length: > 0 and <= 60 } }).DistinctBy(o => o.Name).Take(MostOffers).Select(o => new Offer(Text.Clean(o.Name), Text.Truncate(Text.Clean(o.Description ?? ""), 2000),
+        [.. (o.Parameters ?? []).Where(p => p is { Name: { Length: > 0 and <= 60 } } && p.Name != FleetOffers.ServerParameter).DistinctBy(p => p.Name).Take(MostParameters)
+            .Select(p => new Parameter(Text.Clean(p.Name), Text.Truncate(Text.Clean(p.Description ?? ""), 2000), p.Choices is null ? null : [.. p.Choices.Where(c => c is { Length: <= 1000 }).Take(MostChoices)], p.Required))]))];
+
+    /// <summary>One word, because the hub keeps them in a list of words.</summary>
+    private static bool IsId(string? id) => id is { Length: > 0 and <= 64 } && !id.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+
+    private static string Line(string? text, int most) => Text.OneLine(text ?? "", most);
 }
 
 /// <param name="At">When it was ready.</param>
@@ -223,7 +281,7 @@ internal static class DeskOperations
         return request.Operation switch
         {
             ServerOperation.Incident => store.Find(request.Name) is { } incident ? ServerResponse.Of(incident) : ServerResponse.NotFound,
-            ServerOperation.Ask => usable ? ServerResponse.Of(desk.Ask(request.Text, overview)) : ServerResponse.BadRequest,
+            ServerOperation.Ask => usable ? ServerResponse.Of(desk.Ask(request.Text, overview, request.Name)) : ServerResponse.BadRequest,
             ServerOperation.Say => !usable ? ServerResponse.BadRequest : desk.Say(request.Name, request.Text) ? ServerResponse.Done : ServerResponse.Conflict,
             ServerOperation.Approve => await desk.ApproveAsync(request.Name, request.Proposal, request.By, cancellation) is { } result ? ServerResponse.Of(result) : ServerResponse.Conflict,
             ServerOperation.Ignore => Each(id => desk.Ignore(id, request.By)),
@@ -256,7 +314,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Quibbon looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null, Llm.TokenBook? tokens = null) : IServer
+public sealed partial class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null, Llm.TokenBook? tokens = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -427,7 +485,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         }
     }
 
-    private const string Trial = "trial", Replace = "replace";
+    internal const string Trial = "trial";
+    private const string Replace = "replace";
     private const int MostShown = 50, MostFound = 200;
 
     private static MemoryFilter ReadFilter(string json)
@@ -659,12 +718,13 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
     }
 
     /// <summary>Any command at all is approved on this server only, unless its settings say otherwise.</summary>
-    private bool IsClosedToHub(string action) => action == AnyCommandAction.ActionName && !settings.Harness.AnyCommand.AllowFromHub;
+    private bool IsClosedToHub(string action) => action == AnyCommandAction.ActionName && (settings.Fleet.NeedsOwner || !settings.Harness.AnyCommand.AllowFromHub);
 
     /// <returns>Why the hub may not ask for this, or null.</returns>
     public string? RefusalForHub(ServerRequest request) => request.Operation switch
     {
         ServerOperation.Plan or ServerOperation.Execute => IsClosedToHub(request.Name),
+        ServerOperation.ChooseMode => settings.Fleet.NeedsOwner && IsClosedToHub(request.Name),
         ServerOperation.Approve => store.Find(request.Name)?.Proposals.FirstOrDefault(p => p.Id == request.Proposal) is { } proposal && IsClosedToHub(proposal.Action),
         _ => false,
     } ? "A command that is not one of the listed actions can only be approved on the server's own dashboard or in its own Telegram chat (harness.anyCommand.allowFromHub)." : null;
@@ -678,7 +738,7 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
             probes.All.Select(p => new Offer(p.Name, p.Description, p.Parameters)).ToList(),
             harness.Available.Where(a => !IsClosedToHub(a.Name)).Select(a => new Offer(a.Name, a.Description, a.Parameters)).ToList())
         {
-            Os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, UpSince = _upSince,
+            Os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, UpSince = _upSince, NeedsOwner = settings.Fleet.NeedsOwner,
             DiskFree = machine?.Disks.MaxBy(d => d.UsedPercent)?.FreeBytes ?? 0, NetworkIn = machine?.NetworkInBytesPerSecond, NetworkOut = machine?.NetworkOutBytesPerSecond,
             Trend = latest.CpuTrend(TrendSteps),
             Tokens = tokens?.Totals, Version = Version, UsesHubLlm = hubModel is not null, UpdateNotice = latest.UpdateNotice,

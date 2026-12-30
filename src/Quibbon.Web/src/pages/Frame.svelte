@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { app, call, go, home, inGroups, isGrouped, isPhone, link, paletteText, product, refresh, signOut, source } from '../lib/app.svelte.ts';
+  import { app, call, go, home, inGroups, isEntrance, isGrouped, isPhone, link, paletteText, product, refresh, signOut, source } from '../lib/app.svelte.ts';
   import { open, talk } from '../lib/talk.svelte.ts';
   import { health, labelOf } from '../lib/text.ts';
   import Icon, { type IconName } from '../parts/Icon.svelte';
+  import AddOwnServer from '../dialogs/AddOwnServer.svelte';
   import AddServer from '../dialogs/AddServer.svelte';
   import Palette from '../dialogs/Palette.svelte';
   let { crumbs, children }: { crumbs: { text: string; href?: string }[]; children: Snippet } = $props();
@@ -40,7 +41,7 @@
             {#if !s.online}<small>offline</small>{/if}{#if s.waiting > 0}<span class="count">{s.waiting} <span class="unseen">{app.say('need you')}</span></span>{/if}</a>
         {/each}
       {/each}
-      {#if fleet.isHub && app.isAdmin}<button type="button" class="place quiet" onclick={() => { app.isMenuOpen = false; open(AddServer); }}><Icon name="plus" /><span>Add a server</span></button>{/if}
+      {#if fleet.isHub && app.isAdmin}<button type="button" class="place quiet" onclick={() => { app.isMenuOpen = false; open(AddServer); }}><Icon name="plus" /><span>Add a server</span></button>{:else if isEntrance && app.me?.isOwner && !app.me.access?.hasEnded}<button type="button" class="place quiet" onclick={() => { app.isMenuOpen = false; open(AddOwnServer); }}><Icon name="plus" /><span>Add a server</span></button>{/if}
       <div class="foot">{#if app.me?.hasAccount}<span>Signed in as {app.me.name}{app.me.client ? `, ${app.me.client}` : ''}</span>{/if}<div><span>{#if version}Version {version}{/if}</span><button type="button" onclick={leave}>Sign out</button></div><a href={source} target="_blank" rel="noopener noreferrer">Source code, AGPL-3.0</a></div>
     </nav>
     <button type="button" class="shade" aria-label="Close the menu" tabindex="-1" onclick={() => { app.isMenuOpen = false; }}></button>

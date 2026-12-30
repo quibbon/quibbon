@@ -153,7 +153,7 @@ Wrong passwords make an account wait, so somebody who can open the sign-in page 
 
 ## Give clients a look at their servers
 
-This needs a [hub](#connect-a-server-to-a-hub). A client is a company whose servers you look after. Its people see only its servers, and can only look.
+This needs a [hub](#connect-a-server-to-a-hub). A client is a company whose servers you look after. Its people see only its servers, and can only look. You can [let some of them approve fixes](#let-somebody-of-a-client-approve-fixes).
 
 1. Open "People" on the dashboard of the hub, as an administrator, and choose "Add a client". Enter its name and tick its servers.
 2. In the menu beside the client, choose "Add a person", and give the person the code that appears.
@@ -237,7 +237,7 @@ examples, the address is `care.example.com`. Choose the name well: passkeys belo
    When you save, Quibbon checks the settings and restarts. If another program has the port, it names that program and goes on with the settings from before.
 5. **Check.** `sudo quibbon check` tells whether the certificate fits, and whether the address answers on the hub. Then open it on a phone without your Wi-Fi, to see that the firewalls let it through.
 6. **Invite somebody.** Under "People", add a person to a client, and send them the link that appears. If the hub [sends e-mail](../README.md#e-mail-and-webhooks) and you enter an address, it can send the link itself, and then nobody else sees it. It works once, for three days. They open it, create a passkey on their device, and are signed in.
-   You get a message when they did.
+   You get a message when they did. [A guide for them](for-clients.md) is at the same address, under `/guide`, and the page and the e-mail link to it. It explains passkeys, other devices, lost devices, alerts and approving.
 
 Good to know:
 
@@ -248,12 +248,49 @@ Good to know:
   in the settings of the hub, whose `to` list stays the one of your team. The mails come from the address in `from`. Notifications need no settings, and on an iPhone or iPad the page has to be on the home screen.
 - **What a client is not told:** what was open before the server became theirs, log lines, the answers of the AI, and anything about other servers. Nobody gets more than 20 e-mails and 20 notifications in an
   hour. Then one more says that there is more on the page. If an e-mail cannot be delivered, you see why under "People".
-- **A second passkey** is a good idea, for example on the phone. Each person adds and removes their own under "Your account", at most 10, and confirms each change with a passkey they have.
+- **More devices.** Under "Your account", "Add another device" shows a QR code after the person confirmed with a passkey they have. The other device scans it and creates a passkey of its own, and the ones from
+  before go on working. The code works once, for ten minutes, and ends when the person closes it. "Add a passkey" is for a security key, or for a phone that the browser reaches itself. Each person can have 10
+  passkeys, and confirms each change with one of them. You get a message for each device that is added.
+- **A password manager** in the browser may offer to keep a new passkey. Then the passkey works on every device where the person uses that password manager. Otherwise, they choose the device itself.
 - **If somebody loses the device,** choose "Lost passkey" in the menu beside the person. All their passkeys and sign-ins end at once, and you get a new link for them.
 - **A sign-in lasts a day,** also when it is used all the time.
 - **Who had a password before** needs a new link once, with "Forgotten password" in the same menu.
-- **The audit log** has each sign-in, each passkey that was added or removed, and who switched alerts on or off, with the address it came from.
+- **The audit log** has each sign-in, each code for another device, each passkey that was added or removed, and who switched alerts on or off, with the address it came from.
 - **Before you go back to an older version** of Quibbon, remove `clientAccess` from the settings, because versions that do not know it do not start with it.
+
+### Let somebody of a client approve fixes
+
+This needs the [address for clients](#open-an-address-for-clients). Under "People", choose "Can approve" beside the person, or in "Add a person". Nobody has this right at first, and "Can look"
+ends it at once. Then:
+
+- **They decide on three kinds of fixes,** when Quibbon proposes one for a problem on a server of their client: start a service or container, restart one, or have a web server reload its configuration. It must
+  be one that the settings of that server list.
+- **Everything else is for your team.** Whenever they cannot approve a fix, the page says why. For your team are commands that the AI wrote, updates, reboots, stopping something, deleting files, blocking addresses, backups, certificates, kits and your own commands.
+  Services on which more depends are for your team too, such as Docker, the network, the firewall and SSH.
+- **They read first what will be done and what it does to visitors.** Then they confirm it with their passkey, each time. The confirmation is good for exactly that, once and for two minutes. If the fix changed or somebody else
+  decided meanwhile, nothing is done, and the page says why.
+- **The limits of the server stay.** On a server with `fleet.access` set to `view`, only its own dashboard approves. In a dry run, nothing is changed.
+- **You hear of each decision** on all your channels: who of which client, what, on which server, and how it ended. It is in the audit log of the hub and in "What happened" of the client too, with the name of the person.
+- **Their alerts** say when a fix waits for them. Whoever may not approve reads that it waits for approval.
+- **They cannot** ask the AI, undo something, write notes, start tasks or ignore a problem.
+
+An older version of Quibbon does not know this right, so there these people only look.
+
+### Let clients add servers and people themselves
+
+An owner of a client does both on the address for clients, and your team need not do anything. Their servers trust only their own passkeys, and you can look at them. This needs:
+
+1. **An owner.** Add the first person of the client under "People" with the role "Owner". They add everybody else.
+2. **The approval page** on a machine to which the hub has no access, see `deploy/approve/Dockerfile`. In its `settings.js`, `app` is the address for clients, `domain` is the domain above both pages, and `hub` is the hub
+   with its address and id, as `hub.example.com:5089/ID`. The hub names the page in `clientAccess.approvalPage`.
+3. **One domain for both,** such as `app.example.com` and `approve.example.com`. Then one passkey is good for signing in and for approving.
+4. **Servers that call the hub.** Set `"acceptCalls": true` for `hub`, and open TCP port 5089 on the hub. The servers of clients open no port.
+
+- **Two clients may use the same name** for a server or a person, and neither hears of the other. Your team sees the second server called `web1` as `web1.2`.
+- **How many servers a client may have** is under "Limits" of the client.
+- **You hear of each server** that a client adds or removes. Who changed the people is in "What happened" of the client and in the audit log.
+- **The passkeys of clients are made again once** when you set an approval page below the same domain, because passkeys belong to one domain. Make a new link for each person then.
+- **Nobody of your team can put a person on the list of a server.** A new link from you lets somebody sign in, and the server still knows only the passkeys that an owner signed.
 
 ### Share port 443 with websites
 
@@ -480,6 +517,9 @@ had an older Quibbon than the hub for an hour.
 **From a version before 0.50.0:** nothing changes by itself. Under "Safety", administrators can now choose for each action whether it asks first, runs by itself or is switched off.
 To leave that to the settings file, set `"changeOnDashboard": false` in `harness`. The switch for clear attackers is now below `block_address`.
 [Clients](#give-clients-a-look-at-their-servers) are new too. If you go back to an older version, the accounts of clients do not work there.
+
+**From a version before 0.49.1:** nothing to do, but everybody signs in once more, on the dashboard and on the phones. Signing out now ends a sign-in everywhere. When the hub looks into a problem
+by itself, its AI looks only at the server that has it. The hub sends at most 30 messages an hour about one server, and then says so.
 
 **From a version before 0.49.0:** three things can need a change:
 

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Quibbon: approve</title>
+  <link rel="stylesheet" href="approve.css">
+  <script type="module" src="approve.js"></script>
+</head>
+<body>
+  <main>
+    <section id="decide" hidden>
+      <h1 id="question"></h1>
+      <p>On the server <strong id="machine"></strong> <span class="quiet">(<span id="server"></span>)</span></p>
+      <p id="long" class="warning" hidden></p>
+      <pre id="text" tabindex="0" aria-label="What will be done"></pre>
+      <p id="strange" class="warning" hidden>This text has something that a screen would hide, such as invisible characters or long gaps. It is shown between ⟦ and ⟧. If you did not expect that, do not approve this.</p>
+      <p class="quiet">Read all of it. The server only accepts your signature for exactly this text.</p>
+      <div class="buttons"><button id="sign" class="main"></button><button id="back">Go back</button></div>
+    </section>
+    <section id="new" hidden>
+      <h1>Create your passkey</h1>
+      <p>With it, you approve what happens on your servers. It stays on your device or in your password manager.</p>
+      <label for="name">A short name for you</label>
+      <input id="name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="anna">
+      <div class="buttons"><button id="create" class="main">Create the passkey</button></div>
+      <div id="made" hidden>
+        <p>This is for your server, as root. It is no secret, but take it only from this page.</p>
+        <pre id="line" tabindex="0"></pre>
+        <div class="buttons"><button id="copy">Copy</button></div>
+        <p id="second"><strong>Make a second passkey now,</strong> on another device or a security key. Nobody can replace a lost one for you: without a second, you would have to go to each of your servers.</p>
+      </div>
+    </section>
+    <section id="people" hidden>
+      <h1 id="people-question"></h1>
+      <p id="people-what"></p>
+      <ul id="list"></ul>
+      <label id="compared-line" class="choice" hidden><input id="compared" type="checkbox"><span>I asked these people for the code that this page shows them under "Show my code", and each one is the same.</span></label>
+      <fieldset id="how" hidden>
+        <legend>When you approve something for this server</legend>
+        <label class="choice"><input type="radio" name="act" id="act" checked><span>Quibbon really does it</span></label>
+        <label class="choice"><input type="radio" name="act"><span>Quibbon only shows what it would do, until you change that on the server</span></label>
+      </fieldset>
+      <div class="buttons"><button id="people-sign" class="main"></button><button id="people-back">Go back</button></div>
+    </section>
+    <section id="command" hidden>
+      <h1>Run this on your server</h1>
+      <p>As somebody who may use sudo. It installs Quibbon if it is not there yet, and adds the server. The server calls Quibbon itself, so you open no port.</p>
+      <pre id="install" tabindex="0"></pre>
+      <div class="buttons"><button id="copy-install">Copy</button></div>
+      <p class="quiet">It works once, and for an hour. Take it only from this page: it says whose passkey your server trusts, which is yours.</p>
+      <details><summary>On Windows</summary><p class="quiet">Install Quibbon first. Then run this in PowerShell as an administrator:</p><pre id="windows" tabindex="0"></pre></details>
+      <div class="buttons"><button id="ran" class="main">I ran it, back to Quibbon</button></div>
+    </section>
+    <section id="code" hidden>
+      <h1>Your code</h1>
+      <p>An owner sees a code for your passkey, and asks you for yours. If both are the same, nobody put another passkey in its place.</p>
+      <div class="buttons"><button id="show-code" class="main">Show my code</button><button id="code-back">Go back</button></div>
+      <div id="code-made" hidden><code id="my-code"></code><p class="quiet">Read it to the owner, on the phone for example.</p></div>
+    </section>
+    <section id="nothing" hidden>
+      <h1>Nothing to approve</h1>
+      <p>This page opens from Quibbon when you approve something.</p>
+    </section>
+    <p id="problem" class="warning" role="alert" hidden></p>
+  </main>
+  <noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

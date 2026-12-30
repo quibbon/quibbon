@@ -5,6 +5,7 @@ using System.Threading.Channels;
 using Quibbon.Actions;
 using Quibbon.Helper;
 using Quibbon.Incidents;
+using Quibbon.Owners;
 using Quibbon.Platform;
 using Quibbon.Probes;
 using Quibbon.Watches;
@@ -52,7 +53,7 @@ public class HelperTests
     {
         var blocks = new BlockList(_firewall, Path.Combine(_folder.Path, "blocks.json"), Audit, _clock);
         _watched = new WatchedKeeper(helperSettings, new WatchedList(helperSettings, Path.Combine(_folder.Path, "watched.json")), _services, _ => Task.FromResult(new FoundHere(["nginx", "docker:shop"], ["shop.example.com"], "nginx", [])), Audit.Write);
-        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), _watched, e => Assert.Fail(e.ToString()), terminals: _terminals);
+        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), _watched, e => Assert.Fail(e.ToString()), terminals: _terminals, owners: new OwnerDesk(helperSettings, Audit, _clock, Path.Combine(_folder.Path, "people.json")));
         var listener = HelperTransport.Listen(_endpoint);
         _running = Task.Run(async () =>
         {
@@ -79,6 +80,30 @@ public class HelperTests
 
         var output = await new RemoteProbe(new FakeProbe("system_log", "never called"), client).RunAsync(Arguments.Check([], Args.Of()), default);
         Assert.That(output, Does.Contain("all fine").And.Not.Contain("hunter22"));
+    }
+
+    [Test]
+    public async Task The_helper_knows_the_owners_and_not_the_service()
+    {
+        using var anna = new TestPasskey("anna");
+        using var eve = new TestPasskey("eve");
+        var (helper, service) = (Live(), Live());
+        helper.Fleet.Access = service.Fleet.Access = "owner";
+        helper.Fleet.ApprovalPage = service.Fleet.ApprovalPage = TestPasskey.Page;
+        helper.Fleet.Owners = [anna.Line];
+        // As if somebody took over the service.
+        service.Fleet.Owners = [anna.Line, eve.Line];
+        var owners = new RemoteOwners(Start(helper, service).Client);
+
+        async Task<string> Sign(TestPasskey key)
+        {
+            var asked = new Fleet.ToSign("s", "m", await owners.AskAsync(default), "x", "approve", "Restart nginx.", []);
+            return await owners.CheckAsync(new Statement(asked.Server, asked.Machine, asked.Number, asked.Subject, asked.Choice, asked.Text), key.Sign(asked), default);
+        }
+
+        Assert.That(await Sign(anna), Is.EqualTo("anna"));
+        Assert.That(() => Sign(eve), Throws.InstanceOf<RejectedException>().With.Message.Contains("does not know the passkey"));
+        Assert.That(File.ReadAllText(Path.Combine(_folder.Path, "audit.jsonl")), Does.Contain("Restart nginx.").And.Not.Contain("eve"));
     }
 
     [Test]

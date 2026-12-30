@@ -25,12 +25,13 @@ const dialogs = [
   ['fleet/people', p => choose(p, 'More for Miller', 'What happened'), 'What happened with Miller'],
   ['fleet/people', p => choose(p, 'More for frida', 'Send a link by e-mail'), 'Send frida a new link?'],
   ['fleet/people', p => choose(p, 'More for frida', 'E-mail for alerts'), 'E-mail for frida'],
-  ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address').fill('dora@example.com'); await p.getByLabel('Send the link to sign in').check(); }, 'Add a person'],
+  ['fleet/people', 'Let them approve', 'Let frida approve fixes?'],
+  ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address').fill('dora@example.com'); await p.getByLabel('Let them approve fixes').check(); await p.getByLabel('Send the link to sign in').check(); }, 'Add a person'],
 ];
 /** What a role must not be offered, on any page. The server refuses it too, which the unit tests check. */
 const forAdministrators = ['Add a server', 'Change groups', 'Look for updates', 'Add a page', 'Add a person', 'New task', 'Look for more', 'Add by name', 'Expect a job', 'Choose logs', 'Manage', 'Forget', 'Remove from the hub'];
 const notFor = { operator: forAdministrators, viewer: [...forAdministrators, 'Approve and run', 'Decline', 'Send', 'Add a note', 'Run now', 'Unblock', 'Undo', 'Send it now', 'More for this problem'] };
-notFor.client = [...notFor.viewer, 'Add a client'];
+notFor.client = [...notFor.viewer, 'Add a client', 'Approve'];
 const ofClient = ['fleet', 'fleet/problems', 'fleet/people', 'shop', 'shop/problems', 'shop/problems/shop/demo-shop', 'shop/changes', 'shop/tasks', 'shop/watched', 'shop/messages', 'shop/safety', 'mail'];
 
 /** What is wider than the screen. */
@@ -41,7 +42,7 @@ const tooWide = page => page.evaluate(() => {
 });
 
 /** The address for clients: the link, the passkeys, and signing in again. */
-async function checkEntrance(browser, wrong) {
+async function checkEntrance(browser, wrong, onceAlone) {
   await Promise.all([['wide', { width: 1440, height: 900 }], ['narrow', { width: 390, height: 844 }]].flatMap(([kind, viewport]) => ['light', 'dark'].map(async colorScheme => {
     const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Berlin', viewport, colorScheme }), page = await context.newPage(), say = text => wrong.push(`clients ${kind} ${colorScheme}: ${text}`);
     page.setDefaultTimeout(8000);
@@ -55,11 +56,24 @@ async function checkEntrance(browser, wrong) {
       await button(page, 'Sign in with your passkey').waitFor();
       for (const text of ['token', 'password']) if (await page.getByText(text).count() > 0) say(`"${text}" is on the page to sign in`);
       await look('sign-in');
+      const [guide] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'How to use this page' }).click()]);
+      await guide.getByRole('heading', { name: 'Add your phone or another device' }).waitFor();
+      (await tooWide(guide)).forEach(t => say(`guide: ${t}`));
+      if (out) await guide.screenshot({ path: path.join(out, `clients-${kind}-${colorScheme}-guide.png`), fullPage: true });
+      await guide.close();
       // In the same tab, as when somebody clicks the link after the page.
       await page.evaluate(() => { location.hash = '#join/00112233445566778899aabbccddeeff'; });
       await page.getByText('Hello erik').waitFor();
       if (page.url().includes('join')) say('the code stays in the address');
+      await page.getByText('A password manager may offer to keep the passkey').waitFor();
       await look('link');
+      // The same page with the code of another device says whose account it is.
+      await page.evaluate(() => { location.hash = '#device/00112233445566778899aabbccddeeff'; });
+      await page.getByText('This adds this device to your account for Miller.').waitFor();
+      if (page.url().includes('device')) say('the code of a device stays in the address');
+      await look('device-link');
+      await page.evaluate(() => { location.hash = '#join/00112233445566778899aabbccddeeff'; });
+      await page.getByText('This adds this device').waitFor({ state: 'detached' });
       await page.getByLabel('Name of the passkey').fill('Laptop');
       await page.evaluate(() => history.replaceState(null, '', '/clients'));
       await button(page, 'Create a passkey').click();
@@ -85,18 +99,58 @@ async function checkEntrance(browser, wrong) {
       await look('ai-key');
       await button(page, 'Confirm and test').click();
       await page.getByText('The key works and is in use now.').waitFor();
+      await button(page, 'Add another device').click();
+      await look('device');
+      await button(page, 'Confirm').click();
+      await page.getByRole('img', { name: 'QR code with the link below' }).waitFor();
+      await look('device-code');
+      await page.getByText('Another device is signed in now, with the new passkey Made on iPhone.').waitFor();
+      await look('device-added');
+      await button(page, 'Remove this device').click();
+      await page.getByText('The device is removed and signed out.').waitFor();
+      // Closing it ends the code.
+      await button(page, 'Add another device').click();
+      await button(page, 'Confirm').click();
+      await page.getByRole('img', { name: 'QR code with the link below' }).waitFor();
+      await Promise.all([page.waitForRequest(r => /\/device\/[^/]+\/end$/.test(r.url())), page.locator('dialog footer').getByRole('button', { name: 'Close' }).click()]);
       await button(page, 'Add a passkey').click();
       await page.getByLabel('Name', { exact: true }).fill('My tablet');
       await look('add');
       await button(page, 'Confirm').click();
       await button(page, 'Create the passkey').waitFor();
+      await page.getByText('A password manager may offer to keep the passkey').waitFor();
       await look('add-confirmed');
       await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/me/passkeys')), button(page, 'Create the passkey').click()]);
       await page.locator('dialog[open]').waitFor({ state: 'detached' });
       await page.getByText('The passkey is added.').waitFor();
       await button(page, 'Remove').click();
-      await page.getByRole('alertdialog', { name: 'Remove Windows PC?' }).waitFor();
+      await page.getByRole('alertdialog', { name: 'Remove Made on Windows PC?' }).waitFor();
       await look('remove');
+      // Without the right, the team decides. With it, everything can be read before the passkey is asked for.
+      const fix = `${base}/clients#shop/problems/shop/demo-shop`;
+      await page.goto('about:blank');
+      await page.goto(fix);
+      await page.getByText('Your account may only look. The people who look after your servers decide on this, or let you do it.').waitFor();
+      for (const name of ['Approve', 'Decline']) if (await page.getByRole('button', { name, exact: true }).count() > 0) say(`"${name}" is offered without the right`);
+      await context.addCookies([{ name: 'demo-approver', value: 'yes', url: base }]);
+      await page.goto('about:blank');
+      await page.goto(`${base}/clients#fleet`);
+      await button(page, 'Approve').waitFor();
+      await look('fix-waits');
+      await page.goto('about:blank');
+      await page.goto(fix);
+      await button(page, 'Approve').waitFor();
+      await look('fix');
+      for (const [name, title] of [['Decline', 'Decline this fix?'], ['Approve', 'Approve this fix?']]) {
+        await button(page, name).click();
+        const dialog = page.getByRole('dialog', { name: title });
+        for (const text of ['Restart the container shop-reports, or start it if it is stopped.', 'This frees the 87 connections at once.', 'shop.example.com']) await dialog.getByText(text).first().waitFor();
+        await look(`fix-${name.toLowerCase()}`);
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+      }
+      // The demo has one shop, so only the last of them approves it.
+      if (kind === 'narrow' && colorScheme === 'dark') onceAlone.approve = { page, look, fix, end: () => context.close() };
       await context.addCookies([{ name: 'demo-ended', value: 'yes', url: base }]);
       await page.goto('about:blank');
       await page.goto(`${base}/clients#fleet`);
@@ -104,8 +158,9 @@ async function checkEntrance(browser, wrong) {
       if (await page.getByText('shop').count() > 0) say('a server is shown after the end');
       if (await page.getByText('0 of 0').count() > 0) say('the ended page counts servers');
       await look('ended');
+      await context.addCookies([{ name: 'demo-ended', value: 'no', url: base }]);
     } catch (e) { say(e.message.split('\n')[0]); }
-    await context.close();
+    if (onceAlone.approve?.page !== page) await context.close();
   })));
 }
 
@@ -204,8 +259,25 @@ async function checkEntrance(browser, wrong) {
       if (out) await page.screenshot({ path: path.join(out, 'sign-in-code.png') });
       await context.close();
     } catch (e) { wrong.push(`signing in: ${e.message.split('\n')[0]}`); }
-    await checkEntrance(browser, wrong);
+    const onceAlone = {};
+    await checkEntrance(browser, wrong, onceAlone);
     try { await approve(); } catch (e) { wrong.push(`approving: ${e.message.split('\n')[0]}`); }
+    // The same as somebody of a client.
+    try {
+      await fetch(`${base}/demo/waiting`);
+      const { page, look, fix, end } = onceAlone.approve;
+      await page.goto('about:blank');
+      await page.goto(fix);
+      await button(page, 'Approve').click();
+      await button(page, 'Approve with your passkey').click();
+      await page.getByText('shop-reports was restarted and is running.').first().waitFor();
+      await page.getByText('Running…').first().waitFor();
+      await fetch(`${base}/demo/verifying`);
+      await fetch(`${base}/demo/resolved`);
+      await page.getByText('The problem was gone after it.').waitFor();
+      await look('fixed');
+      await end();
+    } catch (e) { wrong.push(`approving as a client: ${e.message.split('\n')[0]}`); }
   } finally {
     await browser.close();
     server.kill();

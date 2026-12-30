@@ -20,6 +20,14 @@ public sealed record AccountPasskey(string Id, string Name, KeptPasskey Key, Dat
     public IReadOnlyList<AlertDevice> Devices { get; init; } = [];
 }
 
+/// <summary>Lets one more device of a person add its own passkey. It can do nothing else.</summary>
+/// <param name="Id">Names it on the page of the one who made it. It opens nothing.</param>
+/// <param name="Hash">Of the code, or empty when it was used or ended.</param>
+/// <param name="Stamp">Of the account when it was made.</param>
+/// <param name="Passkey">The id of the one that allowed it.</param>
+/// <param name="Added">The id of the passkey that it added, or empty.</param>
+public sealed record DeviceCode(string Id, string Hash, string Stamp, string Passkey, DateTimeOffset Until, string Added = "");
+
 /// <summary>A browser that gets the alerts of somebody who belongs to a client.</summary>
 public sealed record AlertDevice(PushAddress Address, DateTimeOffset AddedAt);
 
@@ -47,6 +55,18 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
 
     /// <summary>The person wants alerts there. Nobody else decides that.</summary>
     public bool MailOn { get; init; }
+
+    /// <summary>
+    /// Somebody of a client may approve or decline the fixes in <see cref="ClientFixes"/>, at the address for clients. An administrator or an owner of the client decides it. It is no role, so
+    /// that a version that does not know it sees somebody who only looks.
+    /// </summary>
+    public bool MayApprove { get; init; }
+
+    /// <summary>
+    /// Somebody of a client runs its servers with <c>fleet.access</c> <c>owner</c>: also chooses what runs by itself and what is watched, and adds people and servers. It always comes with
+    /// <see cref="MayApprove"/>. The hub only shows more buttons then, because each of these servers has its own list of whose signature counts.
+    /// </summary>
+    public bool IsOwner { get; init; }
 }
 
 /// <summary>
@@ -56,8 +76,8 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
 public sealed partial class AccountBook : IDisposable
 {
     public const int ShortestPassword = 12, LongestPassword = 200, MostPasskeys = 10, MostDevices = 10;
-    private const int TriesBeforeWaiting = 5, MostAccounts = 200, LongestPasskeyName = 40;
-    private static readonly TimeSpan CodeLasts = TimeSpan.FromDays(3), FirstWait = TimeSpan.FromMinutes(1), LongestWait = TimeSpan.FromMinutes(15), Patience = TimeSpan.FromSeconds(10);
+    private const int TriesBeforeWaiting = 5, MostOfOne = 200, MostAccounts = 5000, LongestPasskeyName = 40;
+    private static readonly TimeSpan CodeLasts = TimeSpan.FromDays(3), DeviceCodeLasts = TimeSpan.FromMinutes(10), FirstWait = TimeSpan.FromMinutes(1), LongestWait = TimeSpan.FromMinutes(15), Patience = TimeSpan.FromSeconds(10);
 
     /// <summary>These say in the audit log and in messages that it was no account.</summary>
     private static readonly string[] Reserved = [Dashboard.By, "telegram", "quibbon", "guardkeep", "token", "phone", "hub", "automatic"];
@@ -69,6 +89,9 @@ public sealed partial class AccountBook : IDisposable
     private readonly Lock _lock = new();
     private readonly List<Account> _accounts;
     private readonly Dictionary<string, Tries> _tries = [];
+
+    /// <summary>One for each account, and only here in memory: a restart ends them, and no file has to know them.</summary>
+    private readonly Dictionary<string, DeviceCode> _deviceCodes = [];
     private readonly PasswordHasher<Account> _hasher = new(Options.Create(new PasswordHasherOptions { IterationCount = 210_000 }));
 
     /// <summary>One at a time, because each check takes as much of the processor as it can get.</summary>
@@ -80,7 +103,7 @@ public sealed partial class AccountBook : IDisposable
         (_path, _clientsPath, _clock) = (path, ClientsFileOf(path), clock);
         var wasThere = (File.Exists(path), File.Exists(_clientsPath));
         // Whatever the files say, nobody of a client becomes one of the team, or gets another role.
-        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [], Email = "", MailOn = false }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = [.. (a.Passkeys ?? []).Select(p => p with { Devices = p.Devices ?? [] })], Email = IsEmail(a.Email) ? a.Email : "" })];
+        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [], Email = "", MailOn = false, MayApprove = false, IsOwner = false }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = [.. (a.Passkeys ?? []).Select(p => p with { Devices = p.Devices ?? [] })], Email = IsEmail(a.Email) ? a.Email : "", IsOwner = a.IsOwner && a.MayApprove })];
         IsLost = wasThere != (File.Exists(path), File.Exists(_clientsPath));
         _nobody = _hasher.HashPassword(null!, NewSecret());
     }
@@ -88,7 +111,13 @@ public sealed partial class AccountBook : IDisposable
     /// <summary>The file could not be read and was put aside. Nobody has an account now, so only the token is left.</summary>
     public bool IsLost { get; }
 
-    /// <summary>What the people of a client may do. They only look, as long as there is no safe way to let them do more.</summary>
+    /// <summary>
+    /// The people of each client have names of their own, so nobody learns from "this name is taken" who else there is. It needs the address for clients, where people
+    /// sign in with a passkey: with a name and a password, there can be only one of each name.
+    /// </summary>
+    public bool HasNamesPerClient { get; init; }
+
+    /// <summary>What the people of a client may do. Only <see cref="Account.MayApprove"/> lets one of them do a little more.</summary>
     public const Role RoleOfClients = Role.Viewer;
 
     /// <summary>In a file of their own. Versions without clients would let these accounts see all servers, should somebody go back to one, and they do not know this file.</summary>
@@ -109,10 +138,16 @@ public sealed partial class AccountBook : IDisposable
         lock (_lock) return _accounts.Find(a => a.Id == id);
     }
 
+    /// <summary>Somebody of the team, if there is one with this name. Two clients may both have somebody with it.</summary>
     public Account? FindByName(string name)
     {
         name = Plain(name);
-        lock (_lock) return _accounts.Find(a => a.Name == name);
+        lock (_lock) return _accounts.Where(a => a.Name == name).OrderBy(a => a.Client.Length > 0).ThenBy(a => a.Password.Length == 0).FirstOrDefault();
+    }
+
+    public IReadOnlyList<Account> Of(string client)
+    {
+        lock (_lock) return [.. _accounts.Where(a => a.Client == client).OrderBy(a => a.Name, StringComparer.Ordinal)];
     }
 
     /// <returns>The account, and the code for the person. Only its hash is kept.</returns>
@@ -129,8 +164,10 @@ public sealed partial class AccountBook : IDisposable
         var code = NewSecret();
         lock (_lock)
         {
-            if (_accounts.Exists(a => a.Name == name)) throw new RejectedException("There is already an account with this name.");
-            if (_accounts.Count >= MostAccounts) throw new RejectedException($"There cannot be more than {MostAccounts} accounts.");
+            if (_accounts.Exists(a => a.Name == name && (!HasNamesPerClient || a.Client == client))) throw new RejectedException("There is already an account with this name.");
+            // For each client by itself, so that one cannot use up the places of the others.
+            if (_accounts.Count(a => a.Client == client) >= MostOfOne) throw new RejectedException($"There cannot be more than {MostOfOne} accounts.");
+            if (_accounts.Count >= MostAccounts) throw new RejectedException("There is no room for more accounts here.");
             var account = new Account(NewSecret(), name, role, NewSecret(), _clock.GetUtcNow()) { Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts, Client = client, Email = email };
             _accounts.Add(account);
             Save();
@@ -164,6 +201,7 @@ public sealed partial class AccountBook : IDisposable
             if (_accounts.Find(a => a.Id == id) is not { } account) return null;
             _accounts.Remove(account);
             _tries.Remove(id);
+            _deviceCodes.Remove(id);
             Save();
             return account;
         }
@@ -212,12 +250,66 @@ public sealed partial class AccountBook : IDisposable
             return Change(id, a =>
             {
                 if (a.Client.Length == 0 || a.Stamp != stamp) return null;
-                if (a.Passkeys.Count >= MostPasskeys) throw new RejectedException($"You cannot have more than {MostPasskeys} passkeys. Remove one that you do not use.");
+                if (a.Passkeys.Count >= MostPasskeys) throw TooManyPasskeys;
                 if (IsKnown(key.Id)) throw new RejectedException("This passkey is there already.");
                 return a with { Passkeys = [.. a.Passkeys, passkey] };
             }) is null ? null : passkey;
         }
     }
+
+    private static RejectedException TooManyPasskeys => new($"You cannot have more than {MostPasskeys} passkeys. Remove one that you do not use.");
+
+    /// <summary>For another device of the person. The code from before ends now.</summary>
+    /// <param name="stamp">Of the sign-in that makes it.</param>
+    /// <param name="passkey">The one that confirmed it.</param>
+    /// <returns>What is kept, and the code itself, which is not. Null when that sign-in ended meanwhile.</returns>
+    /// <exception cref="RejectedException">There is no room for another passkey.</exception>
+    public (DeviceCode Kept, string Code)? MakeDeviceCode(string id, string stamp, string passkey)
+    {
+        lock (_lock)
+        {
+            if (Find(id) is not { Client.Length: > 0 } account || account.Stamp != stamp || account.Passkeys.All(p => p.Id != passkey)) return null;
+            if (account.Passkeys.Count >= MostPasskeys) throw TooManyPasskeys;
+            var code = NewSecret();
+            return (_deviceCodes[id] = new DeviceCode(NewSecret(), HashOf(code), stamp, passkey, _clock.GetUtcNow() + DeviceCodeLasts), code);
+        }
+    }
+
+    /// <summary>Whose code for another device this is, while it is good.</summary>
+    public Account? OfDeviceCode(string code)
+    {
+        var hash = HashOf(code.Trim());
+        lock (_lock) return _deviceCodes.FirstOrDefault(d => d.Value.Hash == hash) is { Key: { } id, Value: { } kept } && IsOpen(id, kept) ? Find(id) : null;
+    }
+
+    /// <returns>The code of the account with this id, whether it can still be used, and the passkey that it added if that is still there. Null when there is a newer one or none.</returns>
+    public (DeviceCode Kept, bool IsOpen, AccountPasskey? Added)? DeviceCodeOf(string id, string code)
+    {
+        lock (_lock) return _deviceCodes.GetValueOrDefault(id) is { } kept && kept.Id == code ? (kept, IsOpen(id, kept), Find(id)?.Passkeys.FirstOrDefault(p => p.Id == kept.Added)) : null;
+    }
+
+    public void EndDeviceCode(string id, string code)
+    {
+        lock (_lock)
+            if (DeviceCodeOf(id, code) is var (kept, _, _)) _deviceCodes[id] = kept with { Hash = "" };
+    }
+
+    /// <summary>The other device adds its passkey. The code works once, and a try that failed does not use it up.</summary>
+    /// <returns>Null when the code is not good, or not any more.</returns>
+    /// <exception cref="RejectedException">There are too many, or it is there already.</exception>
+    public (Account Account, AccountPasskey Passkey)? JoinDevice(string code, KeptPasskey key, string name)
+    {
+        lock (_lock)
+        {
+            if (OfDeviceCode(code) is not { } account || AddPasskey(account.Id, account.Stamp, key, name) is not { } passkey) return null;
+            _deviceCodes[account.Id] = _deviceCodes[account.Id] with { Hash = "", Added = passkey.Id };
+            // The device is signed in with it at once.
+            return UsedPasskey(account.Id, key);
+        }
+    }
+
+    /// <summary>It ends with a new invitation, and with the passkey that allowed it.</summary>
+    private bool IsOpen(string id, DeviceCode code) => code.Hash.Length > 0 && code.Until > _clock.GetUtcNow() && Find(id) is { } account && account.Stamp == code.Stamp && account.Passkeys.Any(p => p.Id == code.Passkey);
 
     /// <summary>Every sign-in with it ends now.</summary>
     /// <returns>Null when there is no such passkey.</returns>
@@ -264,6 +356,10 @@ public sealed partial class AccountBook : IDisposable
         // A new address may be a wrong one, so the person says again that alerts may go there.
         return a.Email == email ? a : a with { Email = email, MailOn = false };
     });
+
+    /// <returns>Null when there is no such account.</returns>
+    /// <exception cref="RejectedException">The person is one of the team, whose role says it.</exception>
+    public Account? SetMayApprove(string id, bool may, bool isOwner = false) => Change(id, a => a.Client.Length == 0 ? throw new RejectedException("This is only for the people of a client. For your team, choose a role.") : a with { MayApprove = may, IsOwner = may && isOwner });
 
     /// <summary>What the person chose.</summary>
     /// <returns>Null when there is no address.</returns>

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deviceName } from './passkey.ts';
+import { guidePage } from './guide.ts';
+import { clientRoleOf, clientRoles, codeIn, deviceCodeIn, rightsOf, type ClientRole } from './roles.ts';
 import { blocks, pieces } from './prose.ts';
-import { about, canIgnore, forClients, health, percent, since, size, stateOf, times, waits } from './text.ts';
+import { about, canIgnore, forClients, fromBase64Url, health, percent, since, size, stateOf, times, toBase64Url, waits } from './text.ts';
 import { longTime } from './trends.ts';
 import type { Card, Found, Hour, Problem, State } from './types.ts';
 import { changeOf, watchList } from './watched.ts';
@@ -23,9 +25,22 @@ test('a silent problem does not wait for a person', () => {
   assert.equal(stateOf({ ...problem, state: 'resolved', isIgnored: true }), 'Ignored');
 });
 
-test('a passkey is first called like the device', () => {
+test('a passkey is first called after where it was made', () => {
   assert.deepEqual(['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Mozilla/5.0 (X11; Linux x86_64)', ''].map(deviceName),
-    ['iPhone', 'Android phone', 'Windows PC', 'Mac', 'Linux PC', 'My device']);
+    ['Made on iPhone', 'Made on Android phone', 'Made on Windows PC', 'Made on Mac', 'Made on Linux PC', 'My passkey']);
+});
+
+test('an invitation and the code of a device are two things', () => {
+  const code = '00112233445566778899aabbccddeeff', links = [`#join/${code}`, `#device/${code}`, `#device/${code}0`, '#device/', `#fleet/#device/${code}`];
+  assert.deepEqual(links.map(codeIn), [code, '', '', '', '']);
+  assert.deepEqual(links.map(deviceCodeIn), ['', code, '', '', '']);
+});
+
+test('the guide becomes a page without a script', () => {
+  const page = guidePage('# A & B\n\nOne\ntwo **three**.\n\n- a\n- <b>\n\n1. x\n2. y\n');
+  for (const part of ['<h1>A &amp; B</h1>', '<p>One two <b>three</b>.</p>', '<ul><li>a</li><li>&lt;b&gt;</li></ul>', '<ol><li>x</li><li>y</li></ol>']) assert.ok(page.includes(part), part);
+  assert.ok(!/<script|style=| on[a-z]+=/.test(page));
+  for (const other of ['a `b`', '[a](b)', '### c', '- a\n  b']) assert.throws(() => guidePage(other), other);
 });
 
 test('nothing asks a client to act', () => {
@@ -66,4 +81,16 @@ test('the changes of the watch list say what is new, back, and gone', () => {
   assert.deepEqual([change.services, change.restore, change.remove], [['redis'], ['service:cron'], ['service:nginx']]);
   assert.deepEqual(change.websites.map(w => [w.name, w.service]), [['a.example', 'redis'], ['b.example', '']]);
   assert.deepEqual(change.disks.map(d => [d.path, d.enabled, d.percent]), [['/', false, 90]]);
+});
+
+test('what goes to the approval page comes back as it was', () => {
+  const text = JSON.stringify({ text: 'Neustart: März 🟢 >>> ???', n: 1 }), sent = toBase64Url(text);
+  assert.match(sent, /^[A-Za-z0-9_-]+$/);
+  assert.equal(fromBase64Url(sent), text);
+  assert.throws(() => fromBase64Url('%%%'));
+});
+
+test('an owner may also approve, and an account from before keeps what it had', () => {
+  for (const role of Object.keys(clientRoles) as ClientRole[]) { const { may, isOwner } = rightsOf(role); assert.equal(clientRoleOf({ mayApprove: may, isOwner }), role); }
+  assert.deepEqual([clientRoleOf({}), clientRoleOf({ mayApprove: true })], ['look', 'approve']);
 });

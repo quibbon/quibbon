@@ -87,6 +87,11 @@ label { display: block; font-weight: 600; font-size: .92rem; }
 .login form { width: min(25rem, 100%); display: grid; gap: .75rem; background: var(--panel); border-radius: 14px; padding: 1.8rem; box-shadow: var(--float); }
 .login form > .brand { margin-bottom: .4rem; }
 .login pre { margin: 0; }
+/* The guide for the people of clients, which has no script. */
+.guide main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; display: grid; gap: .8rem; font-size: 1rem; line-height: 1.6; } .guide h2 { font-size: 1.15rem; margin-top: 1rem; }
+.guide ul, .guide ol { display: grid; gap: .4rem; padding-left: 1.3rem; } .guide ul { list-style: disc; }
+/* Dark on light in every look, because cameras expect that. */
+.qr { display: block; width: min(15rem, 100%); margin: .5rem auto; background: #fff; border-radius: 8px; } .qr path { fill: #000; }
 
 /* The frame. */
 .frame { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }

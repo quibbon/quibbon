@@ -2,6 +2,7 @@ using System.Text.Json;
 using Quibbon.Actions;
 using Quibbon.Attacks;
 using Quibbon.History;
+using Quibbon.Owners;
 using Quibbon.Platform;
 using Quibbon.Probes;
 using Quibbon.Security;
@@ -13,7 +14,7 @@ namespace Quibbon.Helper;
 /// The side with the rights. It offers the configured checks and actions and nothing else, and validates every request itself: the
 /// service that sends them talks to the network and the LLM, so it is not trusted.
 /// </summary>
-public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, IWatched watched, Action<Exception> unexpected, ITimeline? timeline = null, ITerminals? terminals = null)
+public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness harness, BlockList blocks, IServiceManager services, IAttackReader attacks, IWatchSource watches, IChanges changes, IWatched watched, Action<Exception> unexpected, ITimeline? timeline = null, ITerminals? terminals = null, IOwners? owners = null)
 {
     private const int MaxConnections = 16;
     private const string OtherSettings = "Quibbon and its helper started with different settings. Restart both, and keep harness, diagnostics and services in the settings file, not in environment variables.";
@@ -159,6 +160,15 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
                     return new HelperResponse { Succeeded = true };
                 case HelperOperation.Timeline when timeline is not null:
                     return new HelperResponse { Succeeded = true, Events = [.. await timeline.ReadAsync(fresh: false, cancellation)] };
+                case HelperOperation.AskOwner when owners is not null:
+                    return new HelperResponse { Succeeded = true, Text = await owners.AskAsync(cancellation) };
+                case HelperOperation.CheckOwner when owners is not null && request is { Statement: { } statement, Signature: { } signature }:
+                    return new HelperResponse { Succeeded = true, Text = await owners.CheckAsync(statement, signature, cancellation) };
+                case HelperOperation.People when owners is not null:
+                    return new HelperResponse { Succeeded = true, People = await owners.PeopleAsync(cancellation) };
+                case HelperOperation.ChangePeople when owners is not null && request.People is { } people:
+                    await owners.ChangePeopleAsync(people, cancellation);
+                    return new HelperResponse { Succeeded = true, People = await owners.PeopleAsync(cancellation) };
                 default:
                     return new HelperResponse(Refused: "There is no such operation.");
             }

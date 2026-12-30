@@ -1,6 +1,6 @@
 // What the page knows, and where the person is. It is asked for again every three seconds.
 import { tick } from 'svelte';
-import { forClients, isOpen, labelOf } from './text.ts';
+import { forClients, isOpen, labelOf, toBase64Url } from './text.ts';
 import type { Card, Change, Fleet, Hour, Incident, State } from './types.ts';
 
 export const product = document.title;
@@ -55,15 +55,21 @@ class App {
 export const app = new App();
 
 export const cardOf = (name: string) => app.fleet.servers.find(s => s.name === name);
+/** The clients that have a server. */
+export const clientsNow = () => [...new Map(app.fleet.servers.flatMap(s => s.client ? [[s.client.id, s.client] as const] : [])).values()];
+/** Whose servers a question is about, that names no server. */
+export const whose = (client = '') => client ? `the servers of ${clientsNow().find(c => c.id === client)?.name ?? 'a client'}` : clientsNow().length > 0 ? 'your own servers' : 'all servers';
 export const nameOf = (server: string) => server === 'fleet' ? 'all servers' : cardOf(server) ? labelOf(cardOf(server)!) : server;
+/** A server that belongs to the client alone: it wants the signature of its owners, and not the word of this hub. */
+export const signs = (name: string) => isEntrance && cardOf(name)?.signs === true;
 export const isManaged = (name: string) => name === 'fleet' || cardOf(name)?.managed === true;
 /** To ask the AI, and to decide on proposals. */
-export const mayAct = (name: string) => app.mayAct && isManaged(name);
+export const mayAct = (name: string) => signs(name) ? app.me?.mayApprove === true : app.mayAct && isManaged(name);
 export const paletteText = () => app.mayAct ? 'Ask the AI, or jump to a server' : 'Jump to a server or a page';
 /** To do something about what happens on the server. */
-export const mayChange = (card: Card) => card.managed && !isPhone && app.mayAct;
+export const mayChange = (card: Card) => signs(card.name) ? app.me?.mayApprove === true : card.managed && !isPhone && app.mayAct;
 /** To decide what is watched and what is told. */
-export const mayManage = (card: Card) => mayChange(card) && app.isAdmin;
+export const mayManage = (card: Card) => mayChange(card) && (signs(card.name) ? app.me?.isOwner === true : app.isAdmin);
 
 export const link = (server: string, tab = 'overview', of = '', incident = '') => '#' + [server, tab, ...(incident ? [of, incident] : [])].map(encodeURIComponent).join('/');
 /** An investigation, with the way back to this page. */
@@ -79,9 +85,36 @@ function readAddress(fleet: Fleet): Place {
   return { server: isKnown ? server : start, tab: isKnown && tab in tabs ? tab : 'overview', of, incident };
 }
 
+/** What waits for a signature, while the person is on the approval page. It stays in this tab. */
+export interface Order { path: string; body: { text?: string }; number: string; back: string }
+const orderKey = 'quibbon-order';
+/** Once, so that nothing is sent twice. */
+export function takeOrder(): Order | null {
+  const kept = sessionStorage.getItem(orderKey);
+  sessionStorage.removeItem(orderKey);
+  try { return kept ? JSON.parse(kept) : null; } catch { return null; }
+}
+
+/** To the approval page, with what the server would do. The address of that page is from the hub, and never from the server. Nobody comes back to the caller. */
+const leaveToSign = (path: string, body: Order['body'], asked: { number: string }) => leave('', asked, { path, body, number: asked.number, back: location.hash });
+
+/** @param kind What the approval page is to do with it. Nothing: approve or decline. */
+export function leave(kind: '' | 'people' | 'add' | 'code', asked: unknown, order: Order): Promise<never> {
+  sessionStorage.setItem(orderKey, JSON.stringify(order));
+  clearTimeout(timer);
+  turn++;
+  // Whoever goes back with the browser finds the page as if nothing had been pressed.
+  addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+  location.assign(`${app.me!.approvalPage}/#${kind && `${kind}/`}${toBase64Url(JSON.stringify(asked))}`);
+  return new Promise(() => {});
+}
+
 export async function call(path: string, body?: unknown): Promise<Response> {
+  const server = body === undefined ? null : /^\/servers\/([^/]+)(?=\/(?!signed\/))/.exec(path);
+  if (server && signs(decodeURIComponent(server[1]!))) path = `${server[0]}/signed${path.slice(server[0].length)}`;
   const response = await fetch('/api' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (response.status === 401 && !['/login', '/join'].includes(path) && !/^\/(phone|client)\//.test(path)) { signOut(); throw new Error('Signed out'); }
+  if (response.status === 428 && app.me?.approvalPage) return leaveToSign(path, body as Order['body'], await response.json());
   return response;
 }
 export const on = (server: string, path: string) => `/servers/${encodeURIComponent(server)}${path}`;

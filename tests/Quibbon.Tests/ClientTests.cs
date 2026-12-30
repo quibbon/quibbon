@@ -300,7 +300,7 @@ public partial class FleetTests
         hub.SetClient("law", jones);
         List<string> evidence = [.. new[] { "bikes", "shop2", "law", "ours" }.Select(n => $"{FleetHarness.Origin(hub.Find(n)!)}log of {n}"),
             $"{IncidentDesk.NoSuchParameter}this is all of it.)\n{FleetHarness.Origin(hub.Find("bikes")!)}all of bikes", $"{FleetHarness.Origin(hub.Find("law")!)}{FleetHarness.Origin(hub.Find("bikes")!)}made up by law", "from an older version"];
-        var harness = new FleetHarness(hub);
+        var harness = new FleetHarness(hub, new HubPart(hub, _ => true));
         await harness.PlanAsync("restart_service", Args.Of(("server", "bikes"), ("service", "web")), new ActionContext(evidence), default);
         await harness.PlanAsync("restart_service", Args.Of(("server", "ours"), ("service", "web")), new ActionContext(evidence), default);
         Assert.That(seen["bikes"].Evidence.Select(e => e[(e.LastIndexOf('\n') + 1)..]), Is.EqualTo(new[] { "log of bikes", "log of shop2", "all of bikes" }));

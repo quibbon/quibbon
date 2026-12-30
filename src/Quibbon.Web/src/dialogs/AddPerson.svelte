@@ -2,7 +2,7 @@
   // A new account, or a new code for one. The person chooses the password, so nobody else ever knows it.
   import { copy } from '../lib/act.ts';
   import { call, message, noAnswer } from '../lib/app.svelte.ts';
-  import { roles } from '../lib/roles.ts';
+  import { clientRoles, rightsOf, roles, type ClientRole } from '../lib/roles.ts';
   import { tell } from '../lib/talk.svelte.ts';
   import { time } from '../lib/text.ts';
   import type { Client, Role } from '../lib/types.ts';
@@ -14,12 +14,12 @@
   // svelte-ignore state_referenced_locally
   let made = $state.raw(invitation), name = $state(''), role = $state<Role>('viewer'), problem = $state('');
   // svelte-ignore state_referenced_locally
-  let owner = $state(client), email = $state(''), isMailed = $state(false);
+  let owner = $state(client), email = $state(''), isMailed = $state(false), clientRole = $state<ClientRole>('look');
   const isLink = $derived(owner !== '' && entrance !== '');
   const address = $derived(made ? `${isLink ? entrance : location.origin}/#join/${made.code}` : '');
   const canMail = $derived(isLink && hasMail && email.trim() !== '');
   async function save() {
-    const response = await call('/accounts', { name, role: owner ? 'viewer' : role, client: owner, email: owner && hasAlerts ? email : '', mail: canMail && isMailed }).catch(() => null);
+    const response = await call('/accounts', { name, role: owner ? 'viewer' : role, client: owner, email: owner && hasAlerts ? email : '', mail: canMail && isMailed, mayApprove: isLink && rightsOf(clientRole).may, isOwner: isLink && rightsOf(clientRole).isOwner }).catch(() => null);
     problem = response?.ok ? '' : response ? await message(response) : noAnswer;
     if (!response?.ok) return;
     made = await response.json();
@@ -53,7 +53,8 @@
     <label for="person-name">Name</label><input id="person-name" maxlength="30" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="anna" bind:value={name}>
     <p class="quiet">Small letters, digits, dots and dashes. It appears next to everything the person approves.</p>
     {#if clients.length > 0}<label for="person-client">Belongs to</label><select id="person-client" bind:value={owner}><option value="">Your team, who see all servers</option>{#each clients as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select>{/if}
-    {#if owner}<p class="quiet">They see only the servers of this client, and can only look.</p>
+    {#if owner}<p class="quiet">They see only the servers of this client.</p>
+      {#if entrance}<fieldset><legend>What they may do</legend>{#each Object.entries(clientRoles) as [id, r] (id)}<label class="choice"><input type="radio" name="client-role" value={id} bind:group={clientRole}><span><b>{r.name}</b><br><span class="quiet">{r.text}</span></span></label>{/each}</fieldset>{/if}
       {#if hasAlerts}<label for="person-email">E-mail address, if you like</label><input id="person-email" type="email" maxlength="254" autocomplete="off" placeholder="anna@example.com" bind:value={email}><p class="quiet">It is for alerts, which they switch on themselves under "Your account".</p>
         {#if canMail}<label class="choice"><input type="checkbox" bind:checked={isMailed}><span>Send the link to sign in to this address</span></label>{/if}{/if}{:else}<fieldset><legend>Role</legend>{#each Object.entries(roles) as [id, r] (id)}<label class="choice"><input type="radio" name="role" value={id} bind:group={role}><span><b>{r.name}</b><br><span class="quiet">{r.text}</span></span></label>{/each}</fieldset>{/if}
   </Dialog>

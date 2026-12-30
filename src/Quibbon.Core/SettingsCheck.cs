@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Quibbon.Actions;
 using Quibbon.Incidents;
 using Quibbon.Kits;
+using Quibbon.Owners;
 using Quibbon.Platform;
 
 namespace Quibbon;
@@ -120,7 +121,8 @@ public static class SettingsCheck
         }
 
         Require(settings.Devices.Count == 0 || settings.Dashboard.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase), "devices needs a dashboard.url with http, on 127.0.0.1. The viewer's connection is encrypted by itself.");
-        Require(settings.Fleet.Access is "view" or "manage", "fleet.access must be view or manage.");
+        Require(settings.Fleet.Access is "view" or "manage" or "owner", "fleet.access must be view, manage or owner.");
+        CheckOwners(settings.Fleet, Require);
         Require(settings.Fleet.HubAwayMinutes is 0 or (>= 2 and <= 10080), "fleet.hubAwayMinutes must be between 2 and 10080, or 0 for no message.");
         var counting = settings.Hub.AiCounting;
         Require(new[] { counting.Input, counting.Output, counting.CacheRead, counting.CacheWrite, counting.CacheWriteLong, counting.LongFactor }.All(w => w is >= 0 and <= 1000) && counting is { Input: > 0, LongFactor: >= 1, LongFrom: >= 0 },
@@ -132,6 +134,21 @@ public static class SettingsCheck
         CheckAlerts(settings, Require);
         return problems;
     }
+
+    private static void CheckOwners(FleetSettings fleet, Action<bool, string> require)
+    {
+        require(IsPage(fleet.ApprovalPage), "fleet.approvalPage must be an https address.");
+        require(fleet.FirstList >= 0, "fleet.firstList must be 0 or more.");
+        if (!fleet.NeedsOwner) return;
+        var owners = fleet.Owners.Select(o => OwnerKey.Parse(o ?? "")).ToList();
+        var approvers = fleet.Approvers.Select(o => OwnerKey.Parse(o ?? "")).ToList();
+        require(!approvers.Contains(null), "fleet.approvers must only have lines of the approval page, such as max=ID.KEY.");
+        var all = owners.Concat(approvers).OfType<OwnerKey>().ToList();
+        require(owners.Count > 0 && !owners.Contains(null), "fleet.owners must have at least one line of the approval page, such as anna=ID.KEY, when fleet.access is owner.");
+        require(all.DistinctBy(o => o.Id).Count() == all.Count && all.DistinctBy(o => o.Name).Count() == all.Count, "fleet.owners and fleet.approvers: every passkey needs its own name, and can be there once.");
+    }
+
+    private static bool IsPage(string address) => Uri.TryCreate(address, UriKind.Absolute, out var page) && (page.Scheme == Uri.UriSchemeHttps || (page.Scheme == Uri.UriSchemeHttp && page.Host == "localhost"));
 
     private static void CheckAlerts(Settings settings, Action<bool, string> require)
     {
@@ -210,6 +227,7 @@ public static class SettingsCheck
         require(clients.Enabled || clients is { Certificate: "", Key: "", BehindPort: 0 }, "clientAccess has a certificate, a key or behindPort, but no url.");
         if (!clients.Enabled) return;
         CheckEntrance(settings, "clientAccess", clients, require);
+        require(IsPage(clients.ApprovalPage), "clientAccess.approvalPage must be an https address.");
         require(settings.Hub.Enabled, "clientAccess is only for a hub. Set hub.enabled, or remove clientAccess.");
         require(PortOf(clients.Url) is not { } port || PortOf(settings.Phone.Url) != port, "clientAccess.url needs another port than phone.url.");
         if (clients.LocalPort is not { } local) return;

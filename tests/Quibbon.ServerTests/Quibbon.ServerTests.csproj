@@ -14,6 +14,11 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Quibbon.Core/Quibbon.Core.csproj" />
+    <ProjectReference Include="../../src/Quibbon/Quibbon.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Quibbon.Tests/TestPasskey.cs" />
   </ItemGroup>
 
   <ItemGroup>

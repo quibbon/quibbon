@@ -541,6 +541,7 @@ Normally the hub calls the servers, so the hub can stay at home behind a router 
 |---|---|
 | `view` (the default) | see the server and its incidents, and run the read-only checks |
 | `manage` | also ask, approve and suggest actions, only within that server's own harness, and [choose what is watched](#choose-what-is-watched) |
+| `owner` | see the server, ask its AI and add notes. Everything else needs the passkey of one of `owners`, which the server checks itself. Passkeys in `approvers` are only good for approving and declining fixes, blocking addresses and taking changes back. Later, one of them can sign a new list of people, which then counts in place of both; `firstList` is the lowest number of such a list that this server takes. The people of a [client](#clients) use this at their address; your team only looks. The approval page is not online yet, so this is not ready for use |
 
 On the page "All servers" you can ask about all of them. The LLM of the hub then uses the checks of every server, so **their results, with
 log lines, go to that LLM**. What it suggests always waits for your approval.
@@ -596,16 +597,20 @@ There is no sign-in with the accounts of a company (SSO).
 ### Clients
 
 If you look after servers of other companies, add each company as a client on the page "People" of the hub, choose its servers, and give its people accounts. They
-[see only the servers of their client](docs/install.md#give-clients-a-look-at-their-servers), and change nothing. Accounts without a client belong to your team and see all servers.
+[see only the servers of their client](docs/install.md#give-clients-a-look-at-their-servers), and change nothing, unless you let somebody approve fixes. Accounts without a client belong to your team and see all servers.
 
 - **They see everything about their servers:** also older problems, log lines, the answers of the AI, notes, and who of your team approved what.
 - **They learn nothing of the rest:** no other server or client, not the server of the hub, no questions about all servers, no weekly summary, and no list of status pages.
 - **Their own servers go on as before.** Your team approves the fixes. When the AI looks at one server of a client, it gets no results from servers of another client.
+- **You can let a person of a client approve some fixes,** in the menu beside the person under "People". They may then start, restart or reload one service on their own servers when Quibbon proposes it,
+  each time with their passkey. [Everything else stays with your team](docs/install.md#let-somebody-of-a-client-approve-fixes), which is told of each decision.
+- **A client can own its servers instead.** With `access` set to `owner`, a server does only what one of its own list of passkeys signed. There, a person who "Can approve" decides on every fix, and an "Owner"
+  also chooses what runs without asking and what is watched. Your team can look, and approves nothing.
 - **They can hear about their own servers,** by e-mail and as notifications in the browser: when a server is offline or back, and when a problem waits for approval, needs a person or is closed. Each person
   switches this on for themselves. It comes with the address on the internet below. All other alerts go to your team only.
 - **You can set limits** for each client, in its menu under "People": how many servers it may have, and [how much the AI of the hub does for them in a month](docs/install.md#limits-for-a-client). Without
   a number there is no limit. A client can also use an API key of its own.
-- **You can read what happened with each client:** who signed in, which passkeys were added, what your team approved on its servers, and more. The people of the client see their own part of it, without the names of your team.
+- **You can read what happened with each client:** who signed in, which passkeys were added, what was approved on its servers, and more. The people of the client see their own part of it, without the names of your team.
 - **A trial can end by itself,** on a last day that you set. After it, the client sees no servers, and gets no alerts and no AI from the hub, until you set a later day. Nothing is deleted.
 - **They can have an address on the internet,** where they sign in with a passkey and without a password. [It is separate from your dashboard](docs/install.md#open-an-address-for-clients), which stays closed.
 

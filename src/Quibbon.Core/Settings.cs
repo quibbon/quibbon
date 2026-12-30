@@ -127,6 +127,9 @@ public sealed class ClientAccess : EntranceAccess
     /// <summary>Whom the people of a client ask when their access has ended, such as an e-mail address. Empty: the page names nobody.</summary>
     public string Contact { get; set; } = "";
 
+    /// <summary>Where the owners of servers with <c>fleet.access</c> <c>owner</c> sign. It is a page apart from this hub, and the settings of these servers name the same one.</summary>
+    public string ApprovalPage { get; set; } = "https://approve.quibbon.com";
+
     public override int? LocalPort => BehindPort == 0 ? null : BehindPort;
 }
 
@@ -203,8 +206,24 @@ public sealed class FleetSettings
     public string Hub { get; set; } = "";
 
     /// <summary><c>view</c>: the hub sees this server and may run the read-only checks. <c>manage</c>: it may also ask, approve and propose
-    /// actions, always within this server's harness.</summary>
+    /// actions, always within this server's harness. <c>owner</c>: it may pass on what one of the <see cref="Owners"/> signed with a passkey, which
+    /// this server checks itself. Without a signature, it can only look, ask the AI and leave notes for it.</summary>
     public string Access { get; set; } = "view";
+
+    /// <summary>With <c>owner</c>: whose signature counts, each as the line that the approval page shows (<c>name=id.key</c>).</summary>
+    public List<string> Owners { get; set; } = [];
+
+    /// <summary>The same for people who may only approve and decline fixes, block or unblock an address, and take changes back.</summary>
+    public List<string> Approvers { get; set; } = [];
+
+    /// <summary>The lowest number of a signed list of people that this server takes. The approval page writes it into the command, so that a hub cannot begin with an old list
+    /// on which somebody still is who was removed.</summary>
+    public int FirstList { get; set; }
+
+    /// <summary>The only page where a signature for this server may be made. Its host must not be the one of the hub. The passkeys are those of the domain above it.</summary>
+    public string ApprovalPage { get; set; } = "https://approve.quibbon.com";
+
+    public bool NeedsOwner => Access == "owner";
 
     /// <summary>How long the hub may be away before this server tells you, if it has alerts of its own. 0: it never does.</summary>
     public double HubAwayMinutes { get; set; } = 10;

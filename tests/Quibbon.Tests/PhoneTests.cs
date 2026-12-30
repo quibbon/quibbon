@@ -169,16 +169,27 @@ public sealed class PhoneTests
         /// <summary>Signs the question for one proposal, and sends the answer for another if <paramref name="sendTo"/> says so.</summary>
         public async Task<HttpStatusCode> DecideAsync(string proposal, string kind = "approve", string? sendTo = null)
         {
-            var asked = await PostAsync($"{proposal}/confirm", new { kind });
-            return asked.IsSuccessStatusCode ? (await PostAsync(sendTo ?? $"{proposal}/{kind}", await SignAsync(asked))).StatusCode : asked.StatusCode;
+            var shown = await ShownAsync(proposal);
+            var asked = await PostAsync($"{proposal}/confirm", new { kind, shown });
+            if (!asked.IsSuccessStatusCode) return asked.StatusCode;
+            return (await PostAsync(sendTo ?? $"{proposal}/{kind}", await SignAsync(asked, shown))).StatusCode;
         }
 
-        public async Task<object> SignAsync(HttpResponseMessage asked)
+        /// <summary>What the page shows of a proposal.</summary>
+        public async Task<JsonNode?> ShownAsync(string proposal)
+        {
+            using var response = await GetAsync(proposal[..proposal.IndexOf("/proposals/", StringComparison.Ordinal)]);
+            if (!response.IsSuccessStatusCode) return null;
+            var found = (await response.Content.ReadFromJsonAsync<JsonNode>())!["proposals"]!.AsArray().Single(p => (string)p!["id"]! == proposal[(proposal.LastIndexOf('/') + 1)..])!;
+            return new JsonObject { ["preview"] = found["preview"]!.DeepClone(), ["estimate"] = found["estimate"]!.DeepClone(), ["reason"] = found["reason"]!.DeepClone() };
+        }
+
+        public async Task<object> SignAsync(HttpResponseMessage asked, JsonNode? shown = null)
         {
             var (ticket, options) = await ReadAsync(asked);
             var (data, client) = (Data(0, []), Client("webauthn.get", options));
             var signature = _key.SignData([.. data, .. SHA256.HashData(client)], HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
-            return new { ticket, credential = Credential(new JsonObject { ["clientDataJSON"] = Encode(client), ["authenticatorData"] = Encode(data), ["signature"] = Encode(signature), ["userHandle"] = _user }) };
+            return new { ticket, shown, credential = Credential(new JsonObject { ["clientDataJSON"] = Encode(client), ["authenticatorData"] = Encode(data), ["signature"] = Encode(signature), ["userHandle"] = _user }) };
         }
 
         private static async Task<(string Ticket, JsonNode Options)> ReadAsync(HttpResponseMessage asked)
@@ -220,8 +231,19 @@ public sealed class PhoneTests
         Assert.That(await second.AddAsync(Code), Is.EqualTo(HttpStatusCode.NotFound));
         Assert.That(await second.SignInAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
 
+        // Signing out also ends every copy of the cookie.
+        var cookie = (await phone.PostAsync("/api/phone/sign-in", await phone.SignAsync(await phone.PostAsync("/api/phone/ask")))).Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        async Task<HttpStatusCode> WithCopyAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/servers");
+            request.Headers.Add("Cookie", cookie);
+            return (await second.SendAsync(request)).StatusCode;
+        }
+
+        Assert.That(await WithCopyAsync(), Is.EqualTo(HttpStatusCode.OK));
         await phone.PostAsync("/api/logout");
         Assert.That((await phone.GetAsync("/api/servers")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That(await WithCopyAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
         phone.LooksAtFace = false;
         Assert.That(await phone.SignInAsync(), Is.EqualTo(HttpStatusCode.Unauthorized));
         (phone.LooksAtFace, phone.SignedOrigin) = (true, "https://sre.example.evil");
@@ -325,8 +347,9 @@ public sealed class PhoneTests
     {
         using var phone = new Browser(_port);
         await phone.AddAsync(Code);
-        Assert.That((await phone.PostAsync($"{Restart}/approve")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized).Or.EqualTo(HttpStatusCode.Forbidden), "without a signature");
-        Assert.That((await phone.PostAsync($"{Restart}/approve", await phone.SignAsync(await phone.PostAsync("/api/phone/ask")))).IsSuccessStatusCode, Is.False, "with the one for signing in");
+        Assert.That((await phone.PostAsync($"{Restart}/approve", new { shown = await phone.ShownAsync(Restart) })).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "without a signature");
+        Assert.That((await phone.PostAsync($"{Restart}/confirm", new { kind = "approve", shown = new { preview = "Something else", estimate = "", reason = "r" } })).StatusCode, Is.EqualTo(HttpStatusCode.Conflict), "for a text that it does not have");
+        Assert.That((await phone.PostAsync($"{Restart}/approve", await phone.SignAsync(await phone.PostAsync("/api/phone/ask"), await phone.ShownAsync(Restart)))).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "with the one for signing in");
         Assert.That((int)await phone.DecideAsync(Other, sendTo: $"{Restart}/approve"), Is.GreaterThanOrEqualTo(400), "with the one for another proposal");
         Assert.That((int)await phone.DecideAsync(Restart, "decline", $"{Restart}/approve"), Is.GreaterThanOrEqualTo(400), "with the one for declining");
         Assert.That(_services.Restarted, Is.Empty);
@@ -510,6 +533,29 @@ public sealed class PhoneTests
     }
 
     [Test]
+    public async Task The_networks_of_one_customer_have_a_limit_together()
+    {
+        var limit = new CallerLimit(_clock, open: 2, perMinute: 100);
+        var (end, served) = (new TaskCompletionSource(), 0);
+        Task Call(string from) => limit.ServeAsync(IPAddress.Parse(from), () =>
+        {
+            served++;
+            return end.Task;
+        });
+
+        var open = Enumerable.Range(0, 100).Select(i => Call($"2001:db8:1:{i:x}::1")).ToList();
+        Assert.That(served, Is.EqualTo(8));
+        open.Add(Call("2001:db8:2::1"));
+        Assert.That(served, Is.EqualTo(9), "another customer");
+        open.AddRange(Enumerable.Range(1, 100).Select(i => Call($"192.0.2.{i}")));
+        Assert.That(served, Is.EqualTo(109), "with IPv4, an address is a customer");
+        end.SetResult();
+        await Task.WhenAll(open);
+        _ = Call("2001:db8:1::1");
+        Assert.That(served, Is.EqualTo(110), "they are gone again");
+    }
+
+    [Test]
     public async Task A_failed_connection_counts_no_longer()
     {
         var limit = new CallerLimit(_clock, open: 1);
@@ -533,20 +579,6 @@ public sealed class PhoneTests
         using var tls = new SslStream(client.GetStream(), false, (_, _, _, _) => seen = true);
         Assert.That(() => tls.AuthenticateAsClient(name), Throws.InstanceOf<IOException>().Or.InstanceOf<System.Security.Authentication.AuthenticationException>());
         Assert.That(seen, Is.False);
-    }
-
-    [Test]
-    public async Task Strangers_cannot_push_out_the_question_of_a_phone()
-    {
-        using var phone = new Browser(_port);
-        await phone.AddAsync(Code);
-        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
-        var book = new PhoneBook(Path.Combine(_folder.Path, "phones.json"), _settings.Phones, _clock);
-        using var keys = new PhoneKeys(book, new Uri(_settings.Phone.Url), _clock);
-        var asked = await keys.AskAsync("one", book.Find(PhoneBook.HashOf(Code)), context);
-        var first = await keys.AskAsync("sign in", null, context);
-        for (var i = 0; i < 5000; i++) await keys.AskAsync("sign in", null, context);
-        Assert.That((keys.IsOpen(asked.Ticket), keys.IsOpen(first.Ticket)), Is.EqualTo((true, false)));
     }
 
     [Test]

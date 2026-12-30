@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="app.html" LogicalName="app.html" />
+    <EmbeddedResource Include="..\..\approve\*" LogicalName="approve/%(Filename)%(Extension)" />
+    <ProjectReference Include="..\..\src\Quibbon.Core\Quibbon.Core.csproj" />
+  </ItemGroup>
+
+</Project>

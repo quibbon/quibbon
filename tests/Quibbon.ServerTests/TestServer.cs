@@ -17,6 +17,12 @@ public sealed class TestServer
     private static IContainer? _server;
     private static string _package = "";
 
+    /// <summary>Where the server waits for the call of a hub.</summary>
+    private const int HubPort = 5089;
+
+    /// <summary>The same port, as this computer reaches it.</summary>
+    public static string HubAddress => $"{_server!.Hostname}:{_server.GetMappedPublicPort(HubPort)}";
+
     private static string Repository([CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
 
     [OneTimeSetUp]
@@ -31,7 +37,7 @@ public sealed class TestServer
         var image = new ImageFromDockerfileBuilder().WithName("quibbon-test-server:latest").WithDockerfileDirectory(Path.Combine(Repository(), "tests", "Quibbon.ServerTests", "server")).WithDockerfile("Dockerfile").WithCleanUp(false).Build();
         await image.CreateAsync();
         _server = new ContainerBuilder(image)
-            .WithPrivileged(true)
+            .WithPrivileged(true).WithPortBinding(HubPort, assignRandomHostPort: true)
             .WithTmpfsMount("/run").WithTmpfsMount("/tmp")
             // Docker cannot keep its layers on top of the layers of another Docker.
             .WithTmpfsMount("/var/lib/docker").WithTmpfsMount("/var/lib/containerd")
@@ -63,7 +69,8 @@ public sealed class TestServer
     /// <returns>What the command wrote. It fails the test when the command fails.</returns>
     public static async Task<string> ShellAsync(string command)
     {
-        var result = await _server!.ExecAsync(["sh", "-c", command]);
+        // On Windows, git may check this code out with line endings that a shell on Linux takes as a part of the last word.
+        var result = await _server!.ExecAsync(["sh", "-c", command.ReplaceLineEndings("\n")]);
         Assert.That(result.ExitCode, Is.Zero, $"{command}\n{result.Stdout}\n{result.Stderr}");
         return result.Stdout.Trim();
     }

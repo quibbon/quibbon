@@ -118,13 +118,13 @@ const tokens = (m, i) => {
   return { lastHour: plus(0, 0, 0), today: plus(0, 0, 0), week: plus(9 + i, 41200 + 7300 * i, 2100 + 240 * i), month: plus(38 + 4 * i, 172000 + 31000 * i, 8900 + 900 * i), total: plus(96 + 11 * i, 431000 + 84000 * i, 22400 + 2300 * i), since: ago(60 * 24 * 74) };
 };
 
-// A cookie "demo-role" shows the dashboard as a viewer or an operator sees it, somebody of the client Miller with "client", or the page to sign in with "nobody".
+// A cookie "demo-role" shows the dashboard as a viewer or an operator sees it, somebody of the client Miller with "client" (who may approve fixes with "demo-approver=yes"), or the page to sign in with "nobody".
 const roleOf = request => /demo-role=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? 'administrator';
 const people = () => ({
   accounts: [
     { id: 'a1', name: 'anna', role: 'administrator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(0), hasPassword: true, codeUntil: null, isMe: true }, { id: 'a2', name: 'ben', role: 'operator', addedAt: ago(60 * 24 * 40), lastSignIn: ago(60 * 6), hasPassword: true, codeUntil: null, isMe: false },
     { id: 'a3', name: 'clara', role: 'viewer', addedAt: ago(90), lastSignIn: null, hasPassword: false, codeUntil: ago(-60 * 70), isMe: false },
-    { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: false, passkeys: 2, codeUntil: null, isMe: false, email: 'erik@example.com', mailOn: true, browsers: 1 },
+    { id: 'a4', name: 'erik', role: 'viewer', client: 'c1', addedAt: ago(60 * 24 * 3), lastSignIn: ago(60 * 5), hasPassword: false, passkeys: 2, codeUntil: null, isMe: false, email: 'erik@example.com', mailOn: true, browsers: 1, mayApprove: true },
     { id: 'a5', name: 'frida', role: 'viewer', client: 'c1', addedAt: ago(120), lastSignIn: null, hasPassword: false, passkeys: 0, codeUntil: ago(-60 * 70), isMe: false, email: 'frida@example.com', mailOn: false, browsers: 0 },
   ],
   clients: [{ id: 'c1', name: 'Miller', servers: ['shop', 'mail', 'staging'], mostServers: 5, monthlyAi: 4e6, lastDay: '2026-03-18', ai: { counted: 3412000, answers: 118, isEstimated: false, resetsOn: '2026-04-01', amount: 4e6, granted: 0, percent: 85 } }], entrance: 'https://care.example.com', hasAlerts: true, hasMail: true,
@@ -132,8 +132,9 @@ const people = () => ({
 });
 const code = { name: 'dora', role: 'operator', code: '00112233445566778899aabbccddeeff', until: ago(-60 * 72) };
 
-const passkeys = () => [{ id: 'k1', name: 'Windows PC', addedAt: ago(60 * 24 * 3), lastUsed: ago(60 * 5), isThis: true }, { id: 'k2', name: 'My phone', addedAt: ago(60 * 24 * 2), lastUsed: null, isThis: false }];
+const passkeys = () => [{ id: 'k1', name: 'Made on Windows PC', addedAt: ago(60 * 24 * 3), lastUsed: ago(60 * 5), isThis: true }, { id: 'k2', name: 'My phone', addedAt: ago(60 * 24 * 2), lastUsed: null, isThis: false }];
 const question = { ticket: 'demo', options: JSON.stringify({ challenge: 'AAAA', rp: { name: 'Quibbon' }, user: { id: 'AAAA', name: 'erik', displayName: 'erik' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] }) };
+const deviceCode = { link: 'https://care.example.com/#device/00112233445566778899aabbccddeeff', size: 41, path: 'M4,4h7v7h-7z M12,4h1v2h-1z M14,4h2v1h-1v2h-2v-1h1z M20,4h1v1h-1z M22,4h4v2h-1v1h-1v-2h-2z M27,4h1v2h1v3h-1v-1h-1z M30,4h7v7h-7z M5,5v5h5v-5z M16,5h1v1h1v-1h1v1h1v2h-1v-1h-2v1h1v2h-1v-1h-1z M31,5v5h5v-5z M6,6h3v3h-3z M22,6h1v1h1v1h1v4h-1v2h-3v1h-1v-2h1v-1h-1v1h-2v-1h1v-1h1v-1h-1v-1h1v-1h1v-1h1z M32,6h3v3h-3z M12,7h1v1h-1z M25,7h1v1h-1z M22,8v2h-1v1h1v-1h1v1h1v-1h-1v-2z M15,9h1v1h-1z M12,10h1v2h-1z M14,10h1v1h-1z M16,10h1v1h-1z M18,10h1v1h-1z M26,10h1v1h1v1h-2z M28,10h1v1h-1z M15,11h1v1h-1z M4,12h1v1h1v1h-1v3h2v-1h-1v-1h1v-1h1v1h2v1h-2v1h1v2h-3v-1h-1v2h-1z M6,12h2v1h-2z M9,12h3v4h-1v-1h-1v-1h1v-1h-2z M14,12h1v1h-1z M25,12h1v1h-1z M30,12h1v1h1v1h1v-2h1v1h1v-1h2v1h-1v1h-2v4h-1v1h-1v-1h-1v4h1v-2h1v1h1v1h-1v2h2v2h-1v-1h-1v1h1v1h-2v-1h-1v-1h-1v1h-1v2h1v-2h1v1h1v1h1v1h1v1h-1v1h4v3h-2v-1h1v-1h-1v1h-1v-1h-1v1h-1v2h1v-1h2v1h-1v2h-2v-1h-1v-1h-1v-1h1v-1h-3v1h-1v-2h-2v-2h3v-3h-1v-1h-2v-1h1v-2h1v2h1v-1h4v-1h-4v-1h-4v-1h-2v-1h1v-1h-2v-1h2v-1h2v-1h1v2h-1v1h-1v1h1v-1h1v1h2v1h1v-1h-1v-1h-2v-1h3v1h1v-1h-1v-1h2v-1h-1v-1h-1v2h-1v-2h-1v-1h-1v-1h3v1h1z M8,13h1v1h-1z M13,13h1v1h-1z M15,13h3v2h-1v1h-1v-1h-1z M25,14h1v1h-1z M36,14h1v3h-1v1h-1v-2h1z M13,15h2v1h-2z M22,15h3v1h-2v1h-4v1h-1v1h-1v-1h-2v-1h3v-1h4z M32,15v1h1v-1z M10,16h1v1h-1z M11,17h1v4h2v1h-1v1h1v1h-1v1h2v-5h-2v-3h1v2h3v1h-1v1h1v-1h1v-1h2v1h-1v1h-1v1h-1v1h-1v1h1v1h-1v1h-1v2h-2v-1h-3v1h1v1h-2v-1h-1v-2h-1v1h-1v-3h1v-1h1v1h1v1h1v1h2v-1h-2v-1h1v-1h1v-1h-1v-1h-1v-1h1v-1h-1v-1h1z M33,19h2v1h-2z M5,20h1v1h-1z M8,20h1v3h-1z M4,21h1v1h-1z M19,21h1v2h-2v-1h1z M21,21h1v1h1v2h-1v2h1v2h1v3h-1v-2h-1v2h-1v-1h-2v1h-3v-2h1v1h1v-1h3v-1h1v-1h-1v-1h-1v2h-1v-1h-1v-1h1v-1h1v-2h1z M35,21h2v1h-2z M6,22h1v1h-1z M10,22h1v1h-1z M34,22h1v1h-1z M4,23h1v3h-1z M17,23h1v1h-1z M35,23h2v1h-2z M24,24h1v1h-1z M36,25h1v2h-2v-1h1z M16,26h1v1h1v2h-1v-1h-1z M5,27h1v1h-1z M4,28h1v1h-1z M6,28h1v1h-1z M15,28h1v1h-1z M26,28h1v1h-1z M34,28h1v1h-1z M12,29h2v1h1v1h-1v1h1v1h-1v1h-1v1h-1v-2h1v-1h-1z M29,29v3h3v-3z M4,30h7v7h-7z M30,30h1v1h-1z M5,31v5h5v-5z M15,31h1v1h-1z M6,32h3v3h-3z M16,32h2v1h1v1h1v1h-1v1h-1v-2h-1v-1h-1z M20,33h4v1h-2v1h2v-1h1v-1h1v1h1v1h1v1h1v1h-2v-1h-1v-1h-1v1h1v1h-3v-1h-1v1h-2v-1h1v-2h-1z M16,34h1v1h-1z M28,34h1v1h-1z M36,35h1v1h-1z M12,36h1v1h-1z M14,36h1v1h-1z M30,36h1v1h-1z' }, scans = {};
 
 const ofMiller = ['shop', 'mail', 'staging'];
 /** What happened with the client Miller. Its people see no names of the team. */
@@ -141,13 +142,15 @@ function clientLog(forTeam, isOlder) {
   const entry = (hour, by, what, more = {}) => ({ at: at(-hour * 3600), by, what, isTeam: false, server: '', detail: '', isForTeam: false, ...more }), team = { isTeam: true };
   const all = isOlder ? [entry(200, 'anna', 'added the server shop', { ...team, server: 'shop' }), entry(201, 'anna', 'added the client Miller', { ...team, isForTeam: true })] : [
     entry(2, 'erik', 'signed in with the passkey Laptop', { detail: 'from 203.0.113.7' }),
-    entry(5, 'ben', 'approved an action: Restart the service shop-web, or start it if it is stopped.', { ...team, server: 'shop' }),
+    entry(4, 'erik', 'approved an action: Restart the container shop-web, or start it if it is stopped. It worked.', { server: 'shop' }),
+    entry(5, 'ben', 'approved an action: Restart the service nginx, or start it if it is stopped. It worked.', { ...team, server: 'shop' }),
     entry(30, 'anna', 'changed the limits', { ...team, isForTeam: true, detail: 'servers: 5 at most, AI in a month: 4,000,000 tokens, last day: 18 March 2026 (UTC)' }),
     entry(31, 'erik', 'switched alerts on, by e-mail', { detail: 'from 203.0.113.7' }),
     entry(52, 'erik', 'added the passkey Laptop', { detail: 'from 203.0.113.7' })];
   return { entries: all.filter(e => forTeam || !e.isForTeam).map(e => forTeam ? e : { ...e, by: e.isTeam ? '' : e.by, detail: '' }), older: isOlder ? null : 1200 };
 }
-const servers = (role, cookies = '') => role === 'client' ? { isHub: true, me: { name: 'erik', role: 'viewer', hasAccount: true, isClient: true, client: 'Miller', ai: { percent: 85, resetsOn: '2026-04-01', isNone: false }, access: { lastDay: '2026-03-18', hasEnded: /demo-ended=yes/.test(cookies), ask: 'help@example.com' } }, phone: '', id: '', port: 0, waiting: 0, updates: null, version: machines.map(card)[0].version, servers: /demo-ended=yes/.test(cookies) ? [] : machines.map(card).filter(s => ofMiller.includes(s.name)).map(s => ({ ...s, group: '', tokens: null })) } : ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
+const isApprover = cookies => /demo-approver=yes/.test(cookies ?? '');
+const servers = (role, cookies = '') => role === 'client' ? { isHub: true, me: { name: 'erik', role: 'viewer', hasAccount: true, isClient: true, client: 'Miller', mayApprove: isApprover(cookies), ai: { percent: 85, resetsOn: '2026-04-01', isNone: false }, access: { lastDay: '2026-03-18', hasEnded: /demo-ended=yes/.test(cookies), ask: 'help@example.com' } }, phone: '', id: '', port: 0, waiting: 0, updates: null, version: machines.map(card)[0].version, servers: /demo-ended=yes/.test(cookies) ? [] : machines.map(card).filter(s => ofMiller.includes(s.name)).map(s => ({ ...s, group: '', tokens: null })) } : ({ isHub: true, me: { name: 'anna', role, hasAccount: true }, phone: '', id: 'demo', port: 0, waiting: 0, updates: null, servers: machines.map(card) });
 
 const actions = [
   ['restart_service', 'Restarts a service or container, or starts it when it is stopped.', 'ask'], ['reload_service', 'Has a web server read its configuration and certificates again, without an interruption. The configuration is tested first.', 'auto'],
@@ -236,6 +239,11 @@ const timeline = name => {
   ];
 };
 
+/** Somebody of a client who may approve this reads what it does. */
+const forReader = (incident, request) => roleOf(request) !== 'client' ? incident
+  : !isApprover(request.headers.cookie) ? { ...incident, tokens: null, proposals: incident.proposals.map(p => p.state === 'pending' ? { ...p, whyNot: 'Your account may only look. The people who look after your servers decide on this, or let you do it.' } : p) }
+  : { ...incident, tokens: null, proposals: incident.proposals.map(p => p.state === 'pending' ? { ...p, effect: 'It is away for a moment while it starts again. Whoever uses it right then is interrupted.' } : p) };
+
 const setStage = to => {
   if (to === 'found') opened = now();
   if (to === 'running') approvedAt = now();
@@ -260,13 +268,15 @@ http.createServer((request, response) => {
     if (parts[2] === 'reset') { opened = now() - 3 * 60000; stage = 'waiting'; } else if (['quiet', 'found', 'investigating', 'waiting', 'running', 'verifying', 'resolved'].includes(parts[2])) setStage(parts[2]); else return send(404, {});
     return send(200, { stage });
   }
+  if (url === '/guide') return send(200, fs.readFileSync(path.join(built, 'guide.html'), 'utf8').replaceAll('{product}', 'Quibbon'), 'text/html; charset=utf-8');
   if (['/icon.svg', '/worker.js'].includes(url)) return send(200, fs.readFileSync(path.join(root, url)), types[path.extname(url)]);
   if (['/app.css', '/app.js', '/inter-latin-wght-normal.woff2'].includes(url)) return send(200, fs.readFileSync(path.join(built, url)), types[path.extname(url)]);
   if (url === '/api/push' && request.method === 'GET') return send(200, { publicKey: '', on: false });
   if (url === '/api/invited') return send(200, code);
   if (url === '/api/client/invited') return send(200, { name: 'erik', ...question });
+  if (url === '/api/client/device') return send(200, { name: 'erik', client: 'Miller', ...question });
   if (url === '/api/client/ask') return send(200, question);
-  if (['/api/client/join', '/api/client/sign-in'].includes(url)) { response.setHeader('Set-Cookie', 'demo-role=client; Path=/; SameSite=Strict'); return send(200, {}); }
+  if (['/api/client/join', '/api/client/device/join', '/api/client/sign-in'].includes(url)) { response.setHeader('Set-Cookie', 'demo-role=client; Path=/; SameSite=Strict'); return send(200, {}); }
   if (url.startsWith('/api/') && roleOf(request) === 'nobody') return send(401, {});
   if (url === '/api/accounts') return roleOf(request) === 'administrator' ? send(200, request.method === 'GET' ? people() : code) : send(403, { message: 'Only an administrator may do this.' });
   if (parts[2] === 'accounts' && parts[4] === 'code' && roleOf(request) === 'administrator') return send(200, { ...code, name: people().accounts.find(a => a.id === parts[3])?.name });
@@ -274,14 +284,17 @@ http.createServer((request, response) => {
   if (url === '/api/me/alerts/browser/is') return send(200, { on: false });
   if (url === '/api/me/alerts/mail') { response.setHeader('Set-Cookie', `demo-mail=${/demo-mail=on/.test(request.headers.cookie ?? '') ? 'off' : 'on'}; Path=/; SameSite=Strict`); return send(200, {}); }
   if (url === '/api/me/alerts/test') return send(200, {});
-  if (parts[2] === 'accounts' && parts[4] === 'email' && roleOf(request) === 'administrator') return send(200, {});
+  if (parts[2] === 'accounts' && ['email', 'approve'].includes(parts[4]) && roleOf(request) === 'administrator') return send(200, {});
   if (url === '/api/me/log' || (parts[2] === 'clients' && parts[4] === 'log' && roleOf(request) === 'administrator')) return send(200, clientLog(url !== '/api/me/log', new URL(request.url, 'http://demo').searchParams.has('before')));
   if (parts[2] === 'clients' && parts[4] === 'limits' && roleOf(request) === 'administrator') return send(200, { warning: '' });
   if (url === '/api/me/ai-key/ask') return send(200, question);
   if (['/api/me/ai-key', '/api/me/ai-key/remove'].includes(url) || (parts[2] === 'clients' && parts[4] === 'ai-key' && roleOf(request) === 'administrator')) return send(200, {});
   if (url === '/api/me/passkeys') return send(200, passkeys());
   if (['/api/me/passkeys/ask', '/api/me/passkeys/confirm'].includes(url)) return send(200, question);
-  if (url === '/api/me/passkeys/add') return send(200, {});
+  if (url === '/api/me/passkeys/add' || (parts[3] === 'passkeys' && parts[5] === 'remove')) return send(200, {});
+  // The picture is a real QR code, of a link that opens nothing. Somebody scans it a few seconds later.
+  if (url === '/api/me/passkeys/device') { const id = `d${Object.keys(scans).length}`; scans[id] = 0; return send(200, { id, until: ago(-10), ...deviceCode }); }
+  if (parts[3] === 'passkeys' && parts[4] === 'device') return send(200, parts[6] === 'end' ? {} : { isOpen: true, added: ++scans[parts[5]] > 2 ? { id: 'k3', name: 'Made on iPhone' } : null });
   // Quibbon answers a client in the same way for a server of somebody else and for one that does not exist.
   if (roleOf(request) === 'client' && ((parts[2] === 'servers' && parts[3] && !ofMiller.includes(parts[3])) || ['/api/status', '/api/week', '/api/week/plan'].includes(url))) return send(404, {});
   if (url === '/api/servers') return send(200, servers(roleOf(request), request.headers.cookie));
@@ -292,15 +305,16 @@ http.createServer((request, response) => {
     if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});
     if (parts[4] === 'trends') return send(200, trends(parts[3]));
     if (parts[4] === 'timeline') return send(200, timeline(parts[3]));
-    if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, investigation()) : others[parts[5]] ? send(200, others[parts[5]]()) : send(404, {});
+    if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, forReader(investigation(), request)) : others[parts[5]] ? send(200, others[parts[5]]()) : send(404, {});
   }
   if (parts[2] === 'servers' && parts[6] === 'proposals' && request.method === 'POST') {
+    if (roleOf(request) === 'client' && !isApprover(request.headers.cookie)) return send(403, { message: 'The people who look after your servers decide this.' });
     if (parts[8] === 'confirm') return send(200, { ticket: 'demo', options: '{"challenge":"AAAA"}' });
     if (stage !== 'waiting') return send(409, {});
     if (parts[8] !== 'approve') return send(409, { message: 'Only approving is part of the demo.' });
     setStage('running');
     if (!process.env.DEMO_MANUAL) { later(2, 'verifying', 'running'); setTimeout(() => later(0, 'resolved', 'verifying'), 6000).unref(); }
-    return send(200, {});
+    return send(200, { succeeded: true, message: 'shop-reports was restarted and is running.' });
   }
   if (request.method === 'POST') return send(409, { message: 'This is a demo with invented servers. Only the fix for the shop can be approved.' });
   send(404, {});

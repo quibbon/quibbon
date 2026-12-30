@@ -3,6 +3,7 @@
 #   sh install.sh          asks which LLM to use
 #   sh install.sh --yes    asks nothing and sets no LLM
 #   sh install.sh --hub ID [--manage]    also trusts the hub with this ID, which may then look; with --manage it may also approve actions
+#   sh install.sh --hub ID --owner LINE [--list NUMBER] [--act] [--link LINK]    as the approval page writes it, for a server that belongs to this owner; see quibbon help
 # Exit code 3 means that Quibbon is installed and runs, and that its check at the end found something.
 set -eu
 
@@ -10,17 +11,23 @@ source=$(cd "$(dirname "$0")" && pwd)
 settings=/etc/quibbon/quibbon.json
 fail() { echo "$1" >&2; exit 1; }
 
-yes= hub= manage=
+yes= hub= manage= owner= list= act= link=
 while [ $# -gt 0 ]; do
     case "$1" in
         --yes) yes=--yes ;;
         --hub) [ -n "${2:-}" ] || fail "Give the ID that the hub's dashboard shows after --hub."; hub=$2; shift ;;
         --manage) manage=--manage ;;
-        *) fail "There is no option $1. Options: --yes, --hub ID, --manage." ;;
+        --owner|--list|--link)
+            [ -n "${2:-}" ] || fail "There is nothing after $1."
+            case $1 in --owner) owner=$2 ;; --list) list=$2 ;; --link) link=$2 ;; esac
+            shift ;;
+        --act) act=--act ;;
+        *) fail "There is no option $1. Options: --yes, --hub ID, --manage, --owner LINE, --list NUMBER, --act, --link LINK." ;;
     esac
     shift
 done
-[ -z "$manage" ] || [ -n "$hub" ] || fail "--manage only works together with --hub ID."
+[ -z "$manage$owner" ] || [ -n "$hub" ] || fail "--manage and --owner only work together with --hub ID."
+[ -z "$list$act$link" ] || [ -n "$owner" ] || fail "--list, --act and --link only work together with --owner LINE."
 [ "$(id -u)" = 0 ] || fail "Run this as root: sudo sh $0"
 [ -d /run/systemd/system ] || fail "Quibbon needs systemd."
 [ -f "$source/quibbon" ] || fail "There is no Quibbon in $source. Run this from the unpacked package."
@@ -90,10 +97,16 @@ quibbon check || found=3
 joined=
 if [ -n "$hub" ]; then
     echo
-    if quibbon join-hub "$hub" $manage; then joined=1; else found=3; echo "Quibbon is installed, but this server has not joined the hub. Try again: sudo quibbon join-hub ID" >&2; fi
+    if quibbon join-hub "$hub" $manage ${owner:+--owner "$owner"} ${list:+--list "$list"} $act ${link:+--link "$link"}; then joined=1; else found=3; echo "Quibbon is installed, but this server has not joined the hub. Try again: sudo quibbon join-hub ID, or with the command that you ran." >&2; fi
 fi
 # An update needs no explanations.
 [ -n "$first" ] || exit $found
+# Whoever ran the command of the approval page goes on there, and needs no dashboard on this server.
+if [ -n "$link" ] && [ -n "$joined" ]; then
+    echo
+    echo "Go on in the browser. Quibbon has a dashboard on this server too, and its settings are here: sudo quibbon edit"
+    exit $found
+fi
 cat <<EOF
 
 Next:

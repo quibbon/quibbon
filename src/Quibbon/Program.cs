@@ -12,6 +12,7 @@ using Quibbon.Incidents;
 using Quibbon.Kits;
 using Quibbon.Llm;
 using Quibbon.Metrics;
+using Quibbon.Owners;
 using Quibbon.Phones;
 using Quibbon.Platform;
 using Quibbon.Probes;
@@ -24,9 +25,9 @@ using Quibbon.Viewer;
 using Quibbon.Watches;
 
 const string EnvironmentPrefix = "QUIBBON_";
-const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", MarkedSince = "--marked-since=", View = "--view", ViewPort = "--view=";
-string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, MarkedSince, ViewPort];
-string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", "--set-ai", "--set-claude", "--set-telegram", "--test-ai", "--client-port", View, "--no-browser", .. withValue];
+const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", MarkedSince = "--marked-since=", Owner = "--owner=", Approver = "--approver=", FirstList = "--list=", LinkOf = "--link=", View = "--view", ViewPort = "--view=";
+string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, MarkedSince, ViewPort, Owner, Approver, FirstList, LinkOf];
+string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--act", "--leave-hub", "--set-ai", "--set-claude", "--set-telegram", "--test-ai", "--client-port", View, "--no-browser", .. withValue];
 if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !options.Contains(a) && !withValue.Any(o => a.StartsWith(o, StringComparison.Ordinal))) is { } unknown)
 {
     Console.Error.WriteLine($"There is no option {unknown}. Options: {string.Join(", ", options)}.");
@@ -48,7 +49,9 @@ if (args.Contains("--setup")) return await SetupCommand.RunAsync(path, ask: !arg
 
 string? Value(string option) => args.FirstOrDefault(a => a.StartsWith(option, StringComparison.Ordinal))?[option.Length..];
 if (Value(VerifyRelease) is { } package) return ReleaseSignature.Run(package);
-if (Value(JoinHub) is { } hubLine) return TrustCommand.Join(path, hubLine, args.Contains("--manage"));
+if (Value(JoinHub) is { } hubLine) return TrustCommand.Join(path, hubLine, args.Contains("--manage"), Values(Owner), Values(Approver), Value(FirstList), args.Contains("--act"));
+
+IReadOnlyList<string> Values(string option) => [.. args.Where(a => a.StartsWith(option, StringComparison.Ordinal)).Select(a => a[option.Length..])];
 if (Value(AddDevice) is { } added) return TrustCommand.AddDevice(path, added);
 if (Value(RemoveDevice) is { } removed) return TrustCommand.RemoveDevice(path, removed);
 if (args.Contains(View) || Value(ViewPort) is not null)
@@ -178,13 +181,19 @@ DefaultPaths.CreatePrivate(data);
 var identity = Identity.LoadOrCreate(Path.Combine(data, "identity.pem"));
 if (args.Contains("--id"))
 {
+    if (Value(LinkOf) is { } link)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
+        return await LinkCommand.RunAsync(link, identity.Id, http, Console.Out, Console.Error, CancellationToken.None);
+    }
+
     TrustCommand.ShowId(settings, identity.Id);
     return 0;
 }
 
 var token = DashboardAuth.LoadOrCreateToken(Path.Combine(data, "dashboard-token"));
 
-using var accounts = new AccountBook(AccountBook.FileIn(data), TimeProvider.System);
+using var accounts = new AccountBook(AccountBook.FileIn(data), TimeProvider.System) { HasNamesPerClient = settings.ClientAccess.Enabled };
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
 // Only the settings file and QUIBBON_ variables count; an appsettings.json or ASPNETCORE_URLS lying around must not change anything.
@@ -198,7 +207,7 @@ var services = builder.Services;
 ServerParts.Add(services, settings, data);
 services.AddSingleton(settings.Telegram);
 services.AddDataProtection().SetApplicationName("quibbon").PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(data, "keys")));
-DashboardAuth.AddTo(services, identity.Id, token, accounts);
+DashboardAuth.AddTo(services, identity.Id, token, accounts, new SignIns(Path.Combine(data, "sign-ins.json"), TimeProvider.System));
 
 services.AddSingleton<IMetricsReader, MetricsReader>();
 services.AddSingleton(new WebsiteChecker(WebsiteChecker.CreateClient()));
@@ -238,7 +247,7 @@ ILanguageModel NewModel(IServiceProvider p)
     };
 }
 
-if (settings.LlmProvider == "hub") services.AddSingleton(p => new HubModel(settings.Fleet.Access == "manage", TimeProvider.System));
+if (settings.LlmProvider == "hub") services.AddSingleton(p => new HubModel(settings.Fleet.Access is "manage" or "owner", TimeProvider.System));
 var ownModel = settings.LlmProvider is not ("hub" or "none");
 var turn = new SemaphoreSlim(1, 1);
 services.AddSingleton(p => settings.Hub.Enabled && ownModel ? new TakingTurns(NewModel(p), turn) : NewModel(p));
@@ -247,7 +256,7 @@ services.AddSingleton<OverviewProbe>().AddSingleton<FirstChecks>();
 if (useHelper)
 {
     services.AddSingleton(new HelperClient(settings, HelperProtocol.DefaultEndpoint));
-    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>().AddSingleton<IWatched, RemoteWatched>().AddSingleton<ITimeline, RemoteTimeline>().AddSingleton<ITerminals, RemoteTerminals>();
+    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>().AddSingleton<IWatched, RemoteWatched>().AddSingleton<ITimeline, RemoteTimeline>().AddSingleton<ITerminals, RemoteTerminals>().AddSingleton<IOwners, RemoteOwners>();
     // The last registration counts.
     services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(ServerParts.SystemServices(p.GetRequiredService<IProcessRunner>()), new RemoteContainers(p.GetRequiredService<HelperClient>())));
 }
@@ -255,7 +264,7 @@ else
 {
     services.AddSingleton<IHarness>(p => p.GetRequiredService<Harness>()).AddSingleton<IBlocks>(p => p.GetRequiredService<BlockList>()).AddSingleton<IAttackReader>(p => p.GetRequiredService<AttackReader>()).AddSingleton<IChanges>(p => p.GetRequiredService<ServerChanges>()).AddSingleton<IWatched>(p => p.GetRequiredService<WatchedKeeper>());
     if (!settings.Harness.DryRun) services.AddHostedService<BlockService>();
-    services.AddHostedService<RestoreService>().AddSingleton<ITimeline>(p => p.GetRequiredService<Timeline>()).AddSingleton<ITerminals>(p => p.GetRequiredService<Terminals>());
+    services.AddHostedService<RestoreService>().AddSingleton<ITimeline>(p => p.GetRequiredService<Timeline>()).AddSingleton<ITerminals>(p => p.GetRequiredService<Terminals>()).AddSingleton<IOwners>(p => p.GetRequiredService<OwnerDesk>());
     if (settings.Monitor.Changes.Enabled) services.AddHostedService<TimelineService>();
 }
 
@@ -342,6 +351,8 @@ if (settings.Phone.Enabled)
 
 if (settings.ClientAccess.Enabled)
 {
+    services.AddSingleton(new PeopleBook(PeopleBook.FileIn(data), accounts, new Uri(settings.ClientAccess.ApprovalPage), TimeProvider.System)).AddSingleton(new ServerCodes(TimeProvider.System));
+    services.AddSingleton<PeopleCare>().AddHostedService(p => p.GetRequiredService<PeopleCare>()).AddSingleton(TimeProvider.System);
     // With a key of its own, so that nothing of the phones works for clients, or the other way round.
     services.AddSingleton(p => new ClientAlerts(settings, p.GetRequiredService<Hub>(), p.GetRequiredService<ClientBook>(), accounts,
         new WebPush(WebPush.LoadOrCreateKey(Path.Combine(data, "client-push-key.pem")), new HttpClient(OutsideNetwork.CreateHandler(redirects: 0)) { Timeout = TimeSpan.FromSeconds(20) }, new Uri(settings.ClientAccess.Url).GetLeftPart(UriPartial.Authority), TimeProvider.System),

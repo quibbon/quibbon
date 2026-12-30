@@ -20,8 +20,12 @@ export async function create(question: Question) {
 export const why = (e: unknown, device = 'device') => !(e instanceof Error) ? String(e) : e.name === 'NotAllowedError' ? `That was cancelled, or this ${device} has no passkey for this address.`
   : e.name === 'InvalidStateError' ? `This ${device} has a passkey for you already.` : e.message;
 
-/** What to call a passkey, until the person says something better. */
+/** For everybody who creates one: the browser may ask in a window of its own, before the device does. */
+export const keeper = 'A password manager may offer to keep the passkey, and then it works on every device where you use that password manager. Otherwise, choose the device itself.';
+
+/** What to call a passkey, until the person says something better. It says where it was made, because a password manager may keep it. */
 export function deviceName(agent: string) {
   const known: [RegExp, string][] = [[/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Android/, 'Android phone'], [/Windows/, 'Windows PC'], [/Macintosh/, 'Mac'], [/Linux|CrOS/, 'Linux PC']];
-  return known.find(([pattern]) => pattern.test(agent))?.[1] ?? 'My device';
+  const device = known.find(([pattern]) => pattern.test(agent))?.[1];
+  return device ? `Made on ${device}` : 'My passkey';
 }
