@@ -312,6 +312,10 @@ limits for each network, TLS only for the right name, the check of the origin, a
   The hub keeps public keys only, in `accounts.clients.json`.
 - **The first passkey comes with the invitation.** The code is used up in the same step that keeps the passkey, so one link makes one passkey, and a failed try can be repeated. A new code ends
   everything from before.
+- **Another device adds its passkey with a code,** because not every computer can hand a passkey to a phone. Making the code takes a signature for just that. It works once, for ten minutes, and there is one for each account.
+  `AccountBook` keeps its hash, in memory only. It ends with a newer one, a new invitation, the account, the client, its last day and the passkey that allowed it, when its page is closed, and when Quibbon restarts. It opens
+  nothing by itself: all it does is add one passkey, and the device signs in with that. It has routes of its own, so it is no invitation. It is after the `#` of the link, which browsers do not send, and the hub draws the
+  QR code. The other device sees whose account it is before it creates the passkey. The page with the code shows at once which device came, and can remove it.
 - **A sign-in alone changes nothing that lasts.** Each passkey that is added or removed, and each browser that is to get alerts, is signed with a passkey that is there. The question for it belongs to this
   account and this change, works once and for two minutes. Without one, a person can only switch alerts off, or e-mails on, which go to an address that an administrator wrote.
 - **An invitation by e-mail** is made and sent in one step, so the code is only in the mail. The audit log names who sent it, and to which address. If the mail server refuses it, the administrator gets the link

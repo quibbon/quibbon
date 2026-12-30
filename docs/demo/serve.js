@@ -134,6 +134,7 @@ const code = { name: 'dora', role: 'operator', code: '00112233445566778899aabbcc
 
 const passkeys = () => [{ id: 'k1', name: 'Windows PC', addedAt: ago(60 * 24 * 3), lastUsed: ago(60 * 5), isThis: true }, { id: 'k2', name: 'My phone', addedAt: ago(60 * 24 * 2), lastUsed: null, isThis: false }];
 const question = { ticket: 'demo', options: JSON.stringify({ challenge: 'AAAA', rp: { name: 'Quibbon' }, user: { id: 'AAAA', name: 'erik', displayName: 'erik' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] }) };
+const deviceCode = { link: 'https://care.example.com/#device/00112233445566778899aabbccddeeff', size: 41, path: 'M4,4h7v7h-7z M12,4h1v2h-1z M14,4h2v1h-1v2h-2v-1h1z M20,4h1v1h-1z M22,4h4v2h-1v1h-1v-2h-2z M27,4h1v2h1v3h-1v-1h-1z M30,4h7v7h-7z M5,5v5h5v-5z M16,5h1v1h1v-1h1v1h1v2h-1v-1h-2v1h1v2h-1v-1h-1z M31,5v5h5v-5z M6,6h3v3h-3z M22,6h1v1h1v1h1v4h-1v2h-3v1h-1v-2h1v-1h-1v1h-2v-1h1v-1h1v-1h-1v-1h1v-1h1v-1h1z M32,6h3v3h-3z M12,7h1v1h-1z M25,7h1v1h-1z M22,8v2h-1v1h1v-1h1v1h1v-1h-1v-2z M15,9h1v1h-1z M12,10h1v2h-1z M14,10h1v1h-1z M16,10h1v1h-1z M18,10h1v1h-1z M26,10h1v1h1v1h-2z M28,10h1v1h-1z M15,11h1v1h-1z M4,12h1v1h1v1h-1v3h2v-1h-1v-1h1v-1h1v1h2v1h-2v1h1v2h-3v-1h-1v2h-1z M6,12h2v1h-2z M9,12h3v4h-1v-1h-1v-1h1v-1h-2z M14,12h1v1h-1z M25,12h1v1h-1z M30,12h1v1h1v1h1v-2h1v1h1v-1h2v1h-1v1h-2v4h-1v1h-1v-1h-1v4h1v-2h1v1h1v1h-1v2h2v2h-1v-1h-1v1h1v1h-2v-1h-1v-1h-1v1h-1v2h1v-2h1v1h1v1h1v1h1v1h-1v1h4v3h-2v-1h1v-1h-1v1h-1v-1h-1v1h-1v2h1v-1h2v1h-1v2h-2v-1h-1v-1h-1v-1h1v-1h-3v1h-1v-2h-2v-2h3v-3h-1v-1h-2v-1h1v-2h1v2h1v-1h4v-1h-4v-1h-4v-1h-2v-1h1v-1h-2v-1h2v-1h2v-1h1v2h-1v1h-1v1h1v-1h1v1h2v1h1v-1h-1v-1h-2v-1h3v1h1v-1h-1v-1h2v-1h-1v-1h-1v2h-1v-2h-1v-1h-1v-1h3v1h1z M8,13h1v1h-1z M13,13h1v1h-1z M15,13h3v2h-1v1h-1v-1h-1z M25,14h1v1h-1z M36,14h1v3h-1v1h-1v-2h1z M13,15h2v1h-2z M22,15h3v1h-2v1h-4v1h-1v1h-1v-1h-2v-1h3v-1h4z M32,15v1h1v-1z M10,16h1v1h-1z M11,17h1v4h2v1h-1v1h1v1h-1v1h2v-5h-2v-3h1v2h3v1h-1v1h1v-1h1v-1h2v1h-1v1h-1v1h-1v1h-1v1h1v1h-1v1h-1v2h-2v-1h-3v1h1v1h-2v-1h-1v-2h-1v1h-1v-3h1v-1h1v1h1v1h1v1h2v-1h-2v-1h1v-1h1v-1h-1v-1h-1v-1h1v-1h-1v-1h1z M33,19h2v1h-2z M5,20h1v1h-1z M8,20h1v3h-1z M4,21h1v1h-1z M19,21h1v2h-2v-1h1z M21,21h1v1h1v2h-1v2h1v2h1v3h-1v-2h-1v2h-1v-1h-2v1h-3v-2h1v1h1v-1h3v-1h1v-1h-1v-1h-1v2h-1v-1h-1v-1h1v-1h1v-2h1z M35,21h2v1h-2z M6,22h1v1h-1z M10,22h1v1h-1z M34,22h1v1h-1z M4,23h1v3h-1z M17,23h1v1h-1z M35,23h2v1h-2z M24,24h1v1h-1z M36,25h1v2h-2v-1h1z M16,26h1v1h1v2h-1v-1h-1z M5,27h1v1h-1z M4,28h1v1h-1z M6,28h1v1h-1z M15,28h1v1h-1z M26,28h1v1h-1z M34,28h1v1h-1z M12,29h2v1h1v1h-1v1h1v1h-1v1h-1v1h-1v-2h1v-1h-1z M29,29v3h3v-3z M4,30h7v7h-7z M30,30h1v1h-1z M5,31v5h5v-5z M15,31h1v1h-1z M6,32h3v3h-3z M16,32h2v1h1v1h1v1h-1v1h-1v-2h-1v-1h-1z M20,33h4v1h-2v1h2v-1h1v-1h1v1h1v1h1v1h1v1h-2v-1h-1v-1h-1v1h1v1h-3v-1h-1v1h-2v-1h1v-2h-1z M16,34h1v1h-1z M28,34h1v1h-1z M36,35h1v1h-1z M12,36h1v1h-1z M14,36h1v1h-1z M30,36h1v1h-1z' }, scans = {};
 
 const ofMiller = ['shop', 'mail', 'staging'];
 /** What happened with the client Miller. Its people see no names of the team. */
@@ -271,8 +272,9 @@ http.createServer((request, response) => {
   if (url === '/api/push' && request.method === 'GET') return send(200, { publicKey: '', on: false });
   if (url === '/api/invited') return send(200, code);
   if (url === '/api/client/invited') return send(200, { name: 'erik', ...question });
+  if (url === '/api/client/device') return send(200, { name: 'erik', client: 'Miller', ...question });
   if (url === '/api/client/ask') return send(200, question);
-  if (['/api/client/join', '/api/client/sign-in'].includes(url)) { response.setHeader('Set-Cookie', 'demo-role=client; Path=/; SameSite=Strict'); return send(200, {}); }
+  if (['/api/client/join', '/api/client/device/join', '/api/client/sign-in'].includes(url)) { response.setHeader('Set-Cookie', 'demo-role=client; Path=/; SameSite=Strict'); return send(200, {}); }
   if (url.startsWith('/api/') && roleOf(request) === 'nobody') return send(401, {});
   if (url === '/api/accounts') return roleOf(request) === 'administrator' ? send(200, request.method === 'GET' ? people() : code) : send(403, { message: 'Only an administrator may do this.' });
   if (parts[2] === 'accounts' && parts[4] === 'code' && roleOf(request) === 'administrator') return send(200, { ...code, name: people().accounts.find(a => a.id === parts[3])?.name });
@@ -287,7 +289,10 @@ http.createServer((request, response) => {
   if (['/api/me/ai-key', '/api/me/ai-key/remove'].includes(url) || (parts[2] === 'clients' && parts[4] === 'ai-key' && roleOf(request) === 'administrator')) return send(200, {});
   if (url === '/api/me/passkeys') return send(200, passkeys());
   if (['/api/me/passkeys/ask', '/api/me/passkeys/confirm'].includes(url)) return send(200, question);
-  if (url === '/api/me/passkeys/add') return send(200, {});
+  if (url === '/api/me/passkeys/add' || (parts[3] === 'passkeys' && parts[5] === 'remove')) return send(200, {});
+  // The picture is a real QR code, of a link that opens nothing. Somebody scans it a few seconds later.
+  if (url === '/api/me/passkeys/device') { const id = `d${Object.keys(scans).length}`; scans[id] = 0; return send(200, { id, until: ago(-10), ...deviceCode }); }
+  if (parts[3] === 'passkeys' && parts[4] === 'device') return send(200, parts[6] === 'end' ? {} : { isOpen: true, added: ++scans[parts[5]] > 2 ? { id: 'k3', name: 'iPhone' } : null });
   // Quibbon answers a client in the same way for a server of somebody else and for one that does not exist.
   if (roleOf(request) === 'client' && ((parts[2] === 'servers' && parts[3] && !ofMiller.includes(parts[3])) || ['/api/status', '/api/week', '/api/week/plan'].includes(url))) return send(404, {});
   if (url === '/api/servers') return send(200, servers(roleOf(request), request.headers.cookie));

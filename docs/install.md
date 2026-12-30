@@ -248,11 +248,13 @@ Good to know:
   in the settings of the hub, whose `to` list stays the one of your team. The mails come from the address in `from`. Notifications need no settings, and on an iPhone or iPad the page has to be on the home screen.
 - **What a client is not told:** what was open before the server became theirs, log lines, the answers of the AI, and anything about other servers. Nobody gets more than 20 e-mails and 20 notifications in an
   hour. Then one more says that there is more on the page. If an e-mail cannot be delivered, you see why under "People".
-- **A second passkey** is a good idea, for example on the phone. Each person adds and removes their own under "Your account", at most 10, and confirms each change with a passkey they have.
+- **More devices.** Under "Your account", "Add another device" shows a QR code after the person confirmed with a passkey they have. The other device scans it and creates a passkey of its own, and the ones from
+  before go on working. The code works once, for ten minutes, and ends when the person closes it. "Add a passkey" is for a security key, or for a phone that the browser reaches itself. Each person can have 10
+  passkeys, and confirms each change with one of them. You get a message for each device that is added.
 - **If somebody loses the device,** choose "Lost passkey" in the menu beside the person. All their passkeys and sign-ins end at once, and you get a new link for them.
 - **A sign-in lasts a day,** also when it is used all the time.
 - **Who had a password before** needs a new link once, with "Forgotten password" in the same menu.
-- **The audit log** has each sign-in, each passkey that was added or removed, and who switched alerts on or off, with the address it came from.
+- **The audit log** has each sign-in, each code for another device, each passkey that was added or removed, and who switched alerts on or off, with the address it came from.
 - **Before you go back to an older version** of Quibbon, remove `clientAccess` from the settings, because versions that do not know it do not start with it.
 
 ### Let somebody of a client approve fixes

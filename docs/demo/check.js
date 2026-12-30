@@ -61,6 +61,13 @@ async function checkEntrance(browser, wrong, onceAlone) {
       await page.getByText('Hello erik').waitFor();
       if (page.url().includes('join')) say('the code stays in the address');
       await look('link');
+      // The same page with the code of another device says whose account it is.
+      await page.evaluate(() => { location.hash = '#device/00112233445566778899aabbccddeeff'; });
+      await page.getByText('This adds this device to your account for Miller.').waitFor();
+      if (page.url().includes('device')) say('the code of a device stays in the address');
+      await look('device-link');
+      await page.evaluate(() => { location.hash = '#join/00112233445566778899aabbccddeeff'; });
+      await page.getByText('This adds this device').waitFor({ state: 'detached' });
       await page.getByLabel('Name of the passkey').fill('Laptop');
       await page.evaluate(() => history.replaceState(null, '', '/clients'));
       await button(page, 'Create a passkey').click();
@@ -86,6 +93,20 @@ async function checkEntrance(browser, wrong, onceAlone) {
       await look('ai-key');
       await button(page, 'Confirm and test').click();
       await page.getByText('The key works and is in use now.').waitFor();
+      await button(page, 'Add another device').click();
+      await look('device');
+      await button(page, 'Confirm').click();
+      await page.getByRole('img', { name: 'QR code with the link below' }).waitFor();
+      await look('device-code');
+      await page.getByText('iPhone has a passkey of its own now, and is signed in.').waitFor();
+      await look('device-added');
+      await button(page, 'Remove this device').click();
+      await page.getByText('The device is removed and signed out.').waitFor();
+      // Closing it ends the code.
+      await button(page, 'Add another device').click();
+      await button(page, 'Confirm').click();
+      await page.getByRole('img', { name: 'QR code with the link below' }).waitFor();
+      await Promise.all([page.waitForRequest(r => /\/device\/[^/]+\/end$/.test(r.url())), page.locator('dialog footer').getByRole('button', { name: 'Close' }).click()]);
       await button(page, 'Add a passkey').click();
       await page.getByLabel('Name', { exact: true }).fill('My tablet');
       await look('add');

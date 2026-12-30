@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
+using Net.Codecrete.QrCodeGenerator;
 using Quibbon.Entrances;
 using Quibbon.Fleet;
 using Quibbon.Incidents;
@@ -19,6 +20,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
 {
     private const string PasskeyId = "passkey", SignIn = "sign in";
     private const string NoCode = "This link is not good any more. It works once and for three days. Ask for a new one.";
+    private const string NoDeviceCode = "This code is not good any more. It works once and for ten minutes. Make a new one on the device where you are signed in.";
 
     private sealed record Code(string? Value);
 
@@ -27,7 +29,8 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     private sealed record Added(string? Code, string? Ticket, string? Credential, string? Name);
 
     /// <param name="Remove">The passkey to remove, or nothing to add one.</param>
-    private sealed record Change(string? Remove);
+    /// <param name="ByCode">Another device is to add one, with a code.</param>
+    private sealed record Change(string? Remove, bool ByCode);
 
     private sealed record Switch(bool On);
 
@@ -44,6 +47,9 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
 
     /// <summary>In an hour, by one person.</summary>
     internal const int MostChanges = 20;
+
+    /// <summary>Around a QR code, so that cameras find it.</summary>
+    private const int QuietEdge = 4;
 
     private readonly TimeProvider _clock = clock;
     private readonly Dictionary<string, Queue<DateTimeOffset>> _changes = [];
@@ -116,6 +122,22 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
             Tell("🟠", $"{joined.Name} of the client {ClientOf(joined)} added a first passkey and can sign in now, from {AddressOf(context)}. If that was not {joined.Name}, remove the account under People.");
             return await SignInAsync(context, joined, passkey);
         });
+        // For another device of somebody who has a passkey. An invitation is no such code, and such a code is no invitation.
+        api.MapPost("/device", async Task<IResult> (Code code, HttpContext context) =>
+        {
+            if (_people.OfDeviceCode(code.Value ?? "") is not { } account) return Problem(NoDeviceCode, 404);
+            var question = await _keys.AskForNewAsync(ForDevice(account, code.Value!), account.Id, account.Name, context);
+            return Json(new { account.Name, Client = ClientOf(account), question.Ticket, question.Options });
+        });
+        api.MapPost("/device/join", async Task<IResult> (Added wanted, HttpContext context) => await TryAsync(async () =>
+        {
+            if (_people.OfDeviceCode(wanted.Code ?? "") is not { } account || await _keys.NewAsync(ForDevice(account, wanted.Code!), account.Id, wanted.Ticket ?? "", wanted.Credential ?? "", context) is not { } key
+                || book.JoinDevice(wanted.Code!, KeptPasskey.From(key), wanted.Name ?? "") is not var (joined, passkey)) return Problem(NoDeviceCode, 404);
+            Record("passkey_added", joined, passkey, context);
+            Tell("🟠", $"{joined.Name} of the client {ClientOf(joined)} added another device with a code, from {AddressOf(context)}. If that was not {joined.Name}, make a new code for the account under People, which ends all its passkeys.");
+            book.SignedIn(joined.Id);
+            return await SignInAsync(context, joined, passkey);
+        }));
         // The question names nobody, so it does not tell who has an account. With HttpContext alone, ASP.NET would take this for a handler that writes its answer itself.
         api.MapPost("/ask", async (Nothing _, HttpContext context) => Json(await _keys.AskAsync(SignIn, null, context)));
         api.MapPost("/sign-in", async Task<IResult> (Answered answer, HttpContext context) =>
@@ -128,6 +150,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
 
         // Bound to the code too, so that a question from before a new code is worth nothing.
         static string First(Account account) => $"join {account.Id} {account.Code}";
+        static string ForDevice(Account account, string code) => $"device {account.Id} {code.Trim()}";
     }
 
     private async Task<IResult> SignInAsync(HttpContext context, Account account, AccountPasskey passkey)
@@ -146,7 +169,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         {
             var me = Of(context);
             if (wanted.Remove is { } id && me.Passkeys.All(p => p.Id != id)) return TypedResults.NotFound();
-            return Json(await _keys.AskAsync(Purpose(wanted.Remove is { } remove ? "remove" : "confirm", me, wanted.Remove ?? ""), me, context));
+            return Json(await _keys.AskAsync(Purpose(wanted.Remove is not null ? "remove" : wanted.ByCode ? "device" : "confirm", me, wanted.Remove ?? ""), me, context));
         }).Needs(Role.Viewer);
         api.MapPost("/confirm", async Task<IResult> (Answered answer, HttpContext context) =>
         {
@@ -165,6 +188,31 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
             Tell("🟠", $"{me.Name} of the client {ClientOf(me)} added another passkey, from {AddressOf(context)}. If that was not {me.Name}, make a new code for the account under People, which ends all its passkeys.");
             return TypedResults.NoContent();
         })).Needs(Role.Viewer);
+        api.MapPost("/device", async Task<IResult> (Answered answer, HttpContext context) => await TryAsync(async () =>
+        {
+            var me = Of(context);
+            if (await _keys.CheckAsync(Purpose("device", me), answer.Ticket ?? "", answer.Credential ?? "", context) is not var (account, passkey) || account.Id != me.Id) return Problem("That was not one of your passkeys.", 403);
+            if (!clients.HasAccess(me.Client)) return Problem("The access has ended, so no device can be added.", 409);
+            if (IsTooMuch(me)) return TooMuch;
+            if (book.MakeDeviceCode(me.Id, me.Stamp, passkey.Id) is not var (kept, code)) return Problem("The code was not made. Try again.", 409);
+            Main.GetService<AuditLog>()?.Write("device_code_made", new { me.Name, client = ClientOf(me), id = me.Client, passkey = passkey.Name, from = AddressOf(context) });
+            Log(me, $"made a code for another device, with the passkey {passkey.Name}", context);
+            // The browser keeps what is after # to itself, so the code is in no log on the way.
+            var link = $"{Url.GetLeftPart(UriPartial.Authority)}/#device/{code}";
+            var picture = QrCode.EncodeText(link, QrCode.Ecc.Medium);
+            return Json(new { kept.Id, kept.Until, Link = link, Size = picture.Size + (2 * QuietEdge), Path = picture.ToGraphicsPath(QuietEdge) });
+        })).Needs(Role.Viewer);
+        api.MapGet("/device/{code}", (string code, HttpContext context) =>
+        {
+            var found = book.DeviceCodeOf(Of(context).Id, code);
+            return Json(new { IsOpen = found?.IsOpen ?? false, Added = found?.Added is { } added ? new { added.Id, added.Name } : null });
+        });
+        // Ending one takes no passkey, because it only closes something.
+        api.MapPost("/device/{code}/end", (string code, Nothing _, HttpContext context) =>
+        {
+            book.EndDeviceCode(Of(context).Id, code);
+            return TypedResults.NoContent();
+        }).Needs(Role.Viewer);
         api.MapPost("/{id}/remove", async Task<IResult> (string id, Answered answer, HttpContext context) => await TryAsync(async () =>
         {
             var me = Of(context);

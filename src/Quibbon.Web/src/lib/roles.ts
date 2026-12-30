@@ -8,3 +8,5 @@ export const roles: Record<Role, { name: string; text: string; own: string }> = 
 };
 /** The code in the address of an invitation, or nothing. The browser does not send this part of the address. */
 export const codeIn = (hash: string) => /^#join\/([0-9a-f]{32})$/.exec(hash)?.[1] ?? '';
+/** The same for the code of another device. */
+export const deviceCodeIn = (hash: string) => /^#device\/([0-9a-f]{32})$/.exec(hash)?.[1] ?? '';

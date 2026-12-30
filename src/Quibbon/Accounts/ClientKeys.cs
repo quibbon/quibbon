@@ -10,6 +10,9 @@ public sealed class ClientPeople(AccountBook book, ClientBook clients) : Passkey
 
     public Account? Invited(string code) => Checked(book.Invited(code));
 
+    /// <returns>Null also when the access of the client is over.</returns>
+    public Account? OfDeviceCode(string code) => Checked(book.OfDeviceCode(code)) is { } account && clients.HasAccess(account.Client) ? account : null;
+
     private Account? Checked(Account? account) => account is { Client.Length: > 0 } && clients.Find(account.Client) is not null ? account : null;
 
     protected override string IdOf(Account user) => user.Id;

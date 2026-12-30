@@ -1,21 +1,25 @@
 <script lang="ts">
-  // The page to sign in at the address for clients. There is only the passkey, and a link that makes the first one.
+  // The page to sign in at the address for clients. There is only the passkey, and a link that makes the first one, or one for another device.
   import { noAnswer, product } from '../lib/app.svelte.ts';
   import { entrance, invited, join, signIn } from '../lib/entrance.svelte.ts';
   import { canSign, deviceName, tooOld, why } from '../lib/passkey.ts';
-  let person = $state(''), name = $state(deviceName(navigator.userAgent)), problem = $state(''), isBusy = $state(false);
+  let person = $state(''), client = $state(''), name = $state(deviceName(navigator.userAgent)), problem = $state(''), isBusy = $state(false);
   // Also when somebody opens another link in the same tab.
   $effect(() => { if (entrance.code) look(); });
   async function look() {
-    person = problem = '';
-    try { person = (await invited()).name; } catch (e) { problem = explain(e); entrance.code = ''; }
+    person = client = problem = '';
+    try { const found = await invited(); [person, client] = [found.name, found.client ?? '']; } catch (e) { problem = explain(e); entrance.code = ''; }
   }
   const explain = (e: unknown) => e instanceof TypeError ? noAnswer : why(e);
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     isBusy = true;
     problem = '';
-    try { await (person ? join(name) : signIn()); } catch (e) { problem = explain(e); } finally { isBusy = false; }
+    try { await (person ? join(name) : signIn()); } catch (e) {
+      problem = explain(e);
+      // Then this device can sign in, and needs no other passkey.
+      if (e instanceof Error && e.name === 'InvalidStateError') person = entrance.code = '';
+    } finally { isBusy = false; }
   }
 </script>
 <main class="login">
@@ -23,6 +27,7 @@
     <p class="brand"><img src="/icon.svg" alt="" width="32" height="32">{product}</p>
     {#if person}
       <h1>Hello {person}</h1>
+      {#if entrance.isDevice}<p>This adds this device to your account{client ? ` for ${client}` : ''}. Go on only if you made the code yourself.</p>{/if}
       <p class="quiet">Create a passkey for this page. Your device keeps it, and from then on your face, finger or screen lock signs you in. There is no password.</p>
       <label for="passkey-name">Name of the passkey</label>
       <input id="passkey-name" maxlength="40" required autocomplete="off" bind:value={name}>
@@ -34,6 +39,7 @@
       <button class="primary" disabled={isBusy || !canSign}>Sign in with your passkey</button>
     {/if}
     {#if problem || !canSign}<p class="bad" role="alert">{canSign ? problem : tooOld}</p>{/if}
-    {#if !person}<p class="quiet">Are you new here, or is your device gone? Ask the people who look after your servers for a link.</p>{/if}
+    {#if !person}<p class="quiet">No passkey on this device yet? Sign in on a device that has one, and choose "Add another device" under "Your account".</p>
+      <p class="quiet">Are you new here, or is your only device gone? Ask the people who look after your servers for a link.</p>{/if}
   </form>
 </main>

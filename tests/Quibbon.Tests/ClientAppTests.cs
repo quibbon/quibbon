@@ -26,7 +26,7 @@ namespace Quibbon.Tests;
 public partial class FleetTests
 {
     private const string CareHost = "care.example.test";
-    private static readonly string[] ForStrangers = ["/api/client/invited", "/api/client/join", "/api/client/ask", "/api/client/sign-in"];
+    private static readonly string[] ForStrangers = ["/api/client/invited", "/api/client/join", "/api/client/ask", "/api/client/sign-in", "/api/client/device", "/api/client/device/join"];
 
     private readonly PushReceiver _pushes = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _logged = new();
@@ -396,6 +396,7 @@ public partial class FleetTests
         string[] ofServers = ["GET /api/servers/{server}/state", "GET /api/servers/{server}/trends", "GET /api/servers/{server}/timeline", "GET /api/servers/{server}/incidents/{id}", "POST /api/servers/{server}/incidents", "POST /api/servers/{server}/incidents/{id}/messages",
             .. new[] { "confirm", "approve", "decline" }.Select(d => $"POST /api/servers/{{server}}/incidents/{{id}}/proposals/{{proposal}}/{d}")];
         string[] own = ["POST /api/logout", "GET /api/servers", "GET /api/me/log", "GET /api/me/passkeys", "POST /api/me/passkeys/ask", "POST /api/me/passkeys/confirm", "POST /api/me/passkeys/add", "POST /api/me/passkeys/{id}/remove",
+            "POST /api/me/passkeys/device", "GET /api/me/passkeys/device/{code}", "POST /api/me/passkeys/device/{code}/end",
             "GET /api/me/alerts", "POST /api/me/alerts/mail", "POST /api/me/alerts/browser", "POST /api/me/alerts/browser/is", "POST /api/me/alerts/browser/ask", "POST /api/me/alerts/browser/off", "POST /api/me/alerts/test",
             // The only one that changes something for the whole client.
             "POST /api/me/ai-key/ask", "POST /api/me/ai-key", "POST /api/me/ai-key/remove"];
