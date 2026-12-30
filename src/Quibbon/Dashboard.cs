@@ -190,6 +190,7 @@ public static class Dashboard
         post("/automations/{name}/delete", (route, _) => new(ServerOperation.DeleteAutomation, route("name")));
         post("/automations/{name}/pause", (route, text) => new(ServerOperation.PauseAutomation, route("name")) { Text = text });
         post("/auto-block", (_, text) => new(ServerOperation.SwitchAutoBlock) { Text = text });
+        post("/rules-first", (_, text) => new(ServerOperation.SwitchRulesFirst) { Text = text });
         post("/actions/{name}/mode", (route, text) => new(ServerOperation.ChooseMode, route("name")) { Text = text });
         post("/alerts/{name}", (route, text) => new(ServerOperation.SwitchAlerts, route("name")) { Text = text });
         post("/look", (_, _) => new(ServerOperation.LookAround));
@@ -392,8 +393,8 @@ public static class Dashboard
         Signs = summary?.NeedsOwner == true && name != Hub.Local,
         Client = client is null ? null : new { client.Id, client.Name },
         summary?.Version, summary?.Machine, summary?.System, summary?.DryRun, summary?.Cpu, summary?.Memory, summary?.FullestDisk,
-        summary?.Os, summary?.UpSince, summary?.DiskFree, summary?.NetworkIn, summary?.NetworkOut, summary?.Trend, summary?.Tokens,
-        Problems = summary?.Open.Select(i => new { i.Id, i.Title, i.State, i.IsSilent, i.IsCollected, i.CanBeSilent, i.OpenedAt }) ?? [],
+        summary?.Os, summary?.UpSince, summary?.DiskFree, summary?.NetworkIn, summary?.NetworkOut, summary?.Trend, summary?.Tokens, summary?.Identified,
+        Problems = summary?.Open.Select(i => new { i.Id, i.Title, i.State, i.IsSilent, i.IsCollected, i.CanBeSilent, i.OpenedAt, i.IdentifiedBy }) ?? [],
         Open = summary?.Open.Count ?? 0,
         Waiting = summary?.Open.Count(i => i is { IsSilent: false, State: IncidentState.WaitingForApproval or IncidentState.NeedsYou }) ?? 0,
     };

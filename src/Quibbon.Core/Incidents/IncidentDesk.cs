@@ -33,7 +33,7 @@ public sealed record Scope(ProbeCatalog Probes, IHarness Harness, Func<string>? 
 /// <param name="modelFor">Another LLM for some incidents, or null for the usual one.</param>
 /// <param name="memory">Without one, every problem is new.</param>
 /// <param name="scopeOf">What some incidents have instead, or null for the usual.</param>
-public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null, Func<Incident, ILanguageModel?>? modelFor = null, Func<Incident, Scope?>? scopeOf = null)
+public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, FirstChecks firstChecks, IHarness harness, ILanguageModel model, LlmSettings settings, IEnumerable<INotifier> notifiers, TimeProvider clock, Func<string>? subject = null, AlertSwitches? switches = null, Memory? memory = null, AutoBlock? autoBlock = null, TokenBook? tokens = null, Func<Incident, ILanguageModel?>? modelFor = null, Func<Incident, Scope?>? scopeOf = null, RulesFirst? rulesFirst = null)
 {
     private Scope ScopeOf(Incident incident) => scopeOf?.Invoke(incident) ?? new Scope(probes, harness, subject);
 
@@ -66,16 +66,18 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
         foreach (var problem in changes.Opened)
         {
             var isBlocked = problem.IsClearAttack && BlocksByItself;
-            var allowed = !isBlocked && (NeedsNoLlm(problem.Key) || TakeInvestigation());
-            var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone };
+            var known = isBlocked || rulesFirst?.IsOn != false ? problem.Known : null;
+            var needsNoLlm = known is not null || NeedsNoLlm(problem.Key);
+            var allowed = !isBlocked && (needsNoLlm || TakeInvestigation());
+            var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone, Known = known, IsBlockedAtOnce = isBlocked };
             if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when the problem was found", overview));
             if (isBlocked)
-                incident = (incident with { State = IncidentState.NeedsYou }).With(Note("This is clearly an attack. It is blocked without asking you or the AI, because automatic blocking is on."));
+                incident = (incident with { State = IncidentState.NeedsYou, Diagnosis = known?.Explain() }).With(Note($"{BlockedAtOnce} It is blocked without asking you or the AI, because automatic blocking is on."));
             else if (!allowed)
                 incident = (incident with { State = IncidentState.NeedsYou }).With(Note($"Not investigated: the limit of {settings.MaxInvestigationsPerHour} automatic investigations per hour is reached."));
             store.Add(incident);
             Notify(incident, "New problem");
-            if (allowed) (NeedsNoLlm(problem.Key) ? _plain : _queue).Writer.TryWrite(incident.Id);
+            if (allowed) (needsNoLlm ? _plain : _queue).Writer.TryWrite(incident.Id);
         }
 
         foreach (var waiting in store.All.Where(i => i is { State: IncidentState.Verifying, RuleKey: not null } && clock.GetUtcNow() - i.ActedAt > VerifyFor && rules.IsOpen(i.RuleKey)))
@@ -356,6 +358,29 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     /// <summary>There is nothing to find out about a newer image, so it costs no tokens. Questions of a person still go to the LLM.</summary>
     private static bool NeedsNoLlm(string ruleKey) => ruleKey.StartsWith(NewerImage, StringComparison.Ordinal);
 
+    /// <summary>How the note begins on an attacker who is blocked before anybody looks.</summary>
+    internal const string BlockedAtOnce = "This is clearly an attack.";
+
+    /// <summary>The rules explain an attack in which the attacker got nothing, and suggest whom to block. A person decides, as with the LLM.</summary>
+    private async Task<Incident?> ExplainAsync(Incident incident, KnownAttack known, CancellationToken cancellation)
+    {
+        // The harness wants to see the addresses of a range. They come from the rules, not from a text in a log.
+        if (known.Neighbours.Count > 0 && store.TryUpdate(incident.Id, i => i.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "attackers of the same range", string.Join('\n', known.Neighbours.Prepend(known.Source))))) is { } more) incident = more;
+        var isRange = known.Neighbours.Count > 0 || known.Source.Contains('/', StringComparison.Ordinal);
+        List<SuggestedAction> choices = [];
+        if (known.IsWorthBlocking && isRange) choices.Add(new SuggestedAction(BlockRangeAction.ActionName, new Dictionary<string, string> { ["range"] = Attack.RangeOf(incident.RuleKey) ?? known.Source }, "Several addresses of this range attack. Others who use an address of it are locked out too."));
+        if (known.IsWorthBlocking && !known.Source.Contains('/', StringComparison.Ordinal)) choices.Add(new SuggestedAction(BlockAddressAction.ActionName, new Dictionary<string, string> { ["address"] = known.Source }, "It attacks this server and got nothing so far."));
+
+        // The address alone only when the range is not possible, for example because it has a protected address.
+        List<Proposal> proposals = [];
+        foreach (var choice in choices.Where(c => ScopeOf(incident).Harness.Available.Any(a => a.Name == c.Action)))
+            if ((proposals = (await PlanAsync(ScopeOf(incident).Harness, [choice], ContextOf(incident), cancellation)).Proposals).Count > 0) break;
+
+        var diagnosis = known.Explain();
+        return store.TryUpdate(incident.Id, i => i.State != IncidentState.Investigating ? null
+            : Settle((i with { Diagnosis = diagnosis, Proposals = i.Proposals.AddRange(proposals) }).With(new Entry(clock.GetUtcNow(), EntryKind.Diagnosis, "", diagnosis.Describe()))));
+    }
+
     private async Task<Incident?> OfferUpdateAsync(Incident incident, string key, CancellationToken cancellation)
     {
         var container = key[NewerImage.Length..];
@@ -407,6 +432,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
     private async Task<Incident?> DiagnoseAsync(string id, bool askLlm, CancellationToken cancellation)
     {
         if (store.Find(id) is not { } about) return null;
+        if (about is { Known: { } attack, Diagnosis: null } && !about.Entries.Any(e => e.Kind == EntryKind.Person)) return await ExplainAsync(about, attack, cancellation);
         // For all of the investigation, also when a person joins it later.
         var scope = ScopeOf(about);
         var (checks, actions) = (scope.Probes.All, scope.Harness.Available);
@@ -620,7 +646,7 @@ public sealed class IncidentDesk(IncidentStore store, ProbeCatalog probes, First
                 }));
             if (IsStuck(incident)) _queue.Writer.TryWrite(incident.Id);
             if (incident.State is IncidentState.Queued or IncidentState.Investigating && store.TryUpdate(incident.Id, i => i with { State = IncidentState.Queued }) is not null)
-                _queue.Writer.TryWrite(incident.Id);
+                (incident is { Known: not null, Diagnosis: null } ? _plain : _queue).Writer.TryWrite(incident.Id);
         }
     }
 

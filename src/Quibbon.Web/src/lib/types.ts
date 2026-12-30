@@ -5,7 +5,7 @@ export type IncidentState = 'queued' | 'investigating' | 'waitingForApproval' | 
 export interface Problem {
   id: string; title: string; state: IncidentState; openedAt?: string; resolvedAt?: string; ruleKey?: string | null;
   isProblem?: boolean; isSilent?: boolean; isCollected?: boolean; canBeSilent?: boolean; canIgnore?: boolean; isIgnored?: boolean; isQuietNow?: boolean;
-  isAttack?: boolean; attacker?: string | null; attackerRange?: string | null;
+  identifiedBy?: 'nobody' | 'rules' | 'ai' | null; isAttack?: boolean; attacker?: string | null; attackerRange?: string | null;
 }
 /** A problem with the server it is on. "fleet" is what was asked about all servers. */
 export type PlacedProblem = Problem & { of: string };
@@ -13,6 +13,7 @@ export type PlacedProblem = Problem & { of: string };
 export interface Use { answers: number; input: number; output: number; isEstimated: boolean }
 export type Span = 'lastHour' | 'today' | 'week' | 'month' | 'total';
 export type Tokens = Record<Span, Use> & { since: string };
+export type Identified = Record<Span, { rules: number; ai: number }> & { since: string };
 export interface OutsideSite { name: string; isUp: boolean | null; latencyMs: number; note?: string }
 
 export interface Card {
@@ -20,7 +21,7 @@ export interface Card {
   isClosed?: boolean;
   name: string; group?: string; online: boolean; lastSeen: string; managed: boolean; signs?: boolean; problem?: string; version?: string; machine?: string; system?: string; dryRun?: boolean;
   cpu: number; memory: number; fullestDisk: number; os?: string; upSince?: string; diskFree?: number; networkIn?: number | null; networkOut?: number | null; trend?: number[];
-  tokens?: Tokens | null; problems?: Problem[]; open: number; waiting: number; outside: OutsideSite[]; updateNotice?: string;
+  tokens?: Tokens | null; identified?: Identified | null; problems?: Problem[]; open: number; waiting: number; outside: OutsideSite[]; updateNotice?: string;
   /** Whose it is, for the team. Nothing: the team. */
   client?: { id: string; name: string } | null;
 }
@@ -86,7 +87,7 @@ export interface Found {
 export interface Choice { name: string; description: string; mode: string; alwaysAsks?: boolean; isFixed?: boolean }
 
 export interface State {
-  llm?: string; hasTimeline?: boolean; hasTrends?: boolean; dryRun?: boolean; timeZone?: string; helperProblem?: string; isBlockingBroken?: boolean; blockingProblem?: string; blocksByItself?: boolean | null; updateNotice?: string;
+  llm?: string; hasTimeline?: boolean; hasTrends?: boolean; dryRun?: boolean; timeZone?: string; helperProblem?: string; isBlockingBroken?: boolean; blockingProblem?: string; blocksByItself?: boolean | null; rulesFirst?: boolean | null; updateNotice?: string;
   now?: Now | null; history: Measured[]; incidents: Problem[]; automations: Automation[];
   alerts?: { alertsItself: boolean; topics: { id: string; title: string; isOn: boolean }[]; problems: { id: string; title: string }[] };
   blocks: { address: string; until: string }[]; changes?: { id: string; title: string; at: string }[]; actions: Choice[]; choices?: Choice[]; memory?: Memory | null; watched?: Watched | null;

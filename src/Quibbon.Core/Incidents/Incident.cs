@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Quibbon.Attacks;
 using Quibbon.Llm;
 
 namespace Quibbon.Incidents;
@@ -57,6 +58,19 @@ public sealed record Proposal(string Id, string Action, IReadOnlyDictionary<stri
 
     /// <summary>It is offered because it helped before, and no LLM looked at the problem of now. So it never runs without a person.</summary>
     public bool IsRemembered { get; init; }
+}
+
+/// <summary>Who found out what a problem is.</summary>
+public enum IdentifiedBy
+{
+    /// <summary>It still waits, or the LLM could not say it.</summary>
+    Nobody,
+
+    /// <summary>The LLM was never asked.</summary>
+    Rules,
+
+    /// <summary>The LLM answered at least once, also when a person asked it later.</summary>
+    Ai,
 }
 
 /// <summary>What the LLM used for an incident, over all its answers.</summary>
@@ -137,6 +151,22 @@ public sealed record Incident(string Id, string? RuleKey, string Title, DateTime
 
     /// <summary>Null: no LLM worked on it, or a version before 0.28.0 did.</summary>
     public TokenCount? Tokens { get; init; }
+
+    /// <summary>The rules know what it is, so the LLM is only asked when a person wants that.</summary>
+    public KnownAttack? Known { get; init; }
+
+    /// <summary>It was blocked by itself, before anybody looked at it.</summary>
+    public bool IsBlockedAtOnce { get; init; }
+
+    /// <summary>Null: no problem, but a question or a task.</summary>
+    public IdentifiedBy? IdentifiedBy => RuleKey is null ? null
+        : Tokens is { Answers: > 0 } ? Incidents.IdentifiedBy.Ai
+        : Known is not null || IsBlockedAtOnce || RuleKey.StartsWith(IncidentDesk.NewerImage, StringComparison.Ordinal) ? Incidents.IdentifiedBy.Rules
+        : Diagnosis is not null ? Incidents.IdentifiedBy.Ai
+        // Before 0.52.0, nothing else said that it was blocked at once.
+        : Entries.Any(e => e.Kind == EntryKind.Note && e.Text.StartsWith(IncidentDesk.BlockedAtOnce, StringComparison.Ordinal)) ? Incidents.IdentifiedBy.Rules
+        : Incidents.IdentifiedBy.Nobody;
+
     public ImmutableList<Entry> Entries { get; init; } = [];
     public ImmutableList<Proposal> Proposals { get; init; } = [];
 

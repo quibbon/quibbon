@@ -23,6 +23,9 @@ public sealed class IncidentStore
         _incidents = (File.Exists(path) ? JsonSerializer.Deserialize<List<Incident>>(File.ReadAllText(path), Json) ?? [] : []).ToImmutableDictionary(i => i.Id);
     }
 
+    /// <summary>What it was before (null: it is new) and what it is now. The next change waits until this is done.</summary>
+    public Action<Incident?, Incident>? Changed { get; set; }
+
     public IReadOnlyList<Incident> All => _incidents.Values.OrderByDescending(i => i.OpenedAt).ToList();
 
     public Incident? Find(string id) => _incidents.GetValueOrDefault(id);
@@ -38,6 +41,7 @@ public sealed class IncidentStore
             if (incident.Automation is not null)
                 foreach (var old in All.Where(i => i.Automation == incident.Automation && i.State == IncidentState.Answered).Skip(KeepPerAutomation)) _incidents = _incidents.Remove(old.Id);
             Save();
+            Changed?.Invoke(null, incident);
         }
     }
 
@@ -50,6 +54,7 @@ public sealed class IncidentStore
             if (Find(id) is not { } incident || change(incident) is not { } changed) return null;
             _incidents = _incidents.SetItem(id, changed);
             Save();
+            Changed?.Invoke(incident, changed);
             return changed;
         }
     }

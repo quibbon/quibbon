@@ -16,6 +16,7 @@
     if (mode !== 'auto' || await ask(`Let ${a.name} run without asking you?`, `${a.description} On ${labelOf(card)}, it then runs as soon as the AI proposes it for a problem. The AI can be wrong, and text in your logs can mislead it. What was added on the dashboard to be watched still asks first.`, 'Let it run'))
       await act(card.name, `/actions/${encodeURIComponent(a.name)}/mode`, mode);
   }
+  const switchRules = () => act(card.name, '/rules-first', state.rulesFirst ? 'off' : 'on');
   // Off until somebody switches it on, because it happens without a person.
   async function switchBlocking() {
     if (isOn || await ask('Block clear attackers without asking you?', `On ${labelOf(card)}, each is blocked for 24 hours. That is who fails 20 logins in a day, or tries at least 5 known weak spots of websites and gets none. You can unblock each here.`, 'Switch it on'))
@@ -34,4 +35,7 @@
     {:else}<Chip kind={a.mode === 'auto' ? 'warn' : 'quiet'} text={words(a.mode, a.alwaysAsks)} />{/if}
     {#if a.name === 'block_address' && isOn != null}<div class="exception"><label class="choice"><input type="checkbox" role="switch" checked={isOn && a.mode !== 'off'} disabled={a.mode === 'off' || !mayManage(card) || (!isOn && !isPossible)} onclick={e => { e.preventDefault(); switchBlocking(); }}><span>{a.mode === 'ask' ? 'Except clear attackers: block them' : 'Block clear attackers'} for 24 hours without asking</span></label>
       <p class="quiet">Clear is who fails 20 logins in a day, or tries at least 5 known weak spots of websites and gets none. A fixed rule decides this, not the AI. It never blocks an address that signed in lately, one of Cloudflare, or one in <code>harness.firewall.neverBlock</code>. Put your own address there if it does not change.</p></div>{/if}</li>{/each}</ul></div></section>
+{#if state.rulesFirst != null}<section class="card"><header><h2>Attacks and the AI</h2></header><div class="body">
+  <label class="choice"><input type="checkbox" role="switch" checked={state.rulesFirst} disabled={!mayManage(card)} onclick={e => { e.preventDefault(); switchRules(); }}><span>Explain known attacks without the AI</span></label>
+  <p class="quiet">Known is who got nothing: every login failed, and so did every suspicious request to a website. Fixed rules explain such an attack and suggest whom to block. The AI still looks at everything else, and at every attack while a website, the CPU or the memory has a problem.</p></div></section>{/if}
 {#if card.name !== 'local' && !isPhone && app.isAdmin}<section class="card"><header><h2>Connection to the hub</h2></header><div class="body"><p class="quiet">After you remove it, this hub no longer watches the server.</p><div class="row"><Act kind="" run={() => removeServer(card.name)}>Remove from the hub</Act></div></div></section>{/if}

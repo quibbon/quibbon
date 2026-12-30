@@ -9,6 +9,7 @@
   import Urgent from '../parts/Urgent.svelte';
   import Problems from '../parts/Problems.svelte';
   import MyAccess from '../parts/MyAccess.svelte';
+  import Identified from '../parts/Identified.svelte';
   import Tokens from '../parts/Tokens.svelte';
   import Wave from '../parts/Wave.svelte';
   import Updates from '../parts/Updates.svelte';
@@ -66,4 +67,5 @@
 {#if others.length > 0}<section class="card"><header><h2>Also open</h2><a class="text" href={link('fleet', 'problems')}>All problems</a></header><div class="body"><Problems list={others.slice(0, 6)} isNamed /></div></section>{/if}
 <div class="pair even"><Websites />{#if !isPhone}<LatestChanges />{/if}</div>
 {#if app.isClient}<Tokens {servers} />{:else}<div class="pair"><Tokens {servers} /><Updates run={app.fleet.updates} /></div>{/if}
+<Identified {servers} />
 {/if}

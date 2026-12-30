@@ -3,7 +3,7 @@
   import { act, decide, ignore } from '../lib/act.ts';
   import { app, call, cardOf, isManaged, isPhone, link, mayAct, message, nameOf, noAnswer, on, product, refresh, signs, whose } from '../lib/app.svelte.ts';
   import { ask, open, tell } from '../lib/talk.svelte.ts';
-  import { about, canIgnore, count, isBusy, kindOf, stateOf, time } from '../lib/text.ts';
+  import { about, canIgnore, count, identifiedOf, isBusy, kindOf, stateOf, time } from '../lib/text.ts';
   import type { Entry, Proposal } from '../lib/types.ts';
   import Act from '../parts/Act.svelte';
   import Chip from '../parts/Chip.svelte';
@@ -74,7 +74,7 @@
 </script>
 {#if !incident || !now}<p class="quiet" role="status">Loading…</p>{:else}
   <div class="head">
-    <div><h1>{incident.title}</h1><div class="about"><Chip kind={kindOf(now)} text={app.say(stateOf(now))} /><a href={of === 'fleet' ? link('fleet') : link(of)}>{of === 'fleet' && incident.isProblem === false ? whose(incident.client) : nameOf(of)}</a>{#if incident.openedAt}<span>opened {time(incident.openedAt)}</span>{/if}{#if incident.resolvedAt}<span>ended {time(incident.resolvedAt)}</span>{/if}{#if known?.isSilent}<span>no messages about this</span>{/if}</div></div>
+    <div><h1>{incident.title}</h1><div class="about"><Chip kind={kindOf(now)} text={app.say(stateOf(now))} /><a href={of === 'fleet' ? link('fleet') : link(of)}>{of === 'fleet' && incident.isProblem === false ? whose(incident.client) : nameOf(of)}</a>{#if incident.openedAt}<span>opened {time(incident.openedAt)}</span>{/if}{#if incident.resolvedAt}<span>ended {time(incident.resolvedAt)}</span>{/if}{#if identifiedOf(now)}<span>{identifiedOf(now)}</span>{/if}{#if known?.isSilent}<span>no messages about this</span>{/if}</div></div>
     {#if actions.length > 0}<Menu kind="" label="More for this problem" text="More" items={actions} />{/if}
   </div>
   {#if notBlocking}<p class="notice inside"><Icon name="alert" />{notBlocking}</p>{:else if block}<p class="good">{block.address} is blocked until {time(block.until)}. "Safety" ends that.</p>{/if}
@@ -106,6 +106,7 @@
       {#if may}<section class="card"><header><h2>Ask or give a hint</h2></header><form class="body" onsubmit={send}><label for="reply" class="unseen">Ask or give a hint</label>
         <textarea id="reply" rows="2" maxlength="4000" required bind:value={reply} placeholder={busy ? 'The AI is working…' : 'For example: could it be the backup?'} onkeydown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) e.currentTarget.form?.requestSubmit(); } }}></textarea>
         <div class="row"><button disabled={busy}>Send</button></div></form></section>{/if}
+      {#if incident.identifiedBy === 'rules'}<p class="quiet">The rules explained this. No AI was used.</p>{/if}
       {#if incident.tokens}{@const t = incident.tokens}<p class="quiet">The AI used {t.isEstimated ? 'about ' : ''}{about(t.input + t.output)} tokens here: {about(t.input)} read and {about(t.output)} written, in {count(t.answers, 'step')}.{t.isEstimated ? ' This is an estimate, because the model does not say.' : ''}</p>{/if}
     </aside>
     <section class="card"><header><h2>What was found on the way</h2></header><ol class="course">

@@ -79,7 +79,7 @@ public class AttackTests
         static Request? Read(string line) => WebLog.Read(line, TimeZoneInfo.Utc);
 
         var request = Read("""203.0.113.9 - - [23/Dec/2026:09:00:00 +0100] "GET /a?b HTTP/1.1" 404 153 "-" "curl/8" """)!;
-        Assert.That(request, Is.EqualTo(new Request(Now, Attacker, "GET", "/a?b", 404, "curl/8")));
+        Assert.That(request, Is.EqualTo(new Request(Now, Attacker, "GET", "/a?b", 404, "curl/8") { Size = 153 }));
         Assert.That(Read("""::ffff:203.0.113.9 - - [23/Dec/2026:08:00:00 +0000] "\x16\x03\x01" 400 157 "-" "-" """)!, Has.Property("Method").Null.And.Property("Address").EqualTo(Attacker));
         Assert.That(Read("""203.0.113.9 - 8.8.8.8 - - [23/Dec/2026:08:00:00 +0000] "GET / HTTP/1.1" 200 1""")!.Address, Is.EqualTo(Attacker), "the user name has spaces");
         Assert.That(Read("""2026/12/23 08:00:00 [error] 7#7: *5 limiting requests, excess: 5.1 by zone "x", client: 203.0.113.9, server: a, request: "GET /, client: 8.8.8.8, HTTP/1.1" """)!, Is.EqualTo(new Request(Now, Attacker, "", "", 0, Refused: true)));
@@ -114,7 +114,10 @@ public class AttackTests
         var harness = new Harness([new BlockAddressAction(settings.Harness.Firewall, blocks, neverBlock)], settings.Harness, audit, clock);
         var store = new IncidentStore(Path.Combine(folder.Path, "incidents.json"));
         var model = new ScriptedModel("""{"step":"diagnosis","check":"none","summary":"guessing","cause":"x","severity":"medium","actions":[{"action":"block_address","reason":"hostile","arguments":[{"name":"address","value":"203.0.113.9"}]}]}""");
-        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, model, settings.Llm, [], clock);
+        // The rules explain this one alone, unless that is switched off.
+        var byAi = new RulesFirst(null);
+        byAi.Switch(false);
+        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, model, settings.Llm, [], clock, rulesFirst: byAi);
         var engine = new RuleEngine(settings.Monitor, 4);
 
         void Round()

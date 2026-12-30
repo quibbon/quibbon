@@ -549,6 +549,9 @@ had an older Quibbon than the hub for an hour.
 
 ## Update
 
+**From a version before 0.52.0:** nothing to do. Rules now explain attacks in which the attacker got nothing, so they use no tokens. To have the AI look at each of them as before,
+switch off "Explain known attacks without the AI" under "Safety". Each problem says whether rules or the AI identified it. The count begins with the problems that are still in the list.
+
 **From a version before 0.51.0:** nothing changes by itself, except on a hub whose [address for clients](#open-an-address-for-clients) is below `quibbon.com`. There, and wherever you set an approval page later,
 passkeys belong to the domain above both pages. So each person of a client needs a new link once and creates the passkey again: "People", then "Lost passkey" beside the person. New are [owners](#let-clients-add-servers-and-people-themselves), a [hub only for customers](#a-hub-only-for-customers), and [backups of a hub](#back-up-a-hub-or-move-it-to-another-machine).
 

@@ -15,6 +15,9 @@ public sealed record Problem(string Key, string Title, string Details)
 
     /// <inheritdoc cref="Attack.IsClear"/>
     public bool IsClearAttack { get; init; }
+
+    /// <summary>Not null: an attack that the rules can explain without the LLM.</summary>
+    public KnownAttack? Known { get; init; }
 }
 
 public sealed record RuleChanges(IReadOnlyList<Problem> Opened, IReadOnlyList<string> ClosedKeys);
@@ -62,14 +65,16 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
             if (snapshot.At - _since[problem.Key] >= hold && _open.Add(problem.Key)) opened.Add(problem);
         }
 
+        // Then the attack may be the reason, which the rules cannot say.
+        var isStrained = _open.Any(k => keys.Contains(k) && (k is "cpu" or "memory" || k.StartsWith("website-", StringComparison.Ordinal)));
         foreach (var attack in snapshot.Attacks ?? [])
         {
             keys.Add(attack.Key);
-            // A public server is attacked all day long. Somebody who got in is always worth a message.
-            if (_open.Contains(attack.Key) || (_attacks.Count >= maxAttacksPerHour && !attack.GotIn && !(attack.IsClear && autoBlock?.IsOn == true))) continue;
+            // A public server is attacked all day long. Somebody who got in, or got a file, is always worth a message.
+            if (_open.Contains(attack.Key) || (_attacks.Count >= maxAttacksPerHour && !attack.GotIn && !attack.IsAnswered && !(attack.IsClear && autoBlock?.IsOn == true))) continue;
             _open.Add(attack.Key);
             _attacks.Enqueue(snapshot.At);
-            opened.Add(new Problem(attack.Key, attack.Title, attack.Details) { MayActAlone = attack.MayActAlone, IsClearAttack = attack.IsClear });
+            opened.Add(new Problem(attack.Key, attack.Title, attack.Details) { MayActAlone = attack.MayActAlone, IsClearAttack = attack.IsClear, Known = isStrained ? null : attack.Known });
         }
 
         // A state that could not be read says nothing: it neither opens a problem nor closes one.

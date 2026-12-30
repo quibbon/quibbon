@@ -69,7 +69,15 @@ Known limits:
 
 `AttackRules` has the detectors of Homunculus.Sec. Once a minute, the helper reads the SSH logins of a day (on Windows, all failed logins)
 and the end of the web server logs, and returns the attacks they show now. It keeps no state, so a restart changes nothing. Each attack is
-a problem like any other: it opens an incident, and the LLM judges it and may suggest `block_address`.
+a problem like any other: it opens an incident.
+
+- **The rules explain what is known** (`KnownAttack`, `RulesFirst`): no login from the address succeeded, and every suspicious request failed. The desk writes the
+  explanation from fixed sentences and plans `block_address` or `block_range` through the harness, so the same checks count as for the LLM. No text of a stranger is in it.
+- **Everything else goes to the LLM**, also a known attack while a website, the CPU or the memory has a problem, and one with many denied requests (401, 403), because the log
+  does not say whether a login page let somebody in.
+- **An answer to a scanner** has a key of its own (`attack:answered:`), so it is a new problem with a message, also when the attack was known before. This counts only for
+  files that no website has for visitors. An answer with the size of two harmless pages is the standard page of the website and counts as none.
+- `Incident.IdentifiedBy` is the mark, and `ProblemBook` counts it. It follows `IncidentStore.Changed`, so the mark and the count agree.
 
 - An attack is over when the address is blocked, or was quiet for a day (logins) or an hour (web requests).
 - Password guessing counts for a day, but its incident closes after three quiet hours and opens again, without a message, with the next attempt.

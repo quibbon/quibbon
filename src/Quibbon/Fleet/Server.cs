@@ -105,6 +105,9 @@ public enum ServerOperation
     /// <summary>Block clear attackers without asking, or not. The text is on or off.</summary>
     SwitchAutoBlock,
 
+    /// <summary>Explain attacks without the LLM when the attacker surely got nothing, or not. The text is on or off.</summary>
+    SwitchRulesFirst,
+
     /// <summary>The name of an action. The text is ask, auto or off.</summary>
     ChooseMode,
 
@@ -188,6 +191,7 @@ public sealed record OpenIncident(string Id, string Title, IncidentState State, 
     public bool IsCollected { get; init; }
 
     public DateTimeOffset? OpenedAt { get; init; }
+    public IdentifiedBy? IdentifiedBy { get; init; }
 }
 
 /// <summary>A check or an action, as a hub's AI sees it.</summary>
@@ -232,6 +236,9 @@ public sealed record ServerSummary(string Machine, string System, bool DryRun, d
 
     /// <summary>What its AI used. Null: an older Quibbon does not count.</summary>
     public Llm.TokenTotals? Tokens { get; init; }
+
+    /// <summary>Who identified its problems. Null: an older Quibbon does not count.</summary>
+    public ProblemTotals? Identified { get; init; }
 
     /// <summary>Why its Quibbon needs an update, or empty.</summary>
     public string UpdateNotice { get; init; } = "";
@@ -310,11 +317,11 @@ internal static class DeskOperations
     /// <summary>For the list on the dashboard.</summary>
     public static object List(IncidentStore store, AlertSwitches? switches = null) =>
         // Automation runs that found nothing are reached through their automation.
-        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, IsCollected = switches?.IsCollected(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !switches.IsCollected(key) });
+        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, i.IdentifiedBy, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, IsCollected = switches?.IsCollected(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !switches.IsCollected(key) });
 }
 
 /// <summary>The server this Quibbon looks after.</summary>
-public sealed partial class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null, Llm.TokenBook? tokens = null) : IServer
+public sealed partial class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null, Llm.TokenBook? tokens = null, RulesFirst? rulesFirst = null, ProblemBook? identified = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -437,6 +444,10 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
                     if (autoBlock is null || request.Text is not (On or Off)) return ServerResponse.BadRequest;
                     autoBlock.Switch(request.Text == On);
                     foreach (var announcer in announcers ?? []) announcer.Announce($"🟢 Clear attackers are {(autoBlock.IsOn ? "now blocked for 24 hours without asking" : "no longer blocked without asking")}, changed by {request.By}.", quiet: true);
+                    return ServerResponse.Done;
+                case ServerOperation.SwitchRulesFirst:
+                    if (rulesFirst is null || request.Text is not (On or Off)) return ServerResponse.BadRequest;
+                    rulesFirst.Switch(request.Text == On);
                     return ServerResponse.Done;
                 case ServerOperation.ChooseMode:
                     return ChooseMode(request);
@@ -734,14 +745,14 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
         var machine = latest.Current?.Machine;
         return new ServerSummary(Environment.MachineName, OperatingSystem.IsWindows() ? "Windows" : "Linux", harness.DryRun,
             machine?.CpuPercent ?? 0, machine?.MemoryPercent ?? 0, machine?.Disks.Select(d => d.UsedPercent).DefaultIfEmpty().Max() ?? 0, latest.Overview, settings.AlertsItself, settings.Fleet.Access == "manage",
-            store.All.Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Take(50).Select(i => new OpenIncident(i.Id, i.Title, i.State, i.Diagnosis is { } d ? $"{d.Summary} Cause: {d.Cause}" : "") { IsSilent = _switches.IsSilent(i.RuleKey), CanBeSilent = i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !_switches.IsCollected(key), IsCollected = _switches.IsCollected(i.RuleKey), OpenedAt = i.OpenedAt }).ToList(),
+            store.All.Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Take(50).Select(i => new OpenIncident(i.Id, i.Title, i.State, i.Diagnosis is { } d ? $"{d.Summary} Cause: {d.Cause}" : "") { IsSilent = _switches.IsSilent(i.RuleKey), CanBeSilent = i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !_switches.IsCollected(key), IsCollected = _switches.IsCollected(i.RuleKey), OpenedAt = i.OpenedAt, IdentifiedBy = i.IdentifiedBy }).ToList(),
             probes.All.Select(p => new Offer(p.Name, p.Description, p.Parameters)).ToList(),
             harness.Available.Where(a => !IsClosedToHub(a.Name)).Select(a => new Offer(a.Name, a.Description, a.Parameters)).ToList())
         {
             Os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, UpSince = _upSince, NeedsOwner = settings.Fleet.NeedsOwner,
             DiskFree = machine?.Disks.MaxBy(d => d.UsedPercent)?.FreeBytes ?? 0, NetworkIn = machine?.NetworkInBytesPerSecond, NetworkOut = machine?.NetworkOutBytesPerSecond,
             Trend = latest.CpuTrend(TrendSteps),
-            Tokens = tokens?.Totals, Version = Version, UsesHubLlm = hubModel is not null, UpdateNotice = latest.UpdateNotice,
+            Tokens = tokens?.Totals, Identified = identified?.Totals, Version = Version, UsesHubLlm = hubModel is not null, UpdateNotice = latest.UpdateNotice,
             // One with proposals is among the open incidents.
             Reports = [.. new[] { latest.Restart, latest.News }.OfType<AutomationReport>(), .. store.All.Where(i => i is { Automation: not null, State: IncidentState.Answered, Proposals.IsEmpty: true, Diagnosis: not null } && (i.Reports || !i.IsQuiet)).Take(5)
                 .Select(i => new AutomationReport(i.Title, i.Entries.First(e => e.Kind == EntryKind.Diagnosis).At, i.Diagnosis!.Summary, i.IsQuiet))],
@@ -799,6 +810,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
             Blocks = active,
             BlockingProblem = WhyNotBlocking(settings, firewall),
             BlocksByItself = autoBlock?.IsOn,
+            RulesFirst = rulesFirst?.IsOn,
             // It is meant to work but does not.
             IsBlockingBroken = settings.Harness.Firewall.Enabled && firewall?.Problem is not null,
             Changes = undoable.Select(c => new { c.Id, c.Title, c.At }),

@@ -134,6 +134,8 @@ Without a provider, a server that has joined a hub uses `hub`, and any other ser
   the setting of the model server. Servers that use the LLM of a hub get the number from the hub.
 - "Overview" shows what the AI used in the last hour, today, in 7 and 30 days, and in total, and with a hub "All servers" shows it for each server and together.
   A question that the LLM of the hub answers counts for the server that asked. Numbers from before 0.39.0 come from the problems that are still in the list.
+- Each problem says whether rules or the AI identified it, and "Problems identified" on "Overview" and "All servers" counts both. A problem counts for the AI as soon as the AI
+  answered once, also when you asked it later. Questions and scheduled tasks are not counted.
 - Every problem and question shows at its end how many tokens the AI read and wrote for it. Each step reads everything again, so many steps cost more than a
   long answer. A paid model may charge less for what it takes from its cache. For Codex, the number is an estimate.
 - With any other provider, the results of the checks are sent to it, including log lines with visitors' addresses. Common secret formats
@@ -292,6 +294,11 @@ containers, and the files in `diagnostics.logs`. The logs of IIS and the JSON of
 An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing.
 When the AI does not suggest it, the alert has a button "Block" with the address, also after the attack. A public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.
 An attacker who was quiet for 3 hours leaves the list of open problems, and is back on it with the next attempt.
+
+**Most attacks need no AI.** When every login from an address failed, and so did every suspicious request to a website, fixed rules explain the attack and suggest whom to block.
+The AI is asked when somebody signed in from the address, when a website answered a request for something like `/.env`, when a website, the CPU or the memory has a problem at
+the same time, and when you ask it something about the attack. A website that answers every address with the same page is recognised by the size of the answers. You hear at once when a file like `/.env`
+may have been given away. Under "Safety", "Explain known attacks without the AI" switches this off for one server.
 
 When several addresses of one provider take turns, block their range: "Block the range" on the alert, or the action `block_range`, for at most 256 addresses
 (a /24, or a /64 for IPv6). It always asks you, whatever its mode, because other people may use addresses of that range too. It is refused when a
@@ -649,7 +656,7 @@ Alerts can also go to e-mail and to any number of URLs. They only inform: you ap
 STARTTLS, so port 465 does not work. `sudo quibbon check` sends a test to each of them.
 
 **Attacks** do not send a message each, because a public server is attacked all day long. They are on the dashboard, and once a day at 8:00 (the time of the
-server that sends it) one summary says how many there were. Only when somebody signs in after guessing passwords, you hear at once. "Each attack right away" under
+server that sends it) one summary says how many there were. Only when somebody signs in after guessing passwords, or a website may have given away a secret file, you hear at once. "Each attack right away" under
 "Messages" of a server brings back a message for each.
 
 **Too many messages?** Under "Messages" of a server, the dashboard switches them off for a kind of problem, such as updates or websites. "No messages about

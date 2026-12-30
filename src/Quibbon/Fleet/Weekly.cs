@@ -66,6 +66,8 @@ public static class Week
         }
 
         if (found[true].Count() is > 0 and var attacks) Add(WeekKind.Change, $"{Count(attacks, "attack")} noticed");
+        var (byRules, byAi) = (found.SelectMany(g => g).Count(i => i.IdentifiedBy == IdentifiedBy.Rules), found.SelectMany(g => g).Count(i => i.IdentifiedBy == IdentifiedBy.Ai));
+        if (byRules + byAi > 0) Add(WeekKind.Change, string.Create(CultureInfo.InvariantCulture, $"Problems identified by rules: {byRules}, by the AI: {byAi}"));
         var recent = events.Where(e => e.LastAt > from).ToList();
         if (recent.Where(e => e.Kind == EventKind.Update).Sum(e => Math.Max(1, e.Items.Count)) is > 0 and var updates) Add(WeekKind.Change, $"{Count(updates, "package")} updated or installed");
         if (recent.Where(e => e.Kind == EventKind.Start).Sum(e => e.Times) is > 0 and var starts) Add(WeekKind.Change, starts == 1 ? "Restarted once" : $"Restarted {starts.ToString(CultureInfo.InvariantCulture)} times");

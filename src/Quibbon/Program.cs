@@ -216,7 +216,14 @@ services.AddSingleton<IWatchSource>(p => new WatchSources(ServerParts.OpenWatche
 var autoBlock = new AutoBlock(Path.Combine(data, "auto-block.json"), TimeProvider.System);
 services.AddSingleton(new ActionModes(Path.Combine(data, "action-modes.json")));
 services.AddSingleton(autoBlock).AddSingleton(new RuleEngine(settings.Monitor, settings.Attacks.MaxPerHour, autoBlock));
-services.AddSingleton(new IncidentStore(Path.Combine(data, "incidents.json")));
+services.AddSingleton(new RulesFirst(Path.Combine(data, "rules-first.json")));
+var store = new IncidentStore(Path.Combine(data, "incidents.json"));
+services.AddSingleton(store);
+// As with the tokens, what a hub finds from outside counts for the hub.
+var countedStores = new List<IncidentStore> { store };
+var problemBook = new ProblemBook(Path.Combine(data, "identified.json"), TimeProvider.System, () => countedStores.SelectMany(s => s.All));
+store.Changed = problemBook.Follow;
+services.AddSingleton(problemBook);
 
 // What visitors would see counts: the hub visits the websites of its servers from outside. Where it cannot, the server itself says it.
 StatusPages NewStatusPages(IServiceProvider p)
@@ -302,6 +309,8 @@ if (settings.Hub.Enabled)
 {
     var fleetStore = new IncidentStore(Path.Combine(data, "fleet.json"));
     services.AddKeyedSingleton("fleet", fleetStore);
+    countedStores.Add(fleetStore);
+    fleetStore.Changed = problemBook.Follow;
     services.AddSingleton(settings.Hub).AddSingleton<HubLinks>().AddSingleton<ICallee>(p => p.GetRequiredService<HubLinks>()).AddHostedService(p => p.GetRequiredService<HubLinks>()).AddHostedService<HubService>();
     services.AddSingleton(new ClientBook(ClientBook.FileIn(data), TimeProvider.System)).AddSingleton(new ClientUse(ClientUse.FileIn(data), TimeProvider.System));
     var modelForKeys = settings.Hub.ClientKeyModel is { Length: > 0 } chosen ? chosen : settings.LlmProvider == "claude" ? settings.Llm.Model : LlmSettings.UsualClaude;

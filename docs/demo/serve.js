@@ -43,7 +43,7 @@ const machines = [
 ];
 
 const trouble = () => ({
-  id: 'demo-shop', ruleKey: 'website-down:shop.example.com', title: 'Website shop.example.com is down', openedAt: new Date(opened).toISOString(), isProblem: true, isSilent: false, canBeSilent: true,
+  id: 'demo-shop', ruleKey: 'website-down:shop.example.com', title: 'Website shop.example.com is down', openedAt: new Date(opened).toISOString(), isProblem: true, identifiedBy: ['found', 'investigating'].includes(stage) ? 'nobody' : 'ai', isSilent: false, canBeSilent: true,
   state: { found: 'queued', investigating: 'investigating', waiting: 'waitingForApproval', running: 'waitingForApproval', verifying: 'verifying', resolved: 'resolved' }[stage],
 });
 
@@ -92,14 +92,14 @@ const others = {
   'demo-question': () => ({ id: 'demo-question', title: 'Is anything unusual on any server this week?', state: 'answered', openedAt: ago(60 * 9), ruleKey: null, proposals: [], tokens: { answers: 3, input: 8120, output: 311, isEstimated: false }, entries: [{ at: ago(60 * 9), kind: 'person', title: '', text: 'Is anything unusual on any server this week?' }],
     diagnosis: { summary: 'Two things stand out:\n\n- The disk of `media` grows by about 81 GB a day and is full in about 9 days.\n- `staging` was away for more than a day last week.\n\nThe other servers look as usual.', cause: '', severity: 'low', steps: [] } }),
 };
-const updates = { id: 'demo-reboot', ruleKey: 'watch:reboot', title: 'The server needs a reboot', openedAt: '', state: 'needsYou', isSilent: true, canBeSilent: true };
+const updates = { id: 'demo-reboot', ruleKey: 'watch:reboot', title: 'The server needs a reboot', openedAt: '', state: 'needsYou', identifiedBy: 'ai', isSilent: true, canBeSilent: true };
 const problemsOf = name => name === 'shop' && stage !== 'quiet' && stage !== 'resolved' ? [trouble()] : name === 'media' ? [{ ...updates, openedAt: ago(60 * 30) }] : [];
 
 function card(m, i) {
   const problems = problemsOf(m.name);
   return {
     outside: m.name === 'shop' ? [{ name: 'shop.example.com', isUp: !isDown(), latencyMs: 143, note: '' }] : m.name === 'mail' ? [{ name: 'webmail.example.com', isUp: true, latencyMs: 96, note: '' }] : m.name === 'media' ? [{ name: 'photos.example.org', isUp: true, latencyMs: 211, note: '' }] : [],
-    updateNotice: '', name: m.name, group: m.group ?? '', online: true, lastSeen: ago(0), managed: true, problem: '', version, tokens: tokens(m, i), machine: m.machine ?? m.name, system: 'Linux', dryRun: false,
+    updateNotice: '', name: m.name, group: m.group ?? '', online: true, lastSeen: ago(0), managed: true, problem: '', version, tokens: tokens(m, i), identified: identified(m, i), machine: m.machine ?? m.name, system: 'Linux', dryRun: false,
     cpu: m.cpu, memory: m.memory, fullestDisk: m.disk, os: m.os, upSince: ago(m.days * 1440), diskFree: m.free, networkIn: m.down, networkOut: m.up, trend: wave(i + 3, 60, m.cpu, 14),
     problems, open: problems.length, waiting: problems.filter(p => !p.isSilent && ['waitingForApproval', 'needsYou'].includes(p.state)).length,
   };
@@ -112,6 +112,7 @@ const statusPages = {
 };
 
 // The AI is only needed when something breaks, so most of the time nothing is used.
+const identified = (m, i) => ({ lastHour: { rules: 1, ai: 0 }, today: { rules: 2 + i, ai: 0 }, week: { rules: 38 + 9 * i, ai: 2 }, month: { rules: 171 + 22 * i, ai: 7 + i }, total: { rules: 402 + 31 * i, ai: 19 + i }, since: ago(60 * 24 * 74) });
 const tokens = (m, i) => {
   const use = (answers, input, output) => ({ answers, input, output, isEstimated: false }), tonight = m.name === 'shop' && !['quiet', 'found'].includes(stage) ? [3, 9480, 463] : [0, 0, 0];
   const plus = (answers, input, output) => use(tonight[0] + answers, tonight[1] + input, tonight[2] + output);
@@ -170,7 +171,7 @@ function state(name) {
   const valid = days => new Date(now() + days * 864e5).toISOString().slice(0, 10);
   const used = isDown() ? 100 : 14;
   return {
-    llm: 'qwen3:14b', hasTimeline: true, hasTrends: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', blocksByItself: isShop, updateNotice: '',
+    llm: 'qwen3:14b', hasTimeline: true, hasTrends: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', blocksByItself: isShop, rulesFirst: true, updateNotice: '',
     now: {
       machine: { cpuPercent: cpu.at(-1), memoryPercent: memory.at(-1), memoryAvailableBytes: 16 * GB * (1 - memory.at(-1) / 100), memoryTotalBytes: 16 * GB, disks: [{ name: '/', usedPercent: m.disk, freeBytes: m.free, totalBytes: m.free / (1 - m.disk / 100) }] },
       forecasts: name === 'media' ? [{ name: '/', days: 9.2, bytesPerDay: m.free / 9.2 }] : [],
@@ -184,7 +185,7 @@ function state(name) {
       ] : [],
     },
     history: cpu.map((c, k) => ({ at: ago((n - 1 - k) / 2), cpu: c, memory: memory[k], networkIn: networkIn[k] * 1000, networkOut: networkOut[k] * 1000 })),
-    incidents: isShop ? [...(stage === 'quiet' ? [] : [trouble()]), { id: 'demo-old', title: 'Security updates are not installed', state: 'resolved', openedAt: ago(60 * 52), isProblem: true, canBeSilent: false }] : problemsOf(name),
+    incidents: isShop ? [...(stage === 'quiet' ? [] : [trouble()]), { id: 'demo-old', title: 'Security updates are not installed', state: 'resolved', openedAt: ago(60 * 52), isProblem: true, identifiedBy: 'ai', canBeSilent: false }] : problemsOf(name),
     automations: [
       { name: 'Nightly security review', kind: 'security', schedule: 'every day at 03:00', next: new Date(now() + 45 * 60000).toISOString(), days: [], isPaused: false, isOwn: false, last: { id: 'demo-old', openedAt: ago(60 * 23), isQuiet: true, state: 'answered' } },
       { name: 'Morning look at the orders', kind: '', task: 'Look for errors in the log of the shop since yesterday, and tell me which are new.', schedule: 'every day at 07:00', at: '07:00', next: new Date(now() + 285 * 60000).toISOString(), days: [], isPaused: false, isOwn: true, reports: true, last: { id: 'demo-old', openedAt: ago(60 * 19), isQuiet: true, state: 'answered' } },

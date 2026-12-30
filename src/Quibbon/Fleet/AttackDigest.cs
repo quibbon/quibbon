@@ -11,11 +11,16 @@ namespace Quibbon.Fleet;
 /// <param name="Open">Still open on the dashboard.</param>
 public sealed record AttackDay(bool IsWanted, int Found, int Guessing, int Blocked, int Open)
 {
+    /// <summary>Who explained them. An older version does not say it.</summary>
+    public int ByRules { get; init; }
+    public int ByAi { get; init; }
+
     public static AttackDay Of(IReadOnlyList<Incident> incidents, AlertSwitches switches, DateTimeOffset now)
     {
         var attacks = incidents.Where(i => i.OpenedAt > now.AddDays(-1) && switches.IsCollected(i.RuleKey)).ToList();
         return new AttackDay(switches.IsCollected($"{Attack.KeyPrefix}any"), attacks.Count, attacks.Count(i => i.Title.Contains("password guessing", StringComparison.Ordinal)),
-            attacks.Count(i => i.Proposals.Any(p => p.State == ProposalState.Succeeded)), attacks.Count(i => i.State != IncidentState.Resolved));
+            attacks.Count(i => i.Proposals.Any(p => p.State == ProposalState.Succeeded)), attacks.Count(i => i.State != IncidentState.Resolved))
+            { ByRules = attacks.Count(i => i.IdentifiedBy == IdentifiedBy.Rules), ByAi = attacks.Count(i => i.IdentifiedBy == IdentifiedBy.Ai) };
     }
 }
 
@@ -84,9 +89,9 @@ public sealed class AttackDigest(LocalServer local, Hub? hub, Told told, IEnumer
         foreach (var (name, day) in servers)
         {
             var kinds = new[] { (day.Guessing, "guessed passwords"), (day.Found - day.Guessing, "searched or flooded the website") }.Where(k => k.Item1 > 0).Select(k => string.Create(CultureInfo.InvariantCulture, $"{k.Item1} {k.Item2}"));
-            text.Append(CultureInfo.InvariantCulture, $"\n{name}: {day.Found} {(day.Found == 1 ? "attacker" : "attackers")}. {string.Join(", ", kinds)}. {(day.Blocked == 0 ? "None was" : $"{day.Blocked} {(day.Blocked == 1 ? "was" : "were")}")} blocked, {day.Open} still open on the dashboard.");
+            text.Append(CultureInfo.InvariantCulture, $"\n{name}: {day.Found} {(day.Found == 1 ? "attacker" : "attackers")}. {string.Join(", ", kinds)}. {(day.Blocked == 0 ? "None was" : $"{day.Blocked} {(day.Blocked == 1 ? "was" : "were")}")} blocked, {day.Open} still open on the dashboard.{(day.ByRules + day.ByAi == 0 ? "" : $" Identified by rules: {day.ByRules}, by the AI: {day.ByAi}.")}");
         }
 
-        return text.Append("\n\nIf somebody signs in after guessing passwords, you hear at once.").ToString();
+        return text.Append("\n\nIf somebody signs in after guessing passwords, or gets a secret file, you hear at once.").ToString();
     }
 }

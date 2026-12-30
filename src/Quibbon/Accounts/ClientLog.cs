@@ -216,6 +216,7 @@ public sealed class ClientLog(string folder, Hub hub, TimeProvider clock, ILogge
             ServerOperation.BlockAttacker => "blocked an attacker",
             ServerOperation.BlockRange => "blocked the range of an attacker",
             ServerOperation.SwitchAutoBlock => $"switched the blocking of clear attackers {Of(request.Text)}",
+            ServerOperation.SwitchRulesFirst => $"switched the explaining of known attacks without the AI {Of(request.Text)}",
             ServerOperation.ChooseMode => $"changed what Quibbon may do itself: {name}",
             ServerOperation.Undo => "undid a change",
             ServerOperation.SwitchAlerts => $"switched messages {Of(request.Text)}",

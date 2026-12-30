@@ -43,7 +43,7 @@ public static class OwnerRequests
         // Also only trying a change: the server visits the addresses in it, which a hub could use to look around in the network of the server.
         ServerOperation.ChangeWatched => Need.Owner,
         ServerOperation.Approve or ServerOperation.Decline or ServerOperation.Execute or ServerOperation.BlockAttacker or ServerOperation.BlockRange or ServerOperation.Unblock or ServerOperation.Undo
-            or ServerOperation.SaveAutomation or ServerOperation.DeleteAutomation or ServerOperation.PauseAutomation or ServerOperation.SwitchAlerts or ServerOperation.SwitchAutoBlock or ServerOperation.ChooseMode
+            or ServerOperation.SaveAutomation or ServerOperation.DeleteAutomation or ServerOperation.PauseAutomation or ServerOperation.SwitchAlerts or ServerOperation.SwitchAutoBlock or ServerOperation.SwitchRulesFirst or ServerOperation.ChooseMode
             or ServerOperation.LeaveNew or ServerOperation.SaveJob or ServerOperation.ShowJob or ServerOperation.RemoveJob or ServerOperation.Forget or ServerOperation.CleanMemory or ServerOperation.SwitchMemory
             or ServerOperation.TestBackup or ServerOperation.Ignore => Need.Owner,
         // Nobody can read a whole file before signing it.
@@ -140,6 +140,9 @@ public sealed partial class LocalServer
             case ServerOperation.SwitchAutoBlock:
                 RequireSwitch(request);
                 return isOn ? "Block clear attackers for 24 hours without asking." : "No longer block clear attackers without asking.";
+            case ServerOperation.SwitchRulesFirst:
+                RequireSwitch(request);
+                return isOn ? "Explain known attacks by rules, without the AI." : "Let the AI look at every attack.";
             case ServerOperation.ChooseMode:
                 var mode = request.Text switch { "ask" => "asks first, each time", "auto" => "runs WITHOUT asking", "off" => "is switched off", _ => throw new RejectedException("There is no such mode.") };
                 return harness.Choices.FirstOrDefault(c => c.Name == request.Name) is { } choice ? $"From now on, the action {name} {mode}.\n\nWhat it does: {choice.Description}" : null;

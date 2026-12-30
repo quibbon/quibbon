@@ -25,6 +25,8 @@ export const stateText: Record<IncidentState, string> = {
   queued: 'Waiting to be investigated', investigating: 'Investigating…', waitingForApproval: 'Waiting for your approval',
   verifying: 'Checking whether it helped', needsYou: 'Needs you', answered: 'Answered', resolved: 'Resolved',
 };
+/** Who found out what it is. Nothing for a question, and for a server with an older version. */
+export const identifiedOf = (i: Problem) => i.identifiedBy === 'rules' ? 'Identified by rules' : i.identifiedBy === 'ai' ? 'Identified by AI' : i.identifiedBy === 'nobody' ? 'Not identified yet' : '';
 export const waits = (i: Problem) => (i.state === 'waitingForApproval' || i.state === 'needsYou') && !i.isSilent;
 export const isOpen = (i: Problem) => i.state !== 'resolved' && i.state !== 'answered';
 export const isBusy = (i: Problem) => i.state === 'queued' || i.state === 'investigating';

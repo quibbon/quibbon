@@ -82,7 +82,7 @@ public sealed class AlertSwitches
     /// <summary>An attack that needs nobody at once. It sends no message of its own, but is part of the daily summary.</summary>
     public bool IsCollected(string? key)
     {
-        if (key?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) != true || !CanBeSilent(key)) return false;
+        if (key?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) != true || !CanBeSilent(key) || Attack.IsAnsweredKey(key)) return false;
         lock (_lock) return !_kept.AttacksAtOnce && !_kept.Topics.Contains("attacks") && !_kept.Problems.ContainsKey(key);
     }
 

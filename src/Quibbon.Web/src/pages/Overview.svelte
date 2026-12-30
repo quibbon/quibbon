@@ -8,6 +8,7 @@
   import Meter from '../parts/Meter.svelte';
   import NewThings from '../parts/NewThings.svelte';
   import Problems from '../parts/Problems.svelte';
+  import Identified from '../parts/Identified.svelte';
   import Tokens from '../parts/Tokens.svelte';
   import Urgent from '../parts/Urgent.svelte';
   import Wave from '../parts/Wave.svelte';
@@ -61,3 +62,4 @@
   {#if also.length > 0}<section class="card"><header><h2>Also watched</h2></header><div class="body lines">{#each also as w (w.id)}{#each w.findings as f, i (i)}<p class="warn">{f.title}</p>{/each}{#each w.lines as l, i (i)}<p>{l}</p>{/each}{#if w.problem}<p class="warn">{w.id} could not be read: {w.problem}</p>{/if}{/each}</div></section>{/if}
 {/if}
 <Tokens servers={[card]} />
+<Identified servers={[card]} />
