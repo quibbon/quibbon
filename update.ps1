@@ -11,7 +11,8 @@
     Put the hub first. With "wsl", the ssh inside WSL and its settings are used, otherwise the ssh of Windows. "sshOptions" is a list
     of further options for ssh and scp, such as ["-F", "C:/keys/config"].
 .PARAMETER Version
-    The version to install. Its package has to be in the folder "publish". Without it, the version of the source code.
+    The version to install. Its package has to be in the folder "publish", or where store-packages.ps1 puts it.
+    Without it, the version of the source code.
 .PARAMETER Servers
     Only these servers, in this order, instead of those in update.json.
 .PARAMETER Force
@@ -39,6 +40,8 @@ function Stop-Update([string]$Text) {
 if (-not $Version) { $Version = ([xml](Get-Content (Join-Path $PSScriptRoot 'Directory.Build.props') -Raw)).SelectSingleNode('//Version').InnerText }
 $folder = Join-Path $PSScriptRoot 'publish'
 $name = "quibbon-$Version-linux-x64"
+$stored = Join-Path $PSScriptRoot "../quibbon-packages/$Version"
+if (-not (Test-Path (Join-Path $folder "$name.tar.gz")) -and (Test-Path (Join-Path $stored "$name.tar.gz"))) { $folder = $stored }
 $package = Join-Path $folder "$name.tar.gz"
 if (-not (Test-Path $package)) { Stop-Update "There is no $package. Build it with: dotnet publish src/Quibbon -r linux-x64 -c Release" }
 
