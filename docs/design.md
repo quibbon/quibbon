@@ -83,6 +83,7 @@ a problem like any other: it opens an incident.
 - `Incident.IdentifiedBy` is the mark, and `ProblemBook` counts it. It follows `IncidentStore.Changed`, so the mark and the count agree.
 
 - An attack is over when the address is blocked, or was quiet for a day (logins) or an hour (web requests).
+- **A block that the security review suggested** ends 3 hours after the review (`ExpireOldBlocks`), unless the rules still see an attack from there. The review itself gets only the requests of the last 24 hours, with their times.
 - Password guessing counts for a day, but its incident closes after three quiet hours and opens again, without a message, with the next attempt.
 - Only `maxPerHour` attacks are reported per hour, the worst first, so they cannot use up the investigations. A login from an address that
   guessed before is always reported, and never leads to an automatic action.

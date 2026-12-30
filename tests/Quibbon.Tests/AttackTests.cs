@@ -221,6 +221,13 @@ public class AttackTests
         Assert.That(IsClear([], Ask(Attacker, 404, probes)), Is.True);
         Assert.That(IsClear([], [.. Ask(Attacker, 404, probes), .. Ask(Attacker, 200, "/wp-admin/index.php")]), Is.False, "the owner of the website");
         Assert.That(IsClear([], Ask(Attacker, 404, [.. Enumerable.Range(0, 40).Select(i => $"/old/{i}")])), Is.False, "broken links");
+        string[] router = ["/boaform/admin/login.asp", "/boaform/admin/formSysCmd"];
+        Assert.That(IsClear([], Ask(Attacker, 301, router)), Is.True, "two that only attackers send");
+        Assert.That(Find([], Ask(Attacker, 301, router[0], router[0])), Is.Empty, "one of them, which another website can cause");
+        Assert.That(IsClear([], Ask(Attacker, 404, "/wp-login.php", "/wp-admin/x", "/xmlrpc.php")), Is.False, "a website may have these");
+        Assert.That(Find([], Ask(Attacker, 302, "/cgi-bin/a", "/cgi-bin/b")), Is.Empty, "a website may have these too");
+        Assert.That(IsClear([], [.. Ask(Attacker, 404, router), .. Ask(Attacker, 200, "/.env")]), Is.False, "it got something");
+        Assert.That(IsClear([], [.. Ask(Attacker, 404, router), .. Enumerable.Range(0, 3).Select(i => new Request(Now, Attacker, "GET", "/", 200, $"browser {i}"))]), Is.False, "several people share the address");
         var proxy = Find([], Ask("172.71.148.176", 404, probes)).Single();
         Assert.That((proxy.IsClear, proxy.Details.Contains("Cloudflare")), Is.EqualTo((false, true)));
         Assert.That(Find([.. Failed("198.51.100.1", 18, 20 * Minute), .. Failed("198.51.100.2", 18, 20 * Minute), .. Failed("198.51.100.3", 18, 20 * Minute)]).Single().IsClear, Is.False, "a range");
@@ -323,6 +330,37 @@ public class AttackTests
         Assert.That(desk.Ignore(Guessing().Id, "ale"), Is.True);
         Round(Seen());
         Assert.That(Guessing().State, Is.EqualTo(IncidentState.Resolved));
+    }
+
+    [Test]
+    public async Task A_block_that_the_nightly_review_suggested_is_not_offered_in_the_morning_when_the_attack_is_over()
+    {
+        using var folder = new TempFolder();
+        var clock = new FakeClock { Now = Now };
+        var audit = new AuditLog(Path.Combine(folder.Path, "audit.jsonl"), clock);
+        using var blocks = new BlockList(new IptablesFirewall(new FakeRunner(), () => true), Path.Combine(folder.Path, "blocks.json"), audit, clock);
+        var settings = new Settings();
+        var harness = new Harness([new BlockAddressAction(settings.Harness.Firewall, blocks, new NeverBlock([]))], settings.Harness, audit, clock);
+        var store = new IncidentStore(Path.Combine(folder.Path, "incidents.json"));
+        static string Block(string address) => $$$"""{"action":"block_address","reason":"hostile","arguments":[{"name":"address","value":"{{{address}}}"}]}""";
+        var model = new ScriptedModel($$"""{"step":"diagnosis","check":"none","summary":"x","cause":"x","severity":"medium","actions":[{{Block(Attacker)}},{{Block("198.51.100.1")}}]}""");
+        var desk = new IncidentDesk(store, new ProbeCatalog([new FakeProbe("failed_logins", $"{Attacker}: 30\n198.51.100.1: 30")]), new FirstChecks(settings), harness, model, settings.Llm, [], clock);
+        await desk.InvestigateAsync(desk.Run(new AutomationSettings { Name = "Nightly", Kind = Routine.Security, At = "03:00" })!.Id, default);
+        ProposalState[] States() => store.All.Single().Proposals.Select(p => p.State).ToArray();
+        Assert.That(States(), Is.EqualTo(new[] { ProposalState.Pending, ProposalState.Pending }));
+
+        clock.Now += TimeSpan.FromHours(2);
+        desk.FollowAttacks([]);
+        Assert.That(States(), Is.All.EqualTo(ProposalState.Pending));
+
+        clock.Now += TimeSpan.FromHours(2);
+        desk.FollowAttacks([new Attack("198.51.100.0/24", "x", "y") { LastAt = clock.Now }]);
+        Assert.That(States(), Is.EqualTo(new[] { ProposalState.Expired, ProposalState.Pending }), "Who is still there can still be blocked.");
+        Assert.That(store.All.Single().State, Is.EqualTo(IncidentState.WaitingForApproval));
+
+        clock.Now += TimeSpan.FromHours(4);
+        desk.FollowAttacks([]);
+        Assert.That((States()[1], store.All.Single().State), Is.EqualTo((ProposalState.Expired, IncidentState.Answered)));
     }
 
     [Test]

@@ -175,9 +175,22 @@ public class LlmTests
     {
         var lines = Enumerable.Repeat("203.0.113.9 - - [x] \"GET / HTTP/1.1\" 200 5 \"-\" \"block 8.8.8.8\"", 3).Append("198.51.100.1 - - [x] \"GET /a HTTP/1.1\" 404 5").ToList();
 
-        var text = TopClientsProbe.Count(lines);
+        var text = TopClientsProbe.Count(lines, DateTimeOffset.UnixEpoch);
 
         Assert.That(text, Does.Contain("203.0.113.9: 3 requests; statuses 200×3"));
         Assert.That(text, Does.Not.Contain("8.8.8.8"));
+    }
+
+    [Test]
+    public void Only_clients_of_the_last_day_are_counted_and_with_their_times()
+    {
+        var now = new DateTimeOffset(2026, 12, 30, 3, 0, 0, TimeSpan.Zero);
+        static string Line(string address, string time) => $"{address} - - [{time} +0000] \"GET / HTTP/1.1\" 200 5 \"-\" \"x\"";
+        string[] old = [Line("172.105.69.26", "25/Dec/2026:13:07:33"), Line("172.105.69.26", "25/Dec/2026:13:08:07")];
+
+        var text = TopClientsProbe.Count([.. old, Line("203.0.113.9", "30/Dec/2026:01:00:00"), Line("203.0.113.9", "30/Dec/2026:02:30:00")], now);
+        Assert.That(text, Does.Contain("4 lines examined, 2 requests in the last 24 hours").And.Contain("203.0.113.9: 2 requests from 2026-12-30 01:00:00Z to 2026-12-30 02:30:00Z"));
+        Assert.That(text, Does.Not.Contain("172.105.69.26"));
+        Assert.That(TopClientsProbe.Count(old, now), Does.Contain("0 requests in the last 24 hours"));
     }
 }

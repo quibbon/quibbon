@@ -293,7 +293,7 @@ containers, and the files in `diagnostics.logs`. The logs of IIS and the JSON of
 
 An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing.
 When the AI does not suggest it, the alert has a button "Block" with the address, also after the attack. A public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.
-An attacker who was quiet for 3 hours leaves the list of open problems, and is back on it with the next attempt.
+An attacker who was quiet for 3 hours leaves the list of open problems, and is back on it with the next attempt. Blocks that the nightly security review suggested are no longer offered after 3 hours either, unless the attack goes on.
 
 **Most attacks need no AI.** When every login from an address failed, and so did every suspicious request to a website, fixed rules explain the attack and suggest whom to block.
 The AI is asked when somebody signed in from the address, when a website answered a request for something like `/.env`, when a website, the CPU or the memory has a problem at
@@ -320,7 +320,7 @@ switch it on and off. It finds the web logs itself: those with visitors from the
 shows who the visitors are. What you choose there counts instead of the settings file.
 
 **Blocking without asking** is off. Under "Safety", the dashboard can switch it on for one server, as an exception below `block_address`: "Except clear attackers: block them for 24 hours without asking". A fixed rule finds them, so this also works while `block_address` asks first. Clear are
-an address with 20 failed logins in a day, and one that tried 5 or more known weak spots of websites, such as `/.env`, and got none of them. The AI is not asked,
+an address with 20 failed logins in a day, and one that tried 5 or more known weak spots of websites, such as `/wp-login.php`, and got none of them. For what only attackers send, such as `/.env`, `/.git/` or an exploit for a router, 2 different ones within an hour are enough, unless several browsers use the same address. The AI is not asked,
 which also saves its tokens, and `maxPerHour` does not count for them. It never blocks an address that signed in during the last day, one of Cloudflare, one in
 `harness.firewall.neverBlock`, or a range, and at most 60 in an hour. You find each block under "Safety", where you can take it back, and in the audit log.
 Who you unblock is not blocked by itself again for a day. With `"dryRun": true` or without `harness.firewall.enabled`, nothing is blocked.

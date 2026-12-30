@@ -219,8 +219,9 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
     public bool Hide(string id) => store.TryUpdate(id, i => i.IsHidden || i.State is not (IncidentState.Resolved or IncidentState.Answered) ? null : i with { IsHidden = true }) is not null;
 
     /// <summary>Password guessing counts for a day, but nobody has to look at an attacker who left hours ago.</summary>
-    public void FollowAttacks(IEnumerable<Attack> attacks)
+    public void FollowAttacks(IReadOnlyList<Attack> attacks)
     {
+        ExpireOldBlocks(attacks);
         foreach (var attack in attacks.Where(a => !a.GotIn && a.LastAt is not null))
         {
             if (clock.GetUtcNow() - attack.LastAt > QuietAfter)
@@ -231,6 +232,24 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
             else if (store.All.FirstOrDefault(i => i.IsQuietNow && i.RuleKey == attack.Key) is { } quiet)
                 store.TryUpdate(quiet.Id, i => !i.IsQuietNow ? null : Settle((i with { IsIgnored = false, IsQuietNow = false, IsHidden = false, ResolvedAt = null }).With(Note("The attacker is back."))));
         }
+    }
+
+    /// <summary>The security review runs at night. In the morning, a block that it suggested then is of no use any more, unless the attacker is still there.</summary>
+    private void ExpireOldBlocks(IReadOnlyList<Attack> attacks)
+    {
+        var now = clock.GetUtcNow();
+        var active = attacks.Where(a => now - a.LastAt <= QuietAfter).Select(a => BlockList.NetworkOf(a.Source)).ToList();
+        bool IsOver(Proposal proposal)
+        {
+            if (proposal.State != ProposalState.Pending || proposal.Action is not (BlockAddressAction.ActionName or BlockRangeAction.ActionName)) return false;
+            var source = BlockList.NetworkOf(proposal.Arguments[proposal.Action == BlockRangeAction.ActionName ? "range" : "address"]);
+            return !active.Exists(a => a.Contains(source.BaseAddress) || source.Contains(a.BaseAddress));
+        }
+
+        foreach (var run in store.All.Where(i => i is { Automation: not null, State: IncidentState.WaitingForApproval } && now - i.Entries.FindLast(e => e.Kind == EntryKind.Diagnosis)?.At > QuietAfter && i.Proposals.Any(IsOver)))
+            store.TryUpdate(run.Id, i => i.State != IncidentState.WaitingForApproval || !i.Proposals.Any(IsOver) ? null
+                : Settle((i with { Proposals = i.Proposals.Select(p => IsOver(p) ? p with { State = ProposalState.Expired } : p).ToImmutableList() })
+                    .With(Note("Blocks that were suggested here more than 3 hours ago are no longer offered, because no attack from there is going on."))));
     }
 
     private bool BlocksByItself => autoBlock?.IsOn == true && !harness.DryRun && harness.Available.Any(a => a.Name == BlockAddressAction.ActionName);

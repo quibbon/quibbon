@@ -67,6 +67,12 @@ public static partial class AttackRules
     /// <summary>For a block without a person: nobody mistypes a password so often in a day, or asks for so many different things that only an attacker looks for and gets none.</summary>
     private const int ClearLogins = 20, ClearProbes = 5;
 
+    /// <summary>Enough of what no visitor ever asks for. One alone does not count, because another website can make the browser of a visitor send it.</summary>
+    private const int CertainProbes = 2;
+
+    /// <summary>So many different programs that got pages from one address are rather several people, such as an office or those behind a proxy.</summary>
+    private const int SharedAgents = 3;
+
     /// <summary>Fewer failed logins than this are not worth a block.</summary>
     private const int LoginsWorthBlocking = 10;
 
@@ -182,8 +188,14 @@ public static partial class AttackRules
     private static bool IsHostile(List<Request> requests)
     {
         var asked = requests.Where(r => Probe().IsMatch(r.Path) || Injection().IsMatch(r.Path)).ToList();
-        return asked.TrueForAll(r => r.Refused || r.Status is >= 300) && asked.Select(r => r.Path.Split('?')[0].ToLowerInvariant()).Distinct().Count() >= ClearProbes;
+        if (!asked.TrueForAll(r => r.Refused || r.Status is >= 300)) return false;
+        return Different(asked) >= ClearProbes
+            || Different(asked.Where(IsCertain)) >= CertainProbes && requests.Where(r => r.Status is >= 200 and < 300).Select(r => r.Agent).Distinct().Count() < SharedAgents;
     }
+
+    private static bool IsCertain(Request request) => Certain().IsMatch(request.Path) || Injection().IsMatch(request.Path);
+
+    private static int Different(IEnumerable<Request> requests) => requests.Select(r => r.Path.Split('?')[0].ToLowerInvariant()).Distinct().Count();
 
     /// <summary>Every different suspicious thing counts once, so a visitor with one broken link stays harmless however often it is followed.</summary>
     private static string? Scan(List<Request> requests)
@@ -202,7 +214,7 @@ public static partial class AttackRules
 
         var score = missing.Count + 4 * probes.Count + 5 * injections.Count + 3 * methods.Count
             + (requests.Exists(r => r.Status == 400) ? 2 : 0) + (requests.Exists(r => Tool().IsMatch(r.Agent)) ? 1 : 0);
-        if (score < ScannerScore || (probes.Count + injections.Count + methods.Count == 0 && missing.Count < ManyMissing)) return null;
+        if (Different(requests.Where(IsCertain)) < CertainProbes && (score < ScannerScore || (probes.Count + injections.Count + methods.Count == 0 && missing.Count < ManyMissing))) return null;
 
         var kinds = new[] { ("addresses that only scanners ask for", probes), ("attempts to break out of the website or to inject code", injections), ("unusual requests", methods), ("different pages that failed", missing) }
             .Where(k => k.Item2.Count > 0).Select(k => Say($"{k.Item2.Count} {k.Item1}, such as {string.Join(" ", k.Item2.Take(3))}"));
@@ -249,6 +261,10 @@ public static partial class AttackRules
     /// <summary>What no website has for its visitors. The other probes are for pages that a website may really have, such as the login of WordPress.</summary>
     [GeneratedRegex(@"(?:^|/)(?:\.env|\.git/|\.aws/|\.ssh/|\.DS_Store|cgi-bin/|boaform|vendor/phpunit)|etc/passwd|\.\./", RegexOptions.IgnoreCase)]
     private static partial Regex Secret();
+
+    /// <summary>Only attackers ask for these. A website may have scripts in cgi-bin, so that is not among them.</summary>
+    [GeneratedRegex(@"(?:^|/)(?:\.env|\.git/|\.aws/|\.ssh/|boaform|vendor/phpunit)|etc/passwd|\.\./", RegexOptions.IgnoreCase)]
+    private static partial Regex Certain();
 
     [GeneratedRegex(@"\.\./|%2e%2e|%00|union(\s|%20|\+)select|<script|\$\{jndi|/bin/(ba)?sh|eval\(|base64_decode|;wget|;curl", RegexOptions.IgnoreCase)]
     private static partial Regex Injection();

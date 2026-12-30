@@ -20,7 +20,7 @@
   const switchWebsites = () => act(card.name, '/website-rules', state.websiteRules ? 'off' : 'on');
   // Off until somebody switches it on, because it happens without a person.
   async function switchBlocking() {
-    if (isOn || await ask('Block clear attackers without asking you?', `On ${labelOf(card)}, each is blocked for 24 hours. That is who fails 20 logins in a day, or tries at least 5 known weak spots of websites and gets none. You can unblock each here.`, 'Switch it on'))
+    if (isOn || await ask('Block clear attackers without asking you?', `On ${labelOf(card)}, each is blocked for 24 hours. That is who fails 20 logins in a day, or tries at least 5 known weak spots of websites, or 2 that only attackers know, and gets none. You can unblock each here.`, 'Switch it on'))
       await act(card.name, '/auto-block', isOn ? 'off' : 'on');
   }
 </script>
@@ -35,7 +35,7 @@
     {#if state.choices && mayManage(card) && !a.isFixed}<select class="mode" aria-label="What {a.name} may do" value={a.mode} onchange={e => { const mode = e.currentTarget.value; e.currentTarget.value = a.mode; choose(a, mode); }}><option value="ask">{words('ask', a.alwaysAsks)}</option>{#if !a.alwaysAsks}<option value="auto">{words('auto')}</option>{/if}<option value="off">{words('off')}</option></select>
     {:else}<Chip kind={a.mode === 'auto' ? 'warn' : 'quiet'} text={words(a.mode, a.alwaysAsks)} />{/if}
     {#if a.name === 'block_address' && isOn != null}<div class="exception"><label class="choice"><input type="checkbox" role="switch" checked={isOn && a.mode !== 'off'} disabled={a.mode === 'off' || !mayManage(card) || (!isOn && !isPossible)} onclick={e => { e.preventDefault(); switchBlocking(); }}><span>{a.mode === 'ask' ? 'Except clear attackers: block them' : 'Block clear attackers'} for 24 hours without asking</span></label>
-      <p class="quiet">Clear is who fails 20 logins in a day, or tries at least 5 known weak spots of websites and gets none. A fixed rule decides this, not the AI. It never blocks an address that signed in lately, one of Cloudflare, or one in <code>harness.firewall.neverBlock</code>. Put your own address there if it does not change.</p></div>{/if}</li>{/each}</ul></div></section>
+      <p class="quiet">Clear is who fails 20 logins in a day, or tries at least 5 known weak spots of websites, or 2 that only attackers know, and gets none. A fixed rule decides this, not the AI. It never blocks an address that signed in lately, one of Cloudflare, or one in <code>harness.firewall.neverBlock</code>. Put your own address there if it does not change.</p></div>{/if}</li>{/each}</ul></div></section>
 {#if state.rulesFirst != null}<section class="card"><header><h2>Attacks and the AI</h2></header><div class="body">
   <label class="choice"><input type="checkbox" role="switch" checked={state.rulesFirst} disabled={!mayManage(card)} onclick={e => { e.preventDefault(); switchRules(); }}><span>Explain known attacks without the AI</span></label>
   <p class="quiet">Known is who got nothing: every login failed, and so did every suspicious request to a website. Fixed rules explain such an attack and suggest whom to block. The AI still looks at everything else, and at every attack while a website, the CPU or the memory has a problem.</p></div></section>{/if}

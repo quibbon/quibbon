@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using Quibbon.Actions;
+using Quibbon.Attacks;
 using Quibbon.Metrics;
 using Quibbon.Platform;
 
@@ -142,32 +143,42 @@ public sealed class LogProbe(Settings settings, LogReader logs) : IProbe
     }
 }
 
-public sealed class TopClientsProbe(Settings settings, LogReader logs) : IProbe
+public sealed class TopClientsProbe(Settings settings, LogReader logs, TimeProvider clock) : IProbe
 {
     public string Name => "top_clients";
     public bool IsOffered => settings.Diagnostics.Logs.Count > 0;
-    public string Description => "Counts the client addresses in a web server access log: who sends the most requests, with statuses and example paths.";
+    public string Description => "Counts the client addresses in a web server access log during the last 24 hours: who sent the most requests, from when to when, with statuses and example paths.";
     public IReadOnlyList<Parameter> Parameters => [new("log", "An access log", settings.Diagnostics.Logs.Select(l => l.Name).ToList())];
 
     public async Task<string> RunAsync(Arguments arguments, CancellationToken cancellation) =>
-        Count(await logs.ReadAsync(settings.Diagnostics.Logs.First(l => l.Name == arguments["log"]).Path, cancellation));
+        Count(await logs.ReadAsync(settings.Diagnostics.Logs.First(l => l.Name == arguments["log"]).Path, cancellation), clock.GetUtcNow());
 
-    internal static string Count(IReadOnlyList<string> lines)
+    internal static string Count(IReadOnlyList<string> lines, DateTimeOffset now)
     {
         // Only a line's own client field counts: any other address in it is text the client chose.
-        var clients = lines.Where(l => !l.StartsWith('#')).Select(l => (Line: l, Ip: l.Split(' ', 2)[0])).Where(l => IPAddress.TryParse(l.Ip, out _)).GroupBy(l => l.Ip).OrderByDescending(g => g.Count()).Take(15).ToList();
-        if (clients.Count == 0) return "No line starts with a client address, so this is not an access log in the common or combined format.";
+        var all = lines.Where(l => !l.StartsWith('#')).Select(l => (Line: l, Ip: l.Split(' ', 2)[0], WebLog.Read(l, TimeZoneInfo.Utc)?.At)).Where(l => IPAddress.TryParse(l.Ip, out _)).ToList();
+        if (all.Count == 0) return "No line starts with a client address, so this is not an access log in the common or combined format.";
 
-        var text = new StringBuilder($"{lines.Count} lines examined.\n");
+        // A quiet log goes back for weeks, and who attacked then is long gone. A line without a time may be new.
+        var recent = all.Where(l => l.At is null || l.At > now.AddDays(-1)).ToList();
+        var text = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"{lines.Count} lines examined, {recent.Count} requests in the last 24 hours. It is {now.UtcDateTime:u} now.\n"));
+        if (recent.Exists(l => l.At is null)) text.AppendLine("Some lines do not say when they were written, so they may be older.");
+        var clients = recent.GroupBy(l => l.Ip).OrderByDescending(g => g.Count()).Take(15);
         foreach (var client in clients)
         {
             var examples = client.Select(c => c.Line.Split('"')).Where(p => p.Length > 2).ToList();
             var statuses = examples.Select(p => p[2].Trim().Split(' ')[0]).GroupBy(s => s).OrderByDescending(g => g.Count()).Take(4).Select(g => $"{g.Key}×{g.Count()}");
             var requests = examples.Select(p => Text.Truncate(p[1], 80)).Distinct().Take(3);
-            text.AppendLine(CultureInfo.InvariantCulture, $"{client.Key}: {client.Count()} requests; statuses {string.Join(", ", statuses)}; for example {string.Join(" | ", requests)}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"{client.Key}: {client.Count()} requests{When(client.Select(c => c.At))}; statuses {string.Join(", ", statuses)}; for example {string.Join(" | ", requests)}");
         }
 
         return text.ToString();
+    }
+
+    private static string When(IEnumerable<DateTimeOffset?> times)
+    {
+        var known = times.OfType<DateTimeOffset>().ToList();
+        return known.Count == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $" from {known.Min().UtcDateTime:u} to {known.Max().UtcDateTime:u}");
     }
 }
 

@@ -25,7 +25,7 @@ public static class Routine
     /// <summary>What the LLM is told to do.</summary>
     public static string TaskOf(AutomationSettings automation) => automation.Task.Length > 0 ? automation.Task : automation.Kind switch
     {
-        Security => "Review the security of this server for the last 24 hours. Look for signs of an attack in the logins and the web server logs, and for successful logins that look unusual. Suggest blocking an address only when it is clearly hostile. In the summary, say in a few short sentences what you looked at and what you found, with numbers.",
+        Security => "Review the security of this server for the last 24 hours. Look for signs of an attack in the logins and the web server logs, and for successful logins that look unusual. Leave out what is older. Suggest blocking an address only when it is clearly hostile and sent something in the last 3 hours, because an attack that is over needs no block. In the summary, say in a few short sentences what you looked at and what you found, with numbers.",
         Cleanup => "Check what uses the disk space, and suggest the cleanups that are worth it. In the summary, say in a few short sentences how full the disks are, what uses the most space, and what cleaning up would free.",
         _ => "",
     };
