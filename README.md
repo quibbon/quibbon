@@ -672,7 +672,7 @@ write to, because the default (`/var/lib/quibbon`, `C:\ProgramData\quibbon\data`
 
 `dotnet publish src/Quibbon -r linux-x64` makes the package for a server, with its installer, in `publish/`. `linux-arm64` and `win-x64` work in the
 same way. `.\store-packages.ps1 <version>` moves them to `quibbon-packages` beside the repository, where `latest\view.cmd` always opens the
-newest one. The tests:
+newest one, and `.\store-packages.ps1 -Keep 3` deletes all but the newest three. The tests:
 
 ```
 dotnet test tests/Quibbon.Tests        # about two minutes: with every change
