@@ -16,6 +16,8 @@ export type Tokens = Record<Span, Use> & { since: string };
 export interface OutsideSite { name: string; isUp: boolean | null; latencyMs: number; note?: string }
 
 export interface Card {
+  /** Its customer does not let the team look into it now. */
+  isClosed?: boolean;
   name: string; group?: string; online: boolean; lastSeen: string; managed: boolean; signs?: boolean; problem?: string; version?: string; machine?: string; system?: string; dryRun?: boolean;
   cpu: number; memory: number; fullestDisk: number; os?: string; upSince?: string; diskFree?: number; networkIn?: number | null; networkOut?: number | null; trend?: number[];
   tokens?: Tokens | null; problems?: Problem[]; open: number; waiting: number; outside: OutsideSite[]; updateNotice?: string;
@@ -25,8 +27,9 @@ export interface Card {
 export type UpdateStep = 'waiting' | 'installing' | 'watching' | 'done' | 'failed' | 'notStarted';
 export interface UpdateRun { startedAt: string; finishedAt?: string | null; isStopping?: boolean; servers: { name: string; step: UpdateStep; text?: string }[] }
 export type Role = 'viewer' | 'operator' | 'administrator';
+/** isForCustomers: customers look after their servers on this hub themselves, and the team may at most look. */
 /** Who is signed in. Without an account it is whoever has the token, or a phone. */
-export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null; mayApprove?: boolean; isOwner?: boolean; mustSign?: boolean; approvalPage?: string | null }
+export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; isForCustomers?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null; mayApprove?: boolean; isOwner?: boolean; mustSign?: boolean; approvalPage?: string | null }
 /** Something that happened with a client. by is empty for somebody of a client when it was the team. */
 export interface LogEntry { at: string; by: string; what: string; isTeam: boolean; server: string; detail: string; isForTeam: boolean }
 /** For somebody of a client whose access has a last day. ask: whom to ask, if somebody wrote it down. */
@@ -37,7 +40,7 @@ export interface AiKey { lastFour: string; addedAt: string; problem?: string | n
 export interface MyAi { percent: number; resetsOn: string; isNone: boolean }
 /** Somebody whose servers this hub looks after. Their people see only these servers. */
 /** mostServers, monthlyAi: nothing means no limit. AI is in counted tokens. */
-export interface Client { id: string; name: string; servers: string[]; mostServers?: number | null; monthlyAi?: number | null; lastDay?: string | null; ai?: AiUse | null; aiKey?: AiKey | null }
+export interface Client { id: string; name: string; servers: string[]; mostServers?: number | null; monthlyAi?: number | null; lastDay?: string | null; teamLooksUntil?: string | null; ai?: AiUse | null; aiKey?: AiKey | null }
 /** This month. amount: with what was granted on top. */
 export interface AiUse { counted: number; answers: number; isEstimated: boolean; resetsOn: string; amount?: number | null; granted?: number | null; percent?: number | null }
 /** client: the id of the client it belongs to. Empty: the team. The rest from "email" on is about alerts, which only the people of clients get here. */

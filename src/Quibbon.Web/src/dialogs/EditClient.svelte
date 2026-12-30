@@ -44,6 +44,6 @@
 </script>
 <Dialog title={client ? `Change ${client.name}` : 'Add a client'} {close} {save} {problem} saveText={client ? 'Save' : 'Add'}>
   <label for="client-name">Name</label><input id="client-name" maxlength="60" required autocomplete="off" placeholder="Miller Bikes" bind:value={name}>
-  <fieldset><legend>Servers</legend>{#each servers as s (s.name)}<label class="choice"><input type="checkbox" bind:checked={s.isOn} disabled={!!s.owner}><span>{s.label}{#if s.owner}{' '}<span class="quiet">belongs to {s.owner}</span>{/if}</span></label>{:else}<p class="quiet">There are none yet. Add them to the hub first.</p>{/each}</fieldset>
-  <p class="quiet">The people of this client see everything about these servers, also older problems with their log lines, notes and answers of the AI. They see no other server.</p>
+  {#if app.me?.isForCustomers}<p class="quiet">Then add its first owner as a person. The owner invites the others, and adds the servers.</p>{:else}<fieldset><legend>Servers</legend>{#each servers as s (s.name)}<label class="choice"><input type="checkbox" bind:checked={s.isOn} disabled={!!s.owner}><span>{s.label}{#if s.owner}{' '}<span class="quiet">belongs to {s.owner}</span>{/if}</span></label>{:else}<p class="quiet">There are none yet. Add them to the hub first.</p>{/each}</fieldset>
+  <p class="quiet">The people of this client see everything about these servers, also older problems with their log lines, notes and answers of the AI. They see no other server.</p>{/if}
 </Dialog>

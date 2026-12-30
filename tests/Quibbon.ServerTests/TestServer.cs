@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
+using DotNet.Testcontainers.Images;
 
 namespace Quibbon.ServerTests;
 
@@ -36,18 +37,32 @@ public sealed class TestServer
 
         var image = new ImageFromDockerfileBuilder().WithName("quibbon-test-server:latest").WithDockerfileDirectory(Path.Combine(Repository(), "tests", "Quibbon.ServerTests", "server")).WithDockerfile("Dockerfile").WithCleanUp(false).Build();
         await image.CreateAsync();
-        _server = new ContainerBuilder(image)
-            .WithPrivileged(true).WithPortBinding(HubPort, assignRandomHostPort: true)
-            .WithTmpfsMount("/run").WithTmpfsMount("/tmp")
-            // Docker cannot keep its layers on top of the layers of another Docker.
-            .WithTmpfsMount("/var/lib/docker").WithTmpfsMount("/var/lib/containerd")
-            .WithCreateParameterModifier(p => p.HostConfig!.CgroupnsMode = "private")
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("systemctl", "is-active", "docker"))
-            .Build();
+        _image = image;
+        _server = NewServer().WithPortBinding(HubPort, assignRandomHostPort: true).Build();
         await _server.StartAsync();
         await _server.CopyAsync(new DirectoryInfo(Path.Combine(_package, "quibbon")), "/root/quibbon/");
         await ShellAsync("sed -i 's/\\r$//' /root/*.sh /root/*.py && sh /root/prepare.sh");
         await KnownAsync();
+    }
+
+    private static IImage? _image;
+
+    private static ContainerBuilder NewServer() => new ContainerBuilder(_image!)
+            .WithPrivileged(true)
+            .WithTmpfsMount("/run").WithTmpfsMount("/tmp")
+            // Docker cannot keep its layers on top of the layers of another Docker.
+            .WithTmpfsMount("/var/lib/docker").WithTmpfsMount("/var/lib/containerd")
+            .WithCreateParameterModifier(p => p.HostConfig!.CgroupnsMode = "private")
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("systemctl", "is-active", "docker"));
+
+    /// <summary>One more machine, with the package in /root/quibbon and nothing installed.</summary>
+    public static async Task<IContainer> StartEmptyAsync()
+    {
+        var machine = NewServer().Build();
+        await machine.StartAsync();
+        await machine.CopyAsync(new DirectoryInfo(Path.Combine(_package, "quibbon")), "/root/quibbon/");
+        await OnAsync(machine, "sed -i 's/\\r$//' /root/quibbon/*.sh");
+        return machine;
     }
 
     /// <summary>Waits until Quibbon has looked at everything once, which it does again after each restart.</summary>
@@ -67,10 +82,13 @@ public sealed class TestServer
     }
 
     /// <returns>What the command wrote. It fails the test when the command fails.</returns>
-    public static async Task<string> ShellAsync(string command)
+    public static Task<string> ShellAsync(string command) => OnAsync(_server!, command);
+
+    /// <summary>The same on another machine.</summary>
+    public static async Task<string> OnAsync(IContainer machine, string command)
     {
         // On Windows, git may check this code out with line endings that a shell on Linux takes as a part of the last word.
-        var result = await _server!.ExecAsync(["sh", "-c", command.ReplaceLineEndings("\n")]);
+        var result = await machine.ExecAsync(["sh", "-c", command.ReplaceLineEndings("\n")]);
         Assert.That(result.ExitCode, Is.Zero, $"{command}\n{result.Stdout}\n{result.Stderr}");
         return result.Stdout.Trim();
     }

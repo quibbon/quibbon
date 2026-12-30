@@ -224,6 +224,7 @@ public static class SettingsCheck
     private static void CheckClientAccess(Settings settings, Action<bool, string> require)
     {
         var clients = settings.ClientAccess;
+        require(!settings.Hub.ForCustomers || (settings.Hub is { Enabled: true, AcceptCalls: true } && clients.Enabled), "hub.forCustomers needs hub.enabled, hub.acceptCalls and clientAccess, because customers add their servers and sign in there.");
         require(clients.Enabled || clients is { Certificate: "", Key: "", BehindPort: 0 }, "clientAccess has a certificate, a key or behindPort, but no url.");
         if (!clients.Enabled) return;
         CheckEntrance(settings, "clientAccess", clients, require);

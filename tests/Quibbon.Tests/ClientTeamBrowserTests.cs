@@ -14,10 +14,11 @@ public partial class FleetTests
     public async Task An_owner_adds_a_server_and_a_person_in_a_browser()
     {
         var care = await OpenForTeamsAsync();
+        care.Hub.LetsTeamLook = Clients.LetsTeamLook;
         var (account, code) = Accounts.Add("mia", Role.Viewer, care.Miller.Id);
         Accounts.SetMayApprove(account.Id, true, isOwner: true);
         var start = new ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { Path.Combine(Path.GetDirectoryName(Here())!, "ClientTeamBrowser.js"), $"https://{CareHost}:{care.Port}", TeamPage, $"hub.example.test:5089/{Key("hub").Id}", code }) start.ArgumentList.Add(argument);
+        foreach (var argument in new[] { Path.Combine(Path.GetDirectoryName(Here())!, "ClientTeamBrowser.js"), $"https://{CareHost}:{care.Port}", TeamPage, $"hub.example.test:5089/{Key("hub").Id}", code, care.Dashboard, DashboardToken }) start.ArgumentList.Add(argument);
         using var node = Process.Start(start)!;
         var problems = node.StandardError.ReadToEndAsync();
         using var server = new Visitor(care.Port);

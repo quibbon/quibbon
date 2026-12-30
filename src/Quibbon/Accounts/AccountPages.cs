@@ -75,7 +75,7 @@ internal static class AccountPages
     private static string Allowed(Account account) => account.IsOwner ? $"made {account.Name} an owner of the servers of this client" : $"let {account.Name} approve fixes";
 
     /// <summary>Who is signed in, for the page.</summary>
-    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null, Access = AccessFor(context), MayApprove = context.RequestServices.GetService<ClientDecisions>()?.May(context) == true,
+    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), IsForCustomers = context.RequestServices.GetService<Hub>()?.IsForCustomers == true, Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null, Access = AccessFor(context), MayApprove = context.RequestServices.GetService<ClientDecisions>()?.May(context) == true,
         IsOwner = context.RequestServices.GetService<ClientOrders>()?.IsOwner(context) == true, MustSign = MustSign(context), ApprovalPage = Reach.IsClient(context.User) ? context.RequestServices.GetService<Settings>()?.ClientAccess.ApprovalPage.TrimEnd('/') : null };
 
     /// <summary>Whether the servers of this owner do not know yet who may approve. While none of them would ask, there is no hurry.</summary>
@@ -142,6 +142,7 @@ internal static class AccountPages
             if (wanted.Mail) CheckMail(client?.Id ?? "", (wanted.Email ?? "").Trim());
             if (wanted.MayApprove && client is null) throw new RejectedException("This is only for the people of a client. For your team, choose a role.");
             if (wanted.MayApprove && !context.RequestServices.GetRequiredService<Settings>().ClientAccess.Enabled) throw new RejectedException(NoAddress);
+            if (client is not null) OwnersDecide(client.Id);
             var (account, code) = book.Add(wanted.Name ?? "", wanted.Role, client?.Id ?? "", wanted.Email ?? "");
             Changed(context, "account_added", account, $"added the account {account.Name}, as {Describe(account.Role)}{(client is null ? "" : $" of the client {client.Name}")}");
             if (wanted.MayApprove && book.SetMayApprove(account.Id, true, wanted.IsOwner) is { } allowed) Changed(context, "account_approve", allowed, Allowed(allowed));
@@ -156,12 +157,14 @@ internal static class AccountPages
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/email", IResult (string id, NewEmail wanted, HttpContext context) => Try(() =>
         {
+            if (wanted.Email is { Length: > 0 }) OwnersDecide(book.Find(id)?.Client ?? "");
             if (book.SetEmail(id, wanted.Email ?? "") is not { } account) return TypedResults.NotFound();
             Changed(context, "account_email", account, account.Email.Length > 0 ? $"wrote an e-mail address for the alerts of {account.Name}" : $"removed the e-mail address of {account.Name}");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/approve", IResult (string id, NewRight wanted, HttpContext context, Settings settings) => Try(() =>
         {
+            if (wanted.May) OwnersDecide(book.Find(id)?.Client ?? "");
             if (wanted.May && !settings.ClientAccess.Enabled) return Problem(NoAddress, 409);
             if (book.SetMayApprove(id, wanted.May, wanted.IsOwner) is not { } account) return TypedResults.NotFound();
             Changed(context, "account_approve", account, wanted.May ? Allowed(account) : $"does not let {account.Name} approve fixes any more");
@@ -184,6 +187,12 @@ internal static class AccountPages
             Changed(context, "account_removed", account, $"removed the account {account.Name}");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
+
+        // Otherwise somebody of the team could let themselves in there. The first owner is invited from here, and one who lost every passkey gets a new code, which ends the old ones.
+        void OwnersDecide(string client)
+        {
+            if (hub is { IsForCustomers: true } && client.Length > 0 && book.Of(client).Any(a => a is { IsOwner: true, Passkeys.Count: > 0 })) throw new RejectedException("This client has an owner, who decides about its people. You can remove somebody, or make a new code for somebody who lost every passkey.");
+        }
 
         void CheckMail(string client, string email)
         {
@@ -222,7 +231,7 @@ internal static class AccountPages
         var amount = use is null ? null : client.AmountIn(use.Month);
         return new
         {
-            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi, client.LastDay, AiKey = keys?.Of(client.Id),
+            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi, client.LastDay, TeamLooksUntil = hub.LetsTeamLook?.Invoke(client.Id) == true ? client.TeamLooksUntil : null, AiKey = keys?.Of(client.Id),
             Ai = use is null ? null : new { use.Counted, use.Answers, use.IsEstimated, use.ResetsOn, Amount = amount, Granted = amount - client.MonthlyAi, Percent = amount is { } most ? use.PercentOf(most) : (int?)null },
         };
     }
@@ -256,7 +265,8 @@ internal static class AccountPages
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         api.MapGet("/clients/{id}/log", IResult (string id, long? before, HttpContext context) =>
-            clients.Find(id) is { } client && Log(context.RequestServices) is { } log ? Json(log.Read(client.Id, before, forTeam: true)) : TypedResults.NotFound()).Needs(Role.Administrator);
+            hub.LetsTeamLook?.Invoke(id) == false ? Problem("The customer has not allowed you to look, and this names what happened on its servers.", 403)
+            : clients.Find(id) is { } client && Log(context.RequestServices) is { } log ? Json(log.Read(client.Id, before, forTeam: true)) : TypedResults.NotFound()).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/limits", IResult (string id, NewLimits wanted, HttpContext context) => Try(() =>
         {
             if (clients.SetLimits(id, wanted.MostServers, wanted.MonthlyAi, wanted.LastDay) is not { } client) return TypedResults.NotFound();

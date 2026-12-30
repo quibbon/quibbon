@@ -18,6 +18,9 @@ public sealed record Client(string Id, string Name)
     /// <summary>The last day on which the client has access, in UTC, for example of a trial. Null: it does not end.</summary>
     public DateOnly? LastDay { get; init; }
 
+    /// <summary>Until when the team may look into its servers, on a hub for customers. An owner of the client decides it.</summary>
+    public DateTimeOffset? TeamLooksUntil { get; init; }
+
     /// <summary>What an administrator granted on top, for one month.</summary>
     public AiExtra? Extra { get; init; }
 
@@ -32,6 +35,7 @@ public sealed record AiExtra(string Month, long Amount);
 public sealed class ClientBook(string path, TimeProvider clock)
 {
     private const int MostClients = 500, LongestName = 60, MostServers = 100_000;
+    private const int MostDaysOfLooking = 30;
     private const long MostAi = 1_000_000_000_000_000;
 
     private readonly Lock _lock = new();
@@ -93,6 +97,14 @@ public sealed class ClientBook(string path, TimeProvider clock)
 
     /// <summary>Whether the client is there and its last day is not over. After it, its people see no server and get no alerts, and the hub gives no AI. The team goes on as before.</summary>
     public bool HasAccess(string id) => Find(id) is { } client && (client.LastDay is not { } last || Today <= last);
+
+    public bool LetsTeamLook(string id) => Find(id)?.TeamLooksUntil > clock.GetUtcNow();
+
+    /// <param name="days">From now on. 0: not any more.</param>
+    /// <returns>Null when there is no such client.</returns>
+    /// <exception cref="RejectedException">That is too long.</exception>
+    public Client? LetTeamLook(string id, int days) => days is < 0 or > MostDaysOfLooking ? throw new RejectedException($"This is possible for {MostDaysOfLooking} days at most.")
+        : Change(id, c => c with { TeamLooksUntil = days == 0 ? null : clock.GetUtcNow().AddDays(days) });
 
     /// <summary>In UTC.</summary>
     public DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
@@ -160,8 +172,15 @@ public static class Reach
         // All servers together, and the hub's own, belong to no client.
         if (ClientOf(user) is { } client) return HasAccess(services, client) ? hub?.FindOf(client, server)?.Server : null;
         if (hub is null) return server == Hub.Local ? services.GetRequiredService<LocalServer>() : null;
+        if (hub.IsClosed(server)) return null;
         return server == Hub.All ? services.GetRequiredService<FleetLead>() : hub.Find(server)?.Server;
     }
+
+    /// <summary>Why somebody of the team may not do this on a hub for customers, or null. Whatever is more than looking is refused, also when the server itself would allow it.</summary>
+    public static string? WhyNot(IServiceProvider services, ClaimsPrincipal user, string server, ServerOperation operation) =>
+        IsClient(user) || services.GetService<Hub>() is not { } hub || !hub.IsTheirs(server) ? null
+        : hub.IsClosed(server) ? "The customer has not allowed you to look into this server. An owner there can, for some days, under \"People\"."
+        : Rights.For(operation) != Role.Viewer ? Hub.OnlyLooks : null;
 
     /// <summary>The servers of a hub that somebody sees.</summary>
     public static IReadOnlyList<Member> Members(IServiceProvider services, Hub hub, ClaimsPrincipal user) => ClientOf(user) is not { } client ? hub.Members : HasAccess(services, client) ? hub.MembersOf(client) : [];

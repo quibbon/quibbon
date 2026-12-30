@@ -30,6 +30,8 @@ quibbon add-device NAME ID   lets the viewer on the PC with this ID open the das
 quibbon add-phone NAME [--for ACCOUNT]
                          shows a QR code, with which a phone may open the dashboard; with --for, the role of that account counts
 quibbon remove-device NAME   takes that back, from a PC or a phone
+quibbon backup FILE          writes the settings and all data into this new file, or with - to the output; Quibbon stops for some seconds
+quibbon restore FILE         puts them back, also on another server, which then takes the place of the first one
 quibbon update               downloads and installs the newest version, if this is not it
 quibbon back-to-guardkeep    goes back to Guardkeep, as it was called before 0.46.0, and keeps settings and data
 quibbon uninstall [--purge]  removes Quibbon; --purge also removes its settings and data
@@ -108,6 +110,84 @@ set_up() {
     fi
 }
 
+# One moment for all files, because some of them belong together.
+back_up() {
+    file=$1
+    if [ "$file" = - ]; then [ ! -t 1 ] || fail "This would write the backup into your terminal. Send it to another program or name a file."
+    else [ ! -e "$file" ] || fail "There is already a file $file."; fi
+    umask 077
+    # Beside the data, where there is room for it, and closed for everybody else.
+    kept=$(mktemp -d /var/lib/.quibbon-backup.XXXXXX)
+    stopped=
+    trap 'rm -rf "$kept"; [ -z "$stopped" ] || systemctl start quibbon.service' EXIT
+    trap 'exit 1' HUP INT TERM
+    /opt/quibbon/quibbon --version >"$kept/quibbon-version"
+    if systemctl is-active --quiet quibbon.service; then stopped=1; systemctl stop quibbon.service; fi
+    tar -czf "$kept/all" -C "$kept" quibbon-version -C / --exclude=var/lib/quibbon/bundle etc/quibbon var/lib/quibbon || fail "The backup failed."
+    if [ -n "$stopped" ]; then stopped=; systemctl start quibbon.service || fail "The backup failed, because Quibbon did not start again. Look at: quibbon logs"; fi
+    if [ "$file" = - ]; then cat "$kept/all"; else mv "$kept/all" "$file"; fi
+    echo "The backup is written. Whoever has it can be this Quibbon: the key of a hub, and keys for the AI and for messages, are in there. Encrypt it before it leaves this server." >&2
+}
+
+# What was here is kept, and comes back when Quibbon does not run with the restored files.
+undo_restore() {
+    if [ -n "$moved" ]; then
+        systemctl stop quibbon.service quibbon-helper.socket quibbon-helper.service 2>/dev/null || true
+        if [ -d "$before/settings" ]; then rm -rf /etc/quibbon; mv "$before/settings" /etc/quibbon; fi
+        if [ -d "$before/data" ]; then rm -rf /var/lib/quibbon; mv "$before/data" /var/lib/quibbon; fi
+        rmdir "$before"
+        (restart) || true
+        echo "Nothing was restored. Everything is as it was before." >&2
+    fi
+    rm -rf "$kept"
+}
+
+restore_from() {
+    [ -f "$1" ] || fail "There is no file $1."
+    before=/var/lib/quibbon-before-restore
+    [ ! -e "$before" ] || fail "What an earlier restore replaced is still in $before. Look whether you need it, and move or remove it first."
+    umask 077
+    moved=
+    kept=$(mktemp -d /var/lib/.quibbon-restore.XXXXXX)
+    trap undo_restore EXIT
+    trap 'exit 1' HUP INT TERM
+    tar -xzf "$1" -C "$kept" quibbon-version etc/quibbon var/lib/quibbon 2>/dev/null && [ -f "$kept/etc/quibbon/quibbon.json" ] && [ -f "$kept/var/lib/quibbon/identity.pem" ] || fail "This is no whole backup of Quibbon, so nothing was changed."
+    its=$(head -c 40 "$kept/quibbon-version")
+    mine=$(/opt/quibbon/quibbon --version)
+    [ "$(printf '%s\n%s\n' "$its" "$mine" | sort -V | tail -n 1)" = "$mine" ] || fail "The backup is from Quibbon $its, and this is $mine, which may not understand it. Run first: quibbon update"
+    # The service wrote the data, so nothing in there may lead root somewhere else.
+    find "$kept/var" "$kept/etc" ! -type f ! -type d -exec rm -f {} +
+    # Whoever was signed in signs in again. Somebody could have been removed since the backup.
+    find "$kept/var" -type f -name '*sign-ins.json' -exec rm -f {} +
+    find "$kept/var" -type f -name 'key-*.xml' -exec rm -f {} +
+    chown -R quibbon:quibbon "$kept/var/lib/quibbon"
+    chmod -R u=rwX,go= "$kept/var/lib/quibbon"
+    chown -R root:quibbon "$kept/etc/quibbon"
+    chmod -R u=rwX,g=rX,o= "$kept/etc/quibbon"
+    if [ -f "$kept/etc/quibbon/quibbon.env" ]; then chown root:root "$kept/etc/quibbon/quibbon.env"; chmod 0600 "$kept/etc/quibbon/quibbon.env"; fi
+
+    systemctl stop quibbon.service quibbon-helper.socket quibbon-helper.service
+    mkdir "$before"
+    moved=1
+    mv /etc/quibbon "$before/settings"
+    mv /var/lib/quibbon "$before/data"
+    mv "$kept/etc/quibbon" /etc/quibbon
+    mv "$kept/var/lib/quibbon" /var/lib/quibbon
+    restart
+    # It starts and may end a moment later, for example with data that it cannot read.
+    sleep 5
+    systemctl is-active --quiet quibbon.service || fail "Quibbon does not run with the restored files. Look at: quibbon logs"
+    moved=
+    cat <<END
+Quibbon runs with the files of the backup. Now:
+  1. If the Quibbon of the backup still runs elsewhere, switch it off there. Two with the same key take the servers away from each other.
+  2. If this is another machine, let its name lead here, open the same ports, and copy what is outside of /etc/quibbon, such as certificates.
+  3. Everybody signs in again. Look through the people: whoever was removed after the backup is back.
+  4. Try everything: sudo quibbon check
+What was here before is in $before, with its keys. Remove it when you do not need it any more.
+END
+}
+
 # Only root may say whom this server trusts. The service may read it.
 prepare_fleet() {
     [ -f "$fleet" ] || { echo '{}' >"$fleet"; chown root:quibbon "$fleet"; chmod 0640 "$fleet"; }
@@ -116,7 +196,7 @@ prepare_fleet() {
 command=${1:-help}
 case $command in
     help|-h|--help) usage; exit 0 ;;
-    check|edit|kits|set-ai|set-claude|set-telegram|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|update|back-to-guardkeep|uninstall) ;;
+    check|edit|kits|set-ai|set-claude|set-telegram|restart|status|logs|token|id|join-hub|leave-hub|add-device|add-phone|remove-device|backup|restore|update|back-to-guardkeep|uninstall) ;;
     *) usage >&2; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || fail "Run this as root: sudo quibbon $command"
@@ -188,6 +268,8 @@ case $command in
         run root "--remove-device=$2"
         restart
         ;;
+    backup) [ $# = 2 ] || { usage >&2; exit 2; }; back_up "$2" ;;
+    restore) [ $# = 2 ] || { usage >&2; exit 2; }; restore_from "$2" ;;
     update) exec sh /opt/quibbon/get.sh ;;
     back-to-guardkeep)
         case "${2:-}" in ''|--anyway) ;; *) usage >&2; exit 2 ;; esac

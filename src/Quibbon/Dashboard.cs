@@ -239,8 +239,20 @@ public static class Dashboard
     private static bool HasTerminal(IServiceProvider services, string phone, HttpContext context) => phone.Length == 0 && Rights.May(context.User, Role.Administrator) && services.GetRequiredService<Settings>().Terminal.Enabled;
 
     /// <summary>The groups are notes of the team, so clients do not see them.</summary>
-    private static List<object> Cards(IServiceProvider services, Hub hub, HttpContext context) =>
-        [.. Reach.Members(services, hub, context.User).Select(m => Card(Reach.IsClient(context.User) ? hub.LabelOf(m.Name) : m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name), Reach.IsClient(context.User) ? null : services.GetService<ClientBook>()?.Find(hub.ClientOf(m.Name))))];
+    private static List<object> Cards(IServiceProvider services, Hub hub, HttpContext context)
+    {
+        // The overview shows problems and numbers too, so it counts as looking.
+        if (hub.IsForCustomers)
+            foreach (var member in Reach.Members(services, hub, context.User).Where(m => !hub.IsClosed(m.Name))) services.GetService<ClientLog>()?.TeamLooks(member.Name, context.User);
+        return [.. Reach.Members(services, hub, context.User).Select(m => !Reach.IsClient(context.User) && hub.IsTheirs(m.Name) && hub.IsClosed(m.Name) ? Closed(services, hub, m) : Card(Reach.IsClient(context.User) ? hub.LabelOf(m.Name) : m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name), Reach.IsClient(context.User) ? null : services.GetService<ClientBook>()?.Find(hub.ClientOf(m.Name))))];
+    }
+
+    /// <summary>All that the team learns of a server into which it may not look: whose it is, whether it is there, and whether its Quibbon is old.</summary>
+    private static object Closed(IServiceProvider services, Hub hub, Member member) => new
+    {
+        IsClosed = true, member.Name, Group = hub.GroupOf(member.Name), Online = member.IsOnline, member.LastSeen, Managed = false, Signs = member.NeedsOwner, member.Summary?.Version,
+        Client = services.GetService<ClientBook>()?.Find(hub.ClientOf(member.Name)) is { } client ? new { client.Id, client.Name } : null, Outside = Array.Empty<object>(), Problems = Array.Empty<object>(), Open = 0, Waiting = 0,
+    };
 
     internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
         : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)
@@ -320,7 +332,9 @@ public static class Dashboard
     private static void MapCall(Func<string, Delegate, RouteHandlerBuilder> map, string pattern, Func<Func<string, string>, string, ServerRequest> read) =>
         map(pattern, async Task<IResult> (string server, HttpContext context, IServiceProvider services, IHostApplicationLifetime lifetime) =>
         {
+            if (Reach.WhyNot(services, context.User, server, read(_ => "", "").Operation) is { } reason) return TypedResults.Json(new { Message = reason }, IncidentStore.Json, statusCode: 403);
             if (Reach.Find(services, context.User, server) is not { } target) return TypedResults.NotFound();
+            context.RequestServices.GetService<ClientLog>()?.TeamLooks(server, context.User);
 
             // Reading it as JSON also makes sure that another website cannot send it with a plain form.
             var message = HttpMethods.IsPost(context.Request.Method) ? await context.Request.ReadFromJsonAsync<Message>(context.RequestAborted) : null;

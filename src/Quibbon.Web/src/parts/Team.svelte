@@ -5,7 +5,7 @@
   import { ownRoles, type ClientRole } from '../lib/roles.ts';
   import { addServer, change, readTeam, signList, type Invited, type Member, type OwnServer, type Team } from '../lib/team.svelte.ts';
   import { ask, open, tell } from '../lib/talk.svelte.ts';
-  import { count, since } from '../lib/text.ts';
+  import { count, since, time } from '../lib/text.ts';
   import AddMember from '../dialogs/AddMember.svelte';
   import AddOwnServer from '../dialogs/AddOwnServer.svelte';
   import Act from './Act.svelte';
@@ -38,6 +38,8 @@
   async function drop(s: OwnServer) {
     if (await ask(`Remove ${s.name}?`, 'It disappears here. Quibbon goes on running on the server itself. To end that too, run "sudo quibbon leave-hub" or "sudo quibbon uninstall" there.', 'Remove', true)) await run(() => change({ what: 'server', about: s.name }), `${s.name} is removed.`);
   }
+  let days = $state('7');
+  const letLook = (count: string) => run(() => change({ what: 'look', about: count }), count === '0' ? 'Nobody but your own people looks into your servers now.' : 'The people who run this page may look now.');
   const itemsOf = (s: OwnServer) => [{ text: 'Run the command again', run: () => run(() => addServer(s.name, true)) }, { text: 'Remove', isDangerous: true, run: () => drop(s) }];
 </script>
 {#if mustSign}<section class="card"><header><h2>Your signature is needed</h2></header><div class="body">
@@ -56,3 +58,8 @@
     <ul class="items">{#each team.servers as s (s.name)}<li><div><p class="row"><b>{s.name}</b>{#if s.isBehind}<Chip kind="warn" text="Does not know the newest list" />{/if}</p>
         <p class={s.isBehind ? 'warn' : 'quiet'}>{s.isBehind ? 'It trusts nobody who signed the list. Run the command on it again.' : s.isOnline ? s.needsOwner ? 'Trusts only the people on your list.' : 'The people who run this page look after it.' : s.hasConnected ? 'Not connected.' : 'Has not called yet.'}</p></div>
       <div class="row"><Menu label="More for {s.name}" items={itemsOf(s)} /></div></li>{/each}</ul>{/if}</div></section>
+{#if team?.team}<section class="card"><header><h2>Help from the people who run this page</h2></header><div class="body">
+  {#if team.team.looksUntil}<p>They may look into your servers until <b>{time(team.team.looksUntil)}</b>.</p><div class="row"><Act kind="" run={() => letLook('0')}>End it now</Act></div>
+  {:else}<p>They see only the names of your servers and whether they are connected. If you want help, let them look for some days.</p>
+    <div class="row"><label for="look-days">For</label><select id="look-days" bind:value={days}><option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option></select><Act kind="" run={() => letLook(days)}>Let them look</Act></div>{/if}
+  <p class="quiet">They can never change anything on your servers. When one of them looks, you see it under "What happened".</p></div></section>{/if}

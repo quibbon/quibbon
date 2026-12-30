@@ -11,10 +11,11 @@ import { fromBase64Url } from './text.ts';
 export interface Member { id: string; name: string; role: ClientRole; passkeys: number; email: string; addedAt: string; lastSignIn?: string | null; codeUntil?: string | null; isMe: boolean; waits: boolean }
 /** isBehind: it knows nobody who signed the list, so only the command helps. */
 export interface OwnServer { name: string; isOnline: boolean; needsOwner: boolean; hasConnected: boolean; isBehind: boolean }
+/** team: whether the people who run this page may look. Nothing: they look after the servers anyway. */
 export interface ToSign { team: string; version: number; text: string; me: string; keys: string[] }
-export interface Team { people: Member[]; toSign?: ToSign | null; isFirst: boolean; servers: OwnServer[]; hasMail: boolean }
+export interface Team { people: Member[]; toSign?: ToSign | null; isFirst: boolean; servers: OwnServer[]; hasMail: boolean; team?: { looksUntil?: string | null } | null }
 export interface Invited { name: string; link?: string; sentTo?: string; until: string; problem?: string }
-interface Change { what: 'add' | 'role' | 'code' | 'remove' | 'server'; about?: string; name?: string; role?: ClientRole; email?: string; mail?: boolean }
+interface Change { what: 'add' | 'role' | 'code' | 'remove' | 'server' | 'look'; about?: string; name?: string; role?: ClientRole; email?: string; mail?: boolean }
 
 export async function readTeam(): Promise<Team> {
   const response = await call('/team');

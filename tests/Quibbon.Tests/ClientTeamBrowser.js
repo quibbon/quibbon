@@ -2,7 +2,7 @@
 // Started by ClientTeamBrowserTests.cs.
 const fs = require('fs'), path = require('path'), { execSync } = require('child_process');
 const { chromium } = require(path.join(execSync('npm root -g').toString().trim(), 'playwright'));
-const [, , care, approve, hub, mia] = process.argv, out = process.env.PICTURES, here = path.join(__dirname, '../../approve');
+const [, , care, approve, hub, mia, dashboard, token] = process.argv, out = process.env.PICTURES, here = path.join(__dirname, '../../approve');
 
 (async () => {
   const at = new URL(care), wrong = [];
@@ -112,6 +112,33 @@ const [, , care, approve, hub, mia] = process.argv, out = process.env.PICTURES, 
     await owner.click('#people-sign');
     await owner.getByText('Signed. Your servers get the new list').waitFor();
     await tell('PASS');
+
+    // The people who run the hub see that the server is there, and into it only while the owner lets them.
+    const team = await person({ width: 1280, height: 900 });
+    await team.goto(dashboard);
+    await team.locator('input[type=password]').fill(token);
+    await team.keyboard.press('Enter');
+    await team.getByText('Only its customer sees more').filter({ visible: true }).first().waitFor();
+    expect('no server to add', await team.getByRole('button', { name: 'Add a server' }).count(), /^0$/);
+    await picture(team, 'customers-fleet-closed');
+    await team.goto(`${dashboard}/#web1/overview`);
+    await team.getByRole('heading', { name: 'Only Miller Bikes sees into this server' }).waitFor();
+    await picture(team, 'customers-server-closed');
+    await owner.getByLabel('For', { exact: true }).selectOption('7');
+    await owner.getByRole('button', { name: 'Let them look' }).click();
+    await owner.getByText('They may look into your servers until').waitFor();
+    await picture(owner, 'customers-let-look');
+    await team.getByRole('navigation', { name: 'Parts of this server' }).waitFor();
+    await picture(team, 'customers-server-open');
+    await team.goto(`${dashboard}/#fleet/people`);
+    await team.getByText('Your team may look into the servers until').waitFor();
+    await picture(team, 'customers-people');
+    await owner.getByRole('button', { name: 'End it now' }).click();
+    await owner.getByRole('button', { name: 'Let them look' }).waitFor();
+    await owner.reload();
+    await owner.getByText('looked into this server').first().waitFor();
+    await team.goto(`${dashboard}/#web1/overview`);
+    await team.getByRole('heading', { name: 'Only Miller Bikes sees into this server' }).waitFor();
 
     // The command once more, for a server that is there.
     await owner.getByRole('button', { name: 'More for web1' }).click();

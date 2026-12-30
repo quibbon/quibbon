@@ -56,7 +56,7 @@ public sealed class AttackDigest(LocalServer local, Hub? hub, Told told, IEnumer
 
         var servers = new List<(string, IServer)> { (Environment.MachineName, local) };
         // The others with messages of their own send their summary themselves.
-        servers.AddRange((hub?.Members ?? []).Where(m => m.Name != Hub.Local && m is { IsOnline: true, Summary.AlertsItself: false }).Select(m => (m.Name, m.Server)));
+        servers.AddRange((hub?.OfTeam ?? []).Where(m => m.Name != Hub.Local && m is { IsOnline: true, Summary.AlertsItself: false }).Select(m => (m.Name, m.Server)));
         var days = await Task.WhenAll(servers.Select(async s => (Name: s.Item1, Day: await AskAsync(s.Item2, cancellation))));
         if (Write([.. days.Where(d => d.Day is { IsWanted: true, Found: > 0 }).Select(d => (d.Name, d.Day!))]) is not { } text) return;
         foreach (var announcer in announcers) announcer.Announce(text, quiet: true);

@@ -30,7 +30,9 @@
   {#if card.name === 'local' && app.fleet.terminal}<a class="button" href="/terminal" target="_blank" rel="noopener"><Icon name="terminal" />Terminal</a>{/if}
 </div>
 {#if card.signs}<p class="quiet">Every change on this server needs the passkey of somebody whom it knows itself. {app.isClient ? 'Nobody else can approve anything here, also not the people who run this page.' : 'You can look, and the people of the client decide.'}</p>{:else if !card.managed}<p class="quiet">The hub may look at this server but not act. To change that, run on the server the command with which it joined the hub again, with <code>{card.system === 'Windows' ? '-Manage' : '--manage'}</code> at the end. Nothing has to be added here again.</p>{/if}
-{#if app.state === null}
+{#if card.isClosed}
+  <section class="card"><header><h2>Only {card.client?.name ?? 'its customer'} sees into this server</h2></header><div class="body"><p>An owner there can let your team look for some days, under "People". You can never change anything on it from here.</p></div></section>
+{:else if app.state === null}
   <section class="card"><header><h2>No connection to this server</h2></header><div class="body"><p>{card.problem || 'It appears here again as soon as it is connected.'}</p>
     {#if !isPhone && app.isAdmin && card.name !== 'local'}<div class="row"><Act kind="" run={() => removeServer(card.name)}>Remove from the hub</Act></div>{/if}</div></section>
 {:else}

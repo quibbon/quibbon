@@ -90,7 +90,7 @@ public sealed class Rollout : BackgroundService
     public async Task<(string Id, IReadOnlyList<RolloutOffer> Offers)> PlanAsync(CancellationToken cancellation)
     {
         // The hub comes last: it may restart itself, and should not do so in the middle.
-        var offers = await Task.WhenAll(_hub.Members.OrderBy(m => m.Name == Hub.Local).Select(m => AskAsync(m, cancellation)));
+        var offers = await Task.WhenAll(_hub.OfTeam.OrderBy(m => m.Name == Hub.Local).Select(m => AskAsync(m, cancellation)));
         var plan = (RandomNumberGenerator.GetHexString(16, lowercase: true), offers.Where(o => o.Problem.Length == 0).ToDictionary(o => o.Name, o => o.Preview));
         lock (_lock) _plan = plan;
         return (plan.Item1, offers);

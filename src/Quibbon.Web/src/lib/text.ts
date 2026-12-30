@@ -40,6 +40,7 @@ export const labelOf = (s: Card) => s.name === 'local' ? s.machine ?? 'This serv
 
 export function health(s: Card, now = Date.now()): { kind: Kind; text: string; short: string } {
   if (!s.online) return { kind: 'bad', text: s.version ? `offline, last seen ${since(s.lastSeen, now)}` : 'not connected yet', short: 'Offline' };
+  if (s.isClosed) return { kind: 'quiet', text: 'connected', short: 'Connected' };
   if (s.waiting > 0) return { kind: 'warn', text: s.waiting === 1 ? '1 problem needs you' : `${s.waiting} problems need you`, short: 'Needs you' };
   return s.open > 0 ? { kind: 'quiet', text: count(s.open, 'open problem'), short: count(s.open, 'open problem') } : { kind: 'good', text: 'all fine', short: 'All fine' };
 }

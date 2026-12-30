@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Quibbon.Fleet;
 using Quibbon.Incidents;
@@ -15,8 +16,8 @@ public sealed partial class ClientApp
     private const string NoServerCode = "This command is not good any more. It works once and for an hour. Make a new one under \"Add a server\".";
 
     /// <summary>What is changed. The passkey signs all of it, so a signature for one change is worth nothing for another.</summary>
-    /// <param name="What"><c>add</c>, <c>role</c>, <c>code</c> or <c>remove</c> for people, <c>server</c> to remove one.</param>
-    /// <param name="About">The id of the person, or the name of the server.</param>
+    /// <param name="What"><c>add</c>, <c>role</c>, <c>code</c> or <c>remove</c> for people, <c>server</c> to remove one, or <c>look</c> to let the team look.</param>
+    /// <param name="About">The id of the person, the name of the server, or for how many days.</param>
     private sealed record TeamChange(string? What, string? About, string? Name, string? Role, string? Email, bool Mail, string? Ticket, string? Credential)
     {
         public string Signed => JsonSerializer.Serialize(new[] { What, About, Name, Role, Email, Mail ? "mail" : "" });
@@ -56,6 +57,7 @@ public sealed partial class ClientApp
                 "role" => ChangeRole(me, wanted, context),
                 "code" => await NewCodeAsync(me, wanted, context),
                 "remove" => RemovePerson(me, wanted, context),
+                "look" => LetTeamLook(me, wanted.About ?? "", context),
                 "server" => RemoveServer(me, wanted.About ?? "", context),
                 _ => TypedResults.BadRequest(),
             };
@@ -114,6 +116,8 @@ public sealed partial class ClientApp
                 IsBehind = m is { NeedsOwner: true, IsOnline: true } && last is not null && care?.VersionOn(m) is { } version && version < last.Version,
             }),
             HasMail = alerts.HasMail,
+            // Null where the team looks after the servers anyway.
+            Team = Servers is { IsForCustomers: true } ? new { LooksUntil = clients.LetsTeamLook(me.Client) ? clients.Find(me.Client)?.TeamLooksUntil : null } : null,
         };
     }
 
@@ -155,6 +159,17 @@ public sealed partial class ClientApp
         if (person.Id == me.Id) return Problem("You cannot remove yourself. Another owner can.", 409);
         if (book.Remove(person.Id) is not { } account) return Problem(NotThere, 404);
         RecordTeam(me, "account_removed", account, $"removed {account.Name}", context);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Looking only. Nothing that the team does changes anything on these servers.</summary>
+    private IResult LetTeamLook(Account me, string days, HttpContext context)
+    {
+        if (Servers is not { IsForCustomers: true } || !int.TryParse(days, NumberStyles.None, CultureInfo.InvariantCulture, out var count) || clients.LetTeamLook(me.Client, count) is not { } client) return TypedResults.BadRequest();
+        var what = count == 0 ? "does not let the team look any more" : $"lets the team look into the servers for {count} day{(count == 1 ? "" : "s")}";
+        Main.GetService<AuditLog>()?.Write("client_team_look", new { by = me.Name, id = me.Client, client.TeamLooksUntil, from = AddressOf(context) });
+        Log(me, what, context);
+        Tell("🟠", $"{me.Name} of the client {client.Name} {what}.");
         return TypedResults.NoContent();
     }
 

@@ -70,7 +70,8 @@ public sealed class OutsideWatch(Hub hub, IncidentStore store, IncidentDesk desk
         foreach (var member in visits.GroupBy(v => v.Member))
             member.Key.Outside = [.. member.Select(v => new OutsideStatus(Text.OneLine(v.Site.Name, 100), v.Status?.Up, v.Status?.LatencyMs ?? 0, v.Status is { } status ? Reason(status) : v.Note))];
 
-        var judged = visits.Where(v => v.Status is { } status && (status.Up || _rules.IsOpen(Key(v)) || !IsKnown(v))).ToList();
+        // What customers look after is for them to see, and opens nothing for the team.
+        var judged = visits.Where(v => !hub.IsTheirs(v.Member.Name) && v.Status is { } status && (status.Up || _rules.IsOpen(Key(v)) || !IsKnown(v))).ToList();
         _sites.Websites = judged.Select(v => new WebsiteSettings { Name = Name(v), DownMinutes = Math.Clamp(double.IsFinite(v.Site.DownMinutes) ? v.Site.DownMinutes : 0, LeastDownMinutes, 1440) }).ToList();
         var changes = _rules.Evaluate(new Snapshot(clock.GetUtcNow(), new MachineMetrics(0, 0, 0, [], 0, 0), [], judged.Select(v => v.Status!).ToList()));
         var opened = changes.Opened.Select(p => Describe(p, judged.First(v => Key(v) == p.Key))).ToList();

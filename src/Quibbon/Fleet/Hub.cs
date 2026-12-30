@@ -87,6 +87,25 @@ public sealed partial class Hub
         foreach (var known in _registrations.Values) AddMember(known.Name, Peer.Parse(known.Peer) ?? throw new InvalidDataException($"{path}: '{known.Peer}' is not the id of a server."));
     }
 
+    /// <summary>
+    /// Only on a hub where customers look after their servers themselves: whether a client lets the team look into its servers now. Null on every other hub.
+    /// </summary>
+    public Func<string, bool>? LetsTeamLook { get; set; }
+
+    public bool IsForCustomers => LetsTeamLook is not null;
+
+    /// <summary>Whether only its client decides about this server. The team may at most look.</summary>
+    public bool IsTheirs(string name) => IsForCustomers && ClientOf(name).Length > 0;
+
+    /// <summary>Whether the team may not even look into it now.</summary>
+    public bool IsClosed(string name) => LetsTeamLook is { } lets && ClientOf(name) is { Length: > 0 } client && !lets(client);
+
+    /// <summary>The servers that the team looks after, for whatever it is told or may start.</summary>
+    public IReadOnlyList<Member> OfTeam => IsForCustomers ? [.. Members.Where(m => !IsTheirs(m.Name))] : Members;
+
+    internal const string OnlyLooks = "On this hub, customers decide about their servers themselves. You can only look.";
+    private const string OnlyCustomersAdd = "On this hub, customers add their servers themselves.";
+
     public IReadOnlyList<Member> Members => _members.Values.OrderBy(m => m.Name != Local).ThenBy(m => m.Name, StringComparer.Ordinal).ToList();
 
     public Member? Find(string name) => _members.GetValueOrDefault(name);
@@ -109,6 +128,7 @@ public sealed partial class Hub
     /// <returns>Why it cannot be added, or null when it was.</returns>
     public string? Add(string name, string line)
     {
+        if (IsForCustomers) return OnlyCustomersAdd;
         if (!IsName(name)) return BadName;
         if (Peer.Parse(line) is not { } peer) return "This is not the line that the server showed. It ends with an id of 64 characters.";
         lock (_lock)
@@ -226,6 +246,7 @@ public sealed partial class Hub
         {
             if (_registrations.GetValueOrDefault(name) is not { } registration) return false;
             if (registration.Client == (client?.Id ?? "")) return true;
+            if (IsForCustomers) throw new RejectedException(OnlyCustomersAdd);
             // In two steps, because a slip here would show the server of one client to another.
             if (registration.Client.Length > 0 && client is not null) throw new RejectedException($"{name} belongs to another client. Take it away there first.");
             // The only way in which a client gets a server. Under the lock, so that two at the same time cannot both be the last one.
@@ -394,6 +415,13 @@ public sealed class HubService(Hub hub, HubSettings settings, IEnumerable<IAnnou
 
     private void TellOf(Member member)
     {
+        // Its own people get these messages. The team only hears that a server is behind, because an old one can miss a fix of Quibbon.
+        if (hub.IsTheirs(member.Name))
+        {
+            if (member.Summary is { } theirs) TellOfVersion(member, theirs);
+            return;
+        }
+
         if (member.IsOnline)
         {
             if (_missing.Remove(member.Name)) Announce($"🟢 {member.Name} is connected again.");

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Quibbon.Actions;
@@ -154,6 +156,18 @@ public sealed class ClientLog(string folder, Hub hub, TimeProvider clock, ILogge
             if (request.Operation == ServerOperation.Approve && response.IsOk) words = $"{words.TrimEnd('.')}. {(HasWorked(response) ? "It worked." : "It did not work.")}";
             Write(client, AccountPages.Who(request.By), response.IsOk ? words : $"{words} (the server did not answer, so it may not have happened)", isTeam: !request.IsOfClient, label);
         };
+    }
+
+    private readonly ConcurrentDictionary<(string Client, string By, string Server), DateOnly> _looked = [];
+
+    /// <summary>On a hub for customers, they see when somebody of the team looked into a server. Once a day for each person and server, because an open page asks all the time.</summary>
+    public void TeamLooks(string server, ClaimsPrincipal user)
+    {
+        if (Reach.IsClient(user) || !hub.IsTheirs(server) || hub.ClientOf(server) is not { Length: > 0 } client) return;
+        var (by, today) = (AccountPages.Who(user.Identity!.Name!), DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime));
+        if (_looked.TryGetValue((client, by, server), out var last) && last == today) return;
+        _looked[(client, by, server)] = today;
+        Write(client, by, "looked into this server", isTeam: true, hub.LabelOf(server));
     }
 
     private static bool HasWorked(ServerResponse response)

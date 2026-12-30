@@ -135,7 +135,7 @@ public sealed class Weekly : BackgroundService
 
     /// <summary>Asks all servers at once. One that does not answer is part of the summary too.</summary>
     public async Task<IReadOnlyList<ServerWeek>> LookAsync(CancellationToken cancellation) =>
-        _hub is null ? [await AskAsync(Environment.MachineName, _local, cancellation)] : await Task.WhenAll(_hub.Members.Select(m => AskAsync(m, cancellation)));
+        _hub is null ? [await AskAsync(Environment.MachineName, _local, cancellation)] : await Task.WhenAll(_hub.OfTeam.Select(m => AskAsync(m, cancellation)));
 
     private static Task<ServerWeek> AskAsync(Member member, CancellationToken cancellation)
     {

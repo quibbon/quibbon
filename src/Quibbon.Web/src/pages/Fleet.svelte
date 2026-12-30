@@ -32,7 +32,7 @@
 </script>
 {#if !isPhone}
   <div class="head"><div><h1>Overview</h1>{#if !hasEnded}<p class="about">{connected} of {count(servers.length, 'server')} connected, {app.say(waiting.length === 0 ? 'nothing needs you' : waiting.length === 1 ? '1 problem needs you' : `${waiting.length} problems need you`)}</p>{/if}</div>
-    {#if app.isAdmin}<div class="row"><button type="button" onclick={() => open(Groups)}>{isGrouped() ? 'Change groups' : 'Put servers in groups'}</button><button type="button" onclick={() => open(AddServer)}><Icon name="plus" />Add a server</button></div>{:else if isOwner}<button type="button" onclick={() => open(AddOwnServer)}><Icon name="plus" />Add a server</button>{/if}</div>
+    {#if app.isAdmin}<div class="row"><button type="button" onclick={() => open(Groups)}>{isGrouped() ? 'Change groups' : 'Put servers in groups'}</button>{#if !app.me?.isForCustomers}<button type="button" onclick={() => open(AddServer)}><Icon name="plus" />Add a server</button>{/if}</div>{:else if isOwner}<button type="button" onclick={() => open(AddOwnServer)}><Icon name="plus" />Add a server</button>{/if}</div>
 {:else}<h1 class="unseen">Servers</h1>{/if}
 {#if hasEnded}<MyAccess />{:else if app.isClient && servers.length === 0}<section class="card"><div class="body"><p>There are no servers for you here yet.</p><p class="quiet">{isOwner ? 'Choose "Add a server" to add your first one. It takes one command on the server.' : `Whoever runs this ${product} adds them. They appear here by themselves.`}</p></div></section>{/if}
 {#if !hasEnded}
@@ -58,10 +58,10 @@
           <td><div class="measure"><span>{percent(s.memory)}</span><Meter value={s.memory} /></div></td>
           <td><div class="measure"><span>{percent(s.fullestDisk)}</span><Meter value={s.fullestDisk} /></div>{#if (s.diskFree ?? 0) > 0}<span class="quiet">{size(s.diskFree!)} free</span>{/if}</td>
           <td class="optional quiet">{#if s.networkIn != null}In {speed(s.networkIn)}<br>Out {speed(s.networkOut ?? 0)}{/if}</td>
-        {:else}<td colspan="4" class="quiet">{s.online ? 'No measurements yet' : s.problem || app.say(health(s, app.now).text)}</td>{/if}</tr>
+        {:else}<td colspan="4" class="quiet">{s.isClosed && s.online ? 'Only its customer sees more' : s.online ? 'No measurements yet' : s.problem || app.say(health(s, app.now).text)}</td>{/if}</tr>
     {/each}</tbody></table></div>
   <div class="narrow body"><ul class="items">{#each shown as s (s.name)}
-    <li><a class="problem" href={link(s.name)}><span><b>{labelOf(s)}</b><span class="quiet">{isMeasured(s) ? `CPU ${percent(s.cpu)}, mem ${percent(s.memory)}, disk ${percent(s.fullestDisk)}` : s.online ? 'No measurements yet' : app.say(health(s, app.now).text)}</span></span></a><Chip kind={health(s).kind} text={app.say(health(s).short)} /></li>{/each}</ul></div>
+    <li><a class="problem" href={link(s.name)}><span><b>{labelOf(s)}</b><span class="quiet">{isMeasured(s) ? `CPU ${percent(s.cpu)}, mem ${percent(s.memory)}, disk ${percent(s.fullestDisk)}` : s.isClosed && s.online ? 'Only its customer sees more' : s.online ? 'No measurements yet' : app.say(health(s, app.now).text)}</span></span></a><Chip kind={health(s).kind} text={app.say(health(s).short)} /></li>{/each}</ul></div>
 </section>
 {#if others.length > 0}<section class="card"><header><h2>Also open</h2><a class="text" href={link('fleet', 'problems')}>All problems</a></header><div class="body"><Problems list={others.slice(0, 6)} isNamed /></div></section>{/if}
 <div class="pair even"><Websites />{#if !isPhone}<LatestChanges />{/if}</div>

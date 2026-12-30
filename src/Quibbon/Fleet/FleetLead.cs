@@ -180,6 +180,7 @@ public sealed class FleetLead(Hub hub, IncidentStore store, IncidentDesk desk, s
             Actions = Array.Empty<object>(),
             Incidents = DeskOperations.List(store),
         }),
+        ServerOperation.Ask when request.Name.Length > 0 && hub.IsForCustomers => new ServerResponse(403, Message: Hub.OnlyLooks),
         // The name is the client that the question is about. Without one, it is about the servers of the team.
         ServerOperation.Ask when request.Name.Length > 0 && hub.MembersOf(request.Name).Count == 0 => new ServerResponse(400, Message: "This client has no servers."),
         _ => await DeskOperations.CallAsync(desk, store, request, request.Operation == ServerOperation.Ask ? Overview(HubPart.OfClient(hub, request.Name)) : "", cancellation),

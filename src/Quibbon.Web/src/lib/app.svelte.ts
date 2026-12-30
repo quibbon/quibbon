@@ -56,7 +56,7 @@ export const app = new App();
 
 export const cardOf = (name: string) => app.fleet.servers.find(s => s.name === name);
 /** The clients that have a server. */
-export const clientsNow = () => [...new Map(app.fleet.servers.flatMap(s => s.client ? [[s.client.id, s.client] as const] : [])).values()];
+export const clientsNow = () => app.me?.isForCustomers ? [] : [...new Map(app.fleet.servers.flatMap(s => s.client ? [[s.client.id, s.client] as const] : [])).values()];
 /** Whose servers a question is about, that names no server. */
 export const whose = (client = '') => client ? `the servers of ${clientsNow().find(c => c.id === client)?.name ?? 'a client'}` : clientsNow().length > 0 ? 'your own servers' : 'all servers';
 export const nameOf = (server: string) => server === 'fleet' ? 'all servers' : cardOf(server) ? labelOf(cardOf(server)!) : server;
@@ -148,7 +148,8 @@ export async function refresh() {
 
     const at = readAddress(fleet), asked = at.server === 'fleet' && !fleet.isHub ? 'local' : at.server;
     // What was asked about all servers is not for clients.
-    const isNone = asked === 'fleet' && fleet.me?.isClient === true;
+    // Neither is a server into which its customer does not let the team look.
+    const isClosed = fleet.servers.find(s => s.name === asked)?.isClosed === true, isNone = isClosed || asked === 'fleet' && fleet.me?.isClient === true;
     const response = isNone ? null : await call(on(asked, '/state')), state: State | null = response?.ok ? await response.json() : null;
     if (mine !== turn) return;
     if (response && state === null && fleet.servers.find(s => s.name === asked)?.online !== false) throw new Error(String(response.status));

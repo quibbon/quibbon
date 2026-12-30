@@ -224,7 +224,7 @@ StatusPages NewStatusPages(IServiceProvider p)
     var (hub, latest) = (p.GetService<Hub>(), p.GetRequiredService<LatestSnapshot>());
     return new StatusPages(Path.Combine(data, "status.json"),
         (server, site) => server == Hub.Local ? latest.Current?.Websites.FirstOrDefault(w => w.Name == site)?.Up : hub?.Find(server) is { } member ? member.Outside.FirstOrDefault(o => o.Name == site)?.IsUp ?? Inside(member).FirstOrDefault(s => s.Name == site).IsUp : null,
-        () => (latest.Current?.Websites.Select(w => (Hub.Local, w.Name)) ?? []).Concat(hub?.Members.Where(m => m.Name != Hub.Local).SelectMany(m => m.Outside.Select(o => o.Name).Concat(Inside(m).Select(s => s.Name)).Select(s => (m.Name, s))) ?? []),
+        () => (latest.Current?.Websites.Select(w => (Hub.Local, w.Name)) ?? []).Concat(hub?.OfTeam.Where(m => m.Name != Hub.Local).SelectMany(m => m.Outside.Select(o => o.Name).Concat(Inside(m).Select(s => s.Name)).Select(s => (m.Name, s))) ?? []),
         TimeProvider.System, p.GetRequiredService<ILogger<StatusPages>>());
 
     static IEnumerable<(string Name, bool? IsUp)> Inside(Member member) =>
@@ -309,7 +309,7 @@ if (settings.Hub.Enabled)
     services.AddSingleton(_ => new AiKeys(AiKeys.FileIn(data), modelForKeys, settings.Llm.TimeoutSeconds, AiKeys.CreateClient(), TimeProvider.System));
     services.AddSingleton(p => new ClientAi(p.GetRequiredService<Hub>(), p.GetRequiredService<ClientBook>(), p.GetRequiredService<ClientUse>(), p.GetRequiredService<AiKeys>(), settings.Hub.AiCounting, ownModel ? () => NewModel(p) : null, turn, p.GetRequiredService<ILogger<ClientAi>>()));
     services.AddHostedService(p => new ClientCare(p.GetRequiredService<ClientBook>(), p.GetRequiredService<ClientUse>(), p.GetRequiredService<AiKeys>(), p.GetRequiredService<Told>(), p.GetServices<IAnnouncer>(), p.GetService<ClientAlerts>(), TimeProvider.System, p.GetRequiredService<ILogger<ClientCare>>()));
-    services.AddSingleton(p => new Hub(Path.Combine(data, "servers.json"), p.GetRequiredService<LocalServer>(), TimeProvider.System) { Calling = (server, request) => p.GetRequiredService<ClientLog>().Calling(server, request) });
+    services.AddSingleton(p => new Hub(Path.Combine(data, "servers.json"), p.GetRequiredService<LocalServer>(), TimeProvider.System) { Calling = (server, request) => p.GetRequiredService<ClientLog>().Calling(server, request), LetsTeamLook = settings.Hub.ForCustomers ? p.GetRequiredService<ClientBook>().LetsTeamLook : null });
     services.AddKeyedSingleton("fleet", (p, _) => FleetLead.CreateDesk(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredService<ILanguageModel>(), settings.Llm, p.GetServices<INotifier>(), TimeProvider.System, p.GetRequiredService<TokenBook>(),
         incident => p.GetRequiredService<ClientAi>().ForProblem(OutsideWatch.ServerOf(incident.RuleKey))));
     services.AddSingleton(p => new FleetLead(p.GetRequiredService<Hub>(), fleetStore, p.GetRequiredKeyedService<IncidentDesk>("fleet"), LocalServer.DescribeLlm(settings)));

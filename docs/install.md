@@ -292,6 +292,39 @@ An owner of a client does both on the address for clients, and your team need no
 - **The passkeys of clients are made again once** when you set an approval page below the same domain, because passkeys belong to one domain. Make a new link for each person then.
 - **Nobody of your team can put a person on the list of a server.** A new link from you lets somebody sign in, and the server still knows only the passkeys that an owner signed.
 
+### A hub only for customers
+
+When customers look after their servers themselves, give them a hub of their own, on its own machine and with its own key. Do not use the one that looks after your servers. Set up what the section above says, and add:
+
+```json
+"hub": { "enabled": true, "acceptCalls": true, "forCustomers": true },
+```
+
+- **Your team sees only** the name of each server, whose it is, whether it is connected and its version of Quibbon. It gets no messages about these servers, except that one has an old Quibbon.
+- **An owner can let your team look** for 1, 7 or 30 days, under "People". You can change nothing on their servers, also not then. The customer sees under "What happened" when one of you looked.
+- **You invite the first owner** of each customer. As soon as they have a passkey, they decide who else belongs there. From then on, you can only remove somebody, or make a new link for somebody who lost every passkey.
+  It ends the old passkeys and is in "What happened".
+- **Such a hub has no servers of your own,** besides itself. Servers that were given to clients on another hub do not move here. Their owners add them with the command of the approval page.
+- This is about what your team does in its daily work. Whoever is root on the hub could change the program, and then read what the servers show. Changing something on them still takes the passkey of an owner.
+
+### Back up a hub, or move it to another machine
+
+`sudo quibbon backup FILE` writes the settings and all data into one file. Quibbon stops for some seconds meanwhile, and the servers connect again by themselves. The file has the key of the hub and all other
+secrets, so encrypt it before it leaves the machine. With `-` in place of the file it goes to another program:
+
+```
+sudo quibbon backup - | age -r YOUR-PUBLIC-KEY > hub.age
+```
+
+To restore it, install Quibbon on the machine, in the same version or a newer one, and run `sudo quibbon restore FILE`. If Quibbon does not run with it, everything goes back to how it was. To move a hub:
+
+1. Install Quibbon on the new machine, and copy there what the settings name outside of `/etc/quibbon`, such as certificates.
+2. Make the backup on the old one, and switch Quibbon off there: `sudo systemctl disable --now quibbon`.
+3. Restore it on the new one, and open the same ports.
+4. Let the name of the hub lead to the new machine. The servers know the hub by its name and its key, so they come by themselves, and nothing is done on them.
+
+After an older backup, people who were removed since can sign in on the hub again, so look through them. The servers keep the newest list of people that an owner signed, so nobody gets back the right to approve that way.
+
 ### Share port 443 with websites
 
 If nginx on the hub has port 443 for websites, both can use it. nginx looks only at the name that a caller asks for. It passes the connections for `care.example.com` on to Quibbon without opening them, and tells
@@ -513,6 +546,9 @@ misses some. It sends nothing about the server. To turn that off, set `"updates"
 had an older Quibbon than the hub for an hour.
 
 ## Update
+
+**From a version before 0.51.0:** nothing changes by itself, except on a hub whose [address for clients](#open-an-address-for-clients) is below `quibbon.com`. There, and wherever you set an approval page later,
+passkeys belong to the domain above both pages. So each person of a client needs a new link once and creates the passkey again: "People", then "Lost passkey" beside the person. New are [owners](#let-clients-add-servers-and-people-themselves), a [hub only for customers](#a-hub-only-for-customers), and [backups of a hub](#back-up-a-hub-or-move-it-to-another-machine).
 
 **From a version before 0.50.0:** nothing changes by itself. Under "Safety", administrators can now choose for each action whether it asks first, runs by itself or is switched off.
 To leave that to the settings file, set `"changeOnDashboard": false` in `harness`. The switch for clear attackers is now below `block_address`.

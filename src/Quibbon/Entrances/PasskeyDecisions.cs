@@ -79,6 +79,7 @@ internal abstract class PasskeyDecisions
     private async Task<(IResult? Refusal, IServer? Target, Decision? Decision)> LookAsync(IServiceProvider services, HttpContext context, string server, string id, string proposal, bool isApproval, ShownFix? shown)
     {
         if (Refuse(context, server) is { } closed) return (closed, null, null);
+        if (Reach.WhyNot(services, context.User, server, ServerOperation.Approve) is { } reason) return (Problem(reason, 403), null, null);
         if (Reach.Find(services, context.User, server) is not { } target) return (NoServer(), null, null);
         var response = await target.CallAsync(new ServerRequest(ServerOperation.Incident, id), context.RequestAborted);
         if (response.Status is not (StatusCodes.Status200OK or StatusCodes.Status404NotFound)) return (Dashboard.Answer(response), null, null);

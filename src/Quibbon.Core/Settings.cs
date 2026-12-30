@@ -154,6 +154,12 @@ public sealed class HubSettings
     /// <summary>Whether servers may call the hub. Without it the hub only calls servers itself, and needs no open port for them.</summary>
     public bool AcceptCalls { get; set; }
 
+    /// <summary>
+    /// For a hub on which customers look after their servers themselves. The people who run it see only that a server is there. They may look into it while an owner of the
+    /// customer allows it, and never change anything. Such a hub has no other servers than those that customers add, and itself.
+    /// </summary>
+    public bool ForCustomers { get; set; }
+
     /// <summary>How many answers the LLM of the hub gives each server without one of its own per hour, so that no server can run up a bill.</summary>
     public int MaxAnswersPerHour { get; set; } = 120;
 
