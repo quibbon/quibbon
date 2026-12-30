@@ -69,7 +69,7 @@ flowchart LR
   harness --> check["Rules measure again<br>did it help?"]
 ```
 
-[What Quibbon can and can't do on your server](docs/what-it-can-do.md) says it in plain words. [docs/design.md](docs/design.md) has the design, the safety model and the roadmap.
+[What Quibbon can and can't do on your server](docs/what-it-can-do.md) says it in plain words. [How signing in, security and approving work](docs/how-access-works.md) explains with pictures who can do what. [docs/design.md](docs/design.md) has the design, the safety model and the roadmap.
 
 ## How far it is
 
