@@ -549,6 +549,10 @@ had an older Quibbon than the hub for an hour.
 
 ## Update
 
+**From a version before 0.54.0:** if you block clear attackers without asking, 2 different requests that only attackers send, such as `/.env` or an exploit for a router, are now enough within an hour. Put addresses that must
+never be blocked, such as your own or that of a scanner you use yourself, into `harness.firewall.neverBlock`. Blocks that the security review suggested are no longer offered after 3 hours, unless the attack goes on. A website that may
+have given away a secret file stays a problem until you block the attacker or ignore it.
+
 **From a version before 0.53.0:** if a proxy or load balancer other than Cloudflare stands in front of a server with its own public address, set `"behindProxy": true` for its websites in `monitor.websites`. Otherwise Quibbon
 says that they are hosted elsewhere when they are down. Rules now look first at a website that is down, and the AI only if it stays down for 5 minutes. To have the AI look at once as before, switch off
 "Explain websites that are down without the AI when the cause is clear" under "Safety". Update the servers of a hub too, because each server tells the hub which websites are hosted elsewhere.
