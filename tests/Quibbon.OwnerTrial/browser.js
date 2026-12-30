@@ -22,6 +22,8 @@ const dll = path.join(__dirname, 'bin/Debug/net10.0/Quibbon.OwnerTrial.dll');
     const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
     const picture = name => out ? page.screenshot({ path: path.join(out, `${name}.png`) }) : null;
     const result = async () => { await page.waitForFunction(() => document.getElementById('result')?.textContent); return page.locator('#result').innerText(); };
+    // Its buttons work once it knows the address of the approval page.
+    const openHub = async () => { await page.goto(hub); await page.locator('#new[href]').waitFor(); };
     const makeKey = async name => {
       await page.goto('about:blank');
       await page.goto(`${approve}/#new`);
@@ -32,13 +34,13 @@ const dll = path.join(__dirname, 'bin/Debug/net10.0/Quibbon.OwnerTrial.dll');
     };
     const line = await makeKey('anna');
     await picture('new');
-    await page.goto(hub);
+    await openHub();
     await page.fill('#line', line);
     await page.click('#trust');
     expect('the key is trusted', await result(), /trusts this passkey/);
 
     const decide = async (kind, choice) => {
-      await page.goto(hub);
+      await openHub();
       await page.selectOption('#hub', kind);
       await page.click(`#${choice}`);
       if (kind === 'page') return result();
@@ -68,14 +70,14 @@ const dll = path.join(__dirname, 'bin/Debug/net10.0/Quibbon.OwnerTrial.dll');
       expect(name, String(await page.locator('#nothing').isVisible() && !await page.locator('#decide').isVisible()), /true/);
     }
     // A frame of another site must stay empty or refuse.
-    await page.goto(hub);
+    await openHub();
     const shown = await page.evaluate(async url => { const f = document.createElement('iframe'); f.src = url; document.body.append(f); await new Promise(r => { f.onload = r; setTimeout(r, 3000); }); return f.contentDocument === null; }, `${approve}/`);
     const inside = page.frames().find(f => f !== page.mainFrame());
     const visible = inside ? await inside.locator('#sign').count().catch(() => 0) : 0;
     expect('inside another page', String(shown && visible === 0), /true/);
     wrong.splice(0, wrong.length, ...wrong.filter(w => !/frame-ancestors/.test(w)));
     await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
-    await page.goto(hub);
+    await openHub();
     await page.click('#approve');
     await page.locator('#sign').click();
     await page.locator('#problem').waitFor();
