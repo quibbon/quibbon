@@ -65,10 +65,51 @@ const dll = path.join(__dirname, 'bin/Debug/net10.0/Quibbon.OwnerTrial.dll');
     expect('hidden characters are shown', await page.locator('#text').innerText(), /^Restart⟦U\+202E⟧ nginx⟦U\+200B⟧\.<img/);
     expect('and there is a warning', String(await page.locator('#strange').isVisible()), /true/);
     await picture('strange');
+    const shows = async (name, text, want, warned = true) => {
+      await open({ ...fix, text });
+      expect(name, await page.locator('#text').innerText(), want);
+      expect(`${name}, warning`, String(await page.locator('#strange').isVisible()), new RegExp(warned));
+    };
+    await shows('a plain text', 'Restart nginx.\n\nAction: restart_service\n  service: nginx', /^Restart nginx\.\n\s*\nAction: restart_service\n  service: nginx$/, false);
+    await shows('a gap of lines', `Restart nginx.${'\n'.repeat(400)}Delete everything.`, /^Restart nginx\.\n⟦399 empty lines⟧\nDelete everything\.$/);
+    await shows('a gap of lines with spaces', `Restart nginx.${'\n   '.repeat(400)}Delete everything.`, /^Restart nginx\.\n⟦399 empty lines⟧\n +Delete everything\.$/);
+    await shows('a gap of spaces', `Restart nginx.${' '.repeat(5000)}Delete everything.`, /^Restart nginx\. ⟦5000 spaces⟧ Delete everything\.$/);
+    await shows('signs that look like nothing', 'a\u3164b\u2800c\u034fd\u00a0e\tf', /^a⟦U\+3164⟧b⟦U\+2800⟧c⟦U\+034F⟧d⟦U\+00A0⟧e⟦U\+0009⟧f$/);
+    await shows('a pile of marks', `a${'\u0301'.repeat(40)}`, /^a\u0301{3}(⟦U\+301⟧|⟦U\+0301⟧){37}$/);
+    // Where the letters are on the screen, from left to right.
+    await open({ ...fix, text: 'stop \u05d0\u05d1\u05d2 1 2' });
+    expect('right-to-left letters keep their order', String(await page.evaluate(() => {
+      const node = document.querySelector('#text span').firstChild, at = i => { const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); return r.getBoundingClientRect().left; };
+      return [...node.data].every((_, i) => i === 0 || at(i) > at(i - 1));
+    })), /true/);
+    await open({ ...fix, text: Array.from({ length: 60 }, (_, i) => `path ${i + 1}: /srv/shop/${'x'.repeat(i * 3)}`).join('\n') });
+    expect('a long text says so', await page.locator('#long').innerText(), /has 60 lines/);
+    expect('nothing of it is cut off, and the button comes after it', String(await page.evaluate(() => {
+      const box = document.getElementById('text'), last = box.lastElementChild.getBoundingClientRect(), button = document.getElementById('sign').getBoundingClientRect();
+      return box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1 && button.top > last.bottom && getComputedStyle(box.firstElementChild, '::before').content !== 'none';
+    })), /true/);
+    await picture('long');
     for (const [name, change] of [['no text', { text: ' ' }], ['another choice', { choice: 'constructor' }], ['half a character', { text: '\ud800' }], ['a missing part', { machine: undefined }]]) {
       await open({ ...fix, ...change });
       expect(name, String(await page.locator('#nothing').isVisible() && !await page.locator('#decide').isVisible()), /true/);
     }
+    // The command for the server, with two passkeys. The second one has to be on another device.
+    const both = await makeKey('anna-laptop');
+    if (!HUB) expect('the command names the hub', both, /^sudo quibbon join-hub b{64} --owner 'anna-laptop=[\w-]+\.[\w-]+'$/);
+    const again = async name => { await page.fill('#name', name); await page.click('#create'); };
+    await again('anna-laptop');
+    expect('the same name', await page.locator('#problem').innerText(), /its own name/);
+    await again('anna-phone');
+    await page.waitForFunction(() => /This device/.test(document.getElementById('problem').textContent));
+    expect('the same device', await page.locator('#line').innerText(), new RegExp(`^${both.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')}$`));
+    const { authenticatorId: other } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'usb', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false });
+    await again('anna-phone');
+    await page.waitForFunction(() => /anna-phone=/.test(document.getElementById('line').textContent));
+    expect('two passkeys', await page.locator('#line').innerText(), /anna-laptop=[^]*anna-phone=/);
+    await picture('second');
+    await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: other });
+    await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: true });
     // A frame of another site must stay empty or refuse.
     await openHub();
     const shown = await page.evaluate(async url => { const f = document.createElement('iframe'); f.src = url; document.body.append(f); await new Promise(r => { f.onload = r; setTimeout(r, 3000); }); return f.contentDocument === null; }, `${approve}/`);

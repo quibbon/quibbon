@@ -3,6 +3,12 @@ body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
 main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem; }
 h1 { font-size: 1.4rem; line-height: 1.3; }
 pre { margin: 1rem 0; padding: .75rem; border: 1px solid var(--line); border-radius: .5rem; font: 15px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Letters that are written from right to left stay in the order in which the server has them. */
+#text span, #machine { unicode-bidi: bidi-override; direction: ltr; }
+#text span { display: block; overflow: clip; }
+#text.numbered { counter-reset: line; }
+#text.numbered span { position: relative; padding-left: 3rem; counter-increment: line; }
+#text.numbered span::before { content: counter(line); position: absolute; left: 0; width: 2.25rem; text-align: right; opacity: .6; }
 .quiet { font-size: .9rem; opacity: .75; }
 #server { overflow-wrap: anywhere; }
 .warning { color: var(--warn); font-weight: 600; }

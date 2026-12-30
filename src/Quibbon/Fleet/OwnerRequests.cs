@@ -95,6 +95,10 @@ public static class OwnerRequests
         }
     }
 
+    /// <summary>The action and every value it gets, whatever its own description says about them.</summary>
+    internal static string Call(string action, IReadOnlyDictionary<string, string> arguments) =>
+        string.Join('\n', arguments.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => $"{One(a.Key)}: {One(a.Value)}").Prepend($"Action: {One(action)}"));
+
     internal static string One(string text) => text.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029') ? JsonSerializer.Serialize(text, Readable) : text;
 }
 
@@ -109,10 +113,10 @@ public sealed partial class LocalServer
         switch (request.Operation)
         {
             case ServerOperation.Approve or ServerOperation.Decline:
-                return store.Find(request.Name)?.Proposals.FirstOrDefault(p => p.Id == request.Proposal && p.State == ProposalState.Pending) is { } proposal ? $"{proposal.Preview}\n\nAction: {proposal.Action}" : null;
+                return store.Find(request.Name)?.Proposals.FirstOrDefault(p => p.Id == request.Proposal && p.State == ProposalState.Pending) is { } proposal ? $"{proposal.Preview}\n\n{OwnerRequests.Call(proposal.Action, proposal.Arguments)}" : null;
             case ServerOperation.Execute:
                 var plan = await harness.PlanAsync(request.Name, request.Arguments, new ActionContext(request.Evidence), cancellation);
-                return plan.Preview == request.Text ? $"{plan.Preview}\n\nAction: {name}" : throw new RejectedException("The server would now do something else. Ask it again.");
+                return plan.Preview == request.Text ? $"{plan.Preview}\n\n{OwnerRequests.Call(request.Name, request.Arguments)}" : throw new RejectedException("The server would now do something else. Ask it again.");
             case ServerOperation.BlockAttacker:
                 return Attack.AddressOf(store.Find(request.Name)?.RuleKey) is { } address ? $"Block the address {address} in the firewall of this server." : null;
             case ServerOperation.BlockRange:

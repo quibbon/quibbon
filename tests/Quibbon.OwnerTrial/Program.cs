@@ -38,7 +38,7 @@ app.Use(async (context, next) =>
     if (name == "settings.js")
     {
         context.Response.ContentType = "text/javascript";
-        await context.Response.WriteAsync($"export const settings = {{ domain: '{domain}', app: '{hub}' }};");
+        await context.Response.WriteAsync($"export const settings = {{ domain: '{domain}', app: '{hub}', hub: '{(isPublic ? "" : new string('b', 64))}' }};");
         return;
     }
 

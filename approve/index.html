@@ -15,8 +15,9 @@
     <section id="decide" hidden>
       <h1 id="question"></h1>
       <p>On the server <strong id="machine"></strong> <span class="quiet">(<span id="server"></span>)</span></p>
+      <p id="long" class="warning" hidden></p>
       <pre id="text" tabindex="0" aria-label="What will be done"></pre>
-      <p id="strange" class="warning" hidden>This text has characters that cannot be seen or that change the order of others. They are shown as ⟦U+…⟧. If you did not expect them, do not approve this.</p>
+      <p id="strange" class="warning" hidden>This text has something that a screen would hide, such as invisible characters or long gaps. It is shown between ⟦ and ⟧. If you did not expect that, do not approve this.</p>
       <p class="quiet">Read all of it. The server only accepts your signature for exactly this text.</p>
       <div class="buttons"><button id="sign" class="main"></button><button id="back">Go back</button></div>
     </section>
@@ -27,9 +28,10 @@
       <input id="name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="anna">
       <div class="buttons"><button id="create" class="main">Create the passkey</button></div>
       <div id="made" hidden>
-        <p>Put this into the command on your server. It is no secret, but take it only from this page.</p>
+        <p>This is for your server, as root. It is no secret, but take it only from this page.</p>
         <pre id="line" tabindex="0"></pre>
         <div class="buttons"><button id="copy">Copy</button></div>
+        <p id="second"><strong>Make a second passkey now,</strong> on another device or a security key. Nobody can replace a lost one for you: without a second, you would have to go to each of your servers.</p>
       </div>
     </section>
     <section id="nothing" hidden>

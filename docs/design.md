@@ -229,6 +229,10 @@ requests (`ServerOperation`), and the dashboard of a single server uses the same
   The helper checks it, with its own copy of the owners from `quibbon.fleet.json`, and writes the signed text to the audit log. Any command at all
   and the import of a memory stay on the server's own dashboard. A hub can still show false things, hold messages back, and give false answers as
   the LLM, which can start actions whose mode is `auto`, within the hourly limit.
+- **The approval page** (`approve/`) is four static files without outside code, and it has no connection to any server. The question for the passkey is made
+  from the text that it shows. It numbers the lines, keeps right-to-left letters in their stored order, and shows invisible characters, stacked marks and
+  long gaps as ⟦…⟧ with a warning. The server adds the action and all its values to each text. The page has a machine of its own, to which the hub has no
+  access (`deploy/approve`).
 - **Removing a server** on the hub ends its connection at once, and its key is refused from then on.
 - **The AI across servers** is an ordinary investigation whose checks and actions have one more parameter, the server. It never acts by
   itself, whatever the modes are, and is only started by a question.

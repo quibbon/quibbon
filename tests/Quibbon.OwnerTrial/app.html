@@ -35,7 +35,7 @@
   const say = text => { $('result').textContent = text; };
   const { page, domain } = await (await fetch('/page')).json();
   $('new').href = `${page}/#new`;
-  $('trust').onclick = async () => say((await post('/trust', { value: $('line').value })).ok ? 'The server trusts this passkey now.' : 'That is not the line of a passkey.');
+  $('trust').onclick = async () => say((await post('/trust', { value: /--owner '([^']+)'/.exec($('line').value)?.[1] ?? $('line').value })).ok ? 'The server trusts this passkey now.' : 'That is not the line of a passkey.');
   const send = async answer => (await post('/check', answer)).text();
 
   async function decide(choice) {

@@ -39,7 +39,7 @@ public partial class FleetTests
 
         var asked = await AskAsync(link, approve);
         Assert.That(services.Restarted, Is.Empty, "without a signature");
-        Assert.That((asked.Server, asked.Machine, asked.Choice, asked.Text), Is.EqualTo((Key("web1").Id, Environment.MachineName, "approve", $"{NginxRestart}\n\nAction: restart_service")));
+        Assert.That((asked.Server, asked.Machine, asked.Choice, asked.Text), Is.EqualTo((Key("web1").Id, Environment.MachineName, "approve", $"{NginxRestart}\n\nAction: restart_service\nservice: nginx")));
 
         var signed = approve with { Number = asked.Number, Signature = anna.Sign(asked) };
         Assert.That((await link.HandleAsync(signed, default)).Status, Is.EqualTo(200));
