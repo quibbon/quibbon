@@ -91,6 +91,8 @@ public partial class FleetTests
         async Task<JsonArray> FixesAsync(Visitor who) => (await (await who.GetAsync("/api/servers/bikes/incidents/i1")).Content.ReadFromJsonAsync<JsonNode>())!["proposals"]!.AsArray();
         Assert.That((await FixesAsync(mia)).Select(p => (string?)p!["effect"]), Is.All.Contains("away for a moment"));
         Assert.That((await FixesAsync(max)).Select(p => (string?)p!["effect"]), Is.All.Null);
+        Assert.That((await FixesAsync(mia)).Select(p => p!["whyNot"]), Is.All.Null);
+        Assert.That((await FixesAsync(max)).Select(p => (string?)p!["whyNot"]), Is.All.StartsWith("Your account may only look."));
         var me = (await (await mia.GetAsync("/api/servers")).Content.ReadFromJsonAsync<JsonNode>())!["me"]!;
         Assert.That(((bool)me["mayApprove"]!, (string)me["role"]!), Is.EqualTo((true, "viewer")));
 
@@ -199,7 +201,9 @@ public partial class FleetTests
         var care = await OpenForClientsAsync();
         var (_, services) = Stage(care, FixOf("p1", "run_command", ("command", "id")), FixOf("p2", "clean_disk", ("target", "logs")), FixOf("p3", "restart_service", ("service", "docker")), FixOf("p4", "restart_service", ("service", "bikes-shop")));
         using var mia = await JoinAsync(care, "mia", care.Miller, may: true);
-        Assert.That((await (await mia.GetAsync("/api/servers/bikes/incidents/i1")).Content.ReadFromJsonAsync<JsonNode>())!["proposals"]!.AsArray().Where(p => p!["effect"] is not null).Select(p => (string)p!["id"]!), Is.EqualTo(new[] { "p4" }));
+        var fixes = (await (await mia.GetAsync("/api/servers/bikes/incidents/i1")).Content.ReadFromJsonAsync<JsonNode>())!["proposals"]!.AsArray();
+        Assert.That(fixes.Where(p => p!["effect"] is not null).Select(p => (string)p!["id"]!), Is.EqualTo(new[] { "p4" }));
+        Assert.That(fixes.Where(p => (string?)p!["whyNot"] == "The people who look after your servers decide on this kind of fix.").Select(p => (string)p!["id"]!), Is.EqualTo(new[] { "p1", "p2", "p3" }));
         foreach (var id in new[] { "p1", "p2", "p3" })
             foreach (var kind in new[] { "approve", "decline" })
             {
@@ -388,7 +392,7 @@ public partial class FleetTests
         var (status, text) = await DecideAsync(mia, On("closed"));
         Assert.That((status, all["closed"].Restarted.Count), Is.EqualTo((HttpStatusCode.Forbidden, 0)));
         Assert.That(text, Does.Contain("This server cannot be changed from here."));
-        Assert.That(await (await mia.GetAsync("/api/servers/closed/incidents/i1")).Content.ReadAsStringAsync(), Does.Not.Contain("\"effect\""));
+        Assert.That(await (await mia.GetAsync("/api/servers/closed/incidents/i1")).Content.ReadAsStringAsync(), Does.Not.Contain("\"effect\"").And.Contain("This server cannot be changed from here."));
 
         (status, text) = await DecideAsync(mia, On("dry"));
         Assert.That((status, all["dry"].Restarted.Count), Is.EqualTo((HttpStatusCode.OK, 0)), text);

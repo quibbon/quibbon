@@ -40,6 +40,7 @@
       <button class="primary" disabled={isBusy || !canSign}>Sign in with your passkey</button>
     {/if}
     {#if problem || !canSign}<p class="bad" role="alert">{canSign ? problem : tooOld}</p>{/if}
+    <p class="quiet"><a href="/guide" target="_blank" rel="noopener">How to use this page</a></p>
     {#if !person}<p class="quiet">No passkey on this device yet? Sign in on a device that has one, and choose "Add another device" under "Your account".</p>
       <p class="quiet">Are you new here, or is your only device gone? Ask the people who look after your servers for a link.</p>{/if}
   </form>

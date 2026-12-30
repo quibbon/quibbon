@@ -9,7 +9,9 @@ internal static class AccountPages
 {
     private sealed record Login(string? Token, string? Name, string? Password);
     private sealed record Joining(string? Code, string? Password);
-    private sealed record NewAccount(string? Name, Role Role, string? Client, string? Email, bool Mail);
+    private const string NoAddress = "The people of clients approve fixes with a passkey, at an address of their own. Set \"clientAccess\" in the settings of this hub first.";
+
+    private sealed record NewAccount(string? Name, Role Role, string? Client, string? Email, bool Mail, bool MayApprove);
 
     /// <param name="Mail">Sends it to the person, instead of showing it here.</param>
     private sealed record NewCode(bool Mail);
@@ -127,8 +129,11 @@ internal static class AccountPages
             // An unknown client must never become the team.
             var client = wanted.Client is { Length: > 0 } id ? clients?.Find(id) ?? throw new RejectedException("This client is not there any more.") : null;
             if (wanted.Mail) CheckMail(client?.Id ?? "", (wanted.Email ?? "").Trim());
+            if (wanted.MayApprove && client is null) throw new RejectedException("This is only for the people of a client. For your team, choose a role.");
+            if (wanted.MayApprove && !context.RequestServices.GetRequiredService<Settings>().ClientAccess.Enabled) throw new RejectedException(NoAddress);
             var (account, code) = book.Add(wanted.Name ?? "", wanted.Role, client?.Id ?? "", wanted.Email ?? "");
             Changed(context, "account_added", account, $"added the account {account.Name}, as {Describe(account.Role)}{(client is null ? "" : $" of the client {client.Name}")}");
+            if (wanted.MayApprove && book.SetMayApprove(account.Id, true) is { } allowed) Changed(context, "account_approve", allowed, $"let {allowed.Name} approve fixes");
             return await HandOutAsync(account, code, wanted.Mail, true, context);
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/role", IResult (string id, NewRole wanted, HttpContext context) => Try(() =>
@@ -146,7 +151,7 @@ internal static class AccountPages
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/approve", IResult (string id, NewRight wanted, HttpContext context, Settings settings) => Try(() =>
         {
-            if (wanted.May && !settings.ClientAccess.Enabled) return Problem("The people of clients approve fixes with a passkey, at an address of their own. Set \"clientAccess\" in the settings of this hub first.", 409);
+            if (wanted.May && !settings.ClientAccess.Enabled) return Problem(NoAddress, 409);
             if (book.SetMayApprove(id, wanted.May) is not { } account) return TypedResults.NotFound();
             Changed(context, "account_approve", account, wanted.May ? $"let {account.Name} approve fixes" : $"does not let {account.Name} approve fixes any more");
             return TypedResults.NoContent();

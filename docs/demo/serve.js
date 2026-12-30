@@ -240,7 +240,8 @@ const timeline = name => {
 };
 
 /** Somebody of a client who may approve this reads what it does. */
-const forReader = (incident, request) => roleOf(request) !== 'client' || !isApprover(request.headers.cookie) ? incident
+const forReader = (incident, request) => roleOf(request) !== 'client' ? incident
+  : !isApprover(request.headers.cookie) ? { ...incident, tokens: null, proposals: incident.proposals.map(p => p.state === 'pending' ? { ...p, whyNot: 'Your account may only look. The people who look after your servers decide on this, or let you do it.' } : p) }
   : { ...incident, tokens: null, proposals: incident.proposals.map(p => p.state === 'pending' ? { ...p, effect: 'It is away for a moment while it starts again. Whoever uses it right then is interrupted.' } : p) };
 
 const setStage = to => {
@@ -267,6 +268,7 @@ http.createServer((request, response) => {
     if (parts[2] === 'reset') { opened = now() - 3 * 60000; stage = 'waiting'; } else if (['quiet', 'found', 'investigating', 'waiting', 'running', 'verifying', 'resolved'].includes(parts[2])) setStage(parts[2]); else return send(404, {});
     return send(200, { stage });
   }
+  if (url === '/guide') return send(200, fs.readFileSync(path.join(built, 'guide.html'), 'utf8').replaceAll('{product}', 'Quibbon'), 'text/html; charset=utf-8');
   if (['/icon.svg', '/worker.js'].includes(url)) return send(200, fs.readFileSync(path.join(root, url)), types[path.extname(url)]);
   if (['/app.css', '/app.js', '/inter-latin-wght-normal.woff2'].includes(url)) return send(200, fs.readFileSync(path.join(built, url)), types[path.extname(url)]);
   if (url === '/api/push' && request.method === 'GET') return send(200, { publicKey: '', on: false });

@@ -50,6 +50,13 @@ internal sealed class ClientDecisions(ClientBook clients, ClientKeys keys, Hub? 
         return response;
     }
 
+    /// <summary>First what never changes, because a right that would not help is no news.</summary>
+    private string? WhyNot(Proposal proposal, Account me, bool isManaged) =>
+        ClientFixes.EffectOf(proposal) is null ? "The people who look after your servers decide on this kind of fix."
+        : !me.MayApprove ? "Your account may only look. The people who look after your servers decide on this, or let you do it."
+        : !clients.HasAccess(me.Client) ? "Your access has ended."
+        : !isManaged ? "This server cannot be changed from here. The people who look after your servers decide on it there." : null;
+
     private static string ResultOf(ServerResponse response, bool isApproval)
     {
         if (response.Status == ServerResponse.Lost) return "The server did not answer, so nobody knows yet whether it happened.";
@@ -66,16 +73,17 @@ internal sealed class ClientDecisions(ClientBook clients, ClientKeys keys, Hub? 
         }
     }
 
-    /// <summary>Says in an incident on which proposals this person may decide, and what each one does. For all others, the page says that the team decides.</summary>
+    /// <summary>Says of each proposal in an incident what it does, when this person may decide on it, and otherwise why not.</summary>
     public ServerResponse Mark(HttpContext context, string server, ServerResponse response)
     {
-        if (response.Status != StatusCodes.Status200OK || !May(context) || MemberOf(context, server) is not { IsManaged: true }) return response;
+        if (response.Status != StatusCodes.Status200OK || find(context) is not { } me) return response;
         try
         {
-            var open = response.Read<Incident>().Proposals.Where(p => p.State == ProposalState.Pending).Select(p => (p.Id, Effect: ClientFixes.EffectOf(p))).Where(p => p.Effect is not null).ToDictionary(p => p.Id, p => p.Effect);
+            var isManaged = MemberOf(context, server) is { IsManaged: true };
+            var open = response.Read<Incident>().Proposals.Where(p => p.State == ProposalState.Pending).ToDictionary(p => p.Id, p => (Effect: ClientFixes.EffectOf(p), WhyNot: WhyNot(p, me, isManaged)));
             if (open.Count == 0 || JsonNode.Parse(response.Json) is not JsonObject incident) return response;
             foreach (var proposal in incident["proposals"]!.AsArray())
-                if (open.TryGetValue((string)proposal!["id"]!, out var effect)) proposal["effect"] = effect;
+                if (open.TryGetValue((string)proposal!["id"]!, out var it)) proposal[it.WhyNot is null ? "effect" : "whyNot"] = it.WhyNot ?? it.Effect;
             return response with { Json = incident.ToJsonString(IncidentStore.Json) };
         }
         catch (Exception e) when (e is JsonException or ArgumentException)

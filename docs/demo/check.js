@@ -25,8 +25,8 @@ const dialogs = [
   ['fleet/people', p => choose(p, 'More for Miller', 'What happened'), 'What happened with Miller'],
   ['fleet/people', p => choose(p, 'More for frida', 'Send a link by e-mail'), 'Send frida a new link?'],
   ['fleet/people', p => choose(p, 'More for frida', 'E-mail for alerts'), 'E-mail for frida'],
-  ['fleet/people', p => choose(p, 'More for frida', 'Let them approve fixes'), 'Let frida approve fixes?'],
-  ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address').fill('dora@example.com'); await p.getByLabel('Send the link to sign in').check(); }, 'Add a person'],
+  ['fleet/people', 'Let them approve', 'Let frida approve fixes?'],
+  ['fleet/people', async p => { await button(p, 'Add a person').click(); await p.getByLabel('Belongs to').selectOption('c1'); await p.getByLabel('E-mail address').fill('dora@example.com'); await p.getByLabel('Let them approve fixes').check(); await p.getByLabel('Send the link to sign in').check(); }, 'Add a person'],
 ];
 /** What a role must not be offered, on any page. The server refuses it too, which the unit tests check. */
 const forAdministrators = ['Add a server', 'Change groups', 'Look for updates', 'Add a page', 'Add a person', 'New task', 'Look for more', 'Add by name', 'Expect a job', 'Choose logs', 'Manage', 'Forget', 'Remove from the hub'];
@@ -56,6 +56,11 @@ async function checkEntrance(browser, wrong, onceAlone) {
       await button(page, 'Sign in with your passkey').waitFor();
       for (const text of ['token', 'password']) if (await page.getByText(text).count() > 0) say(`"${text}" is on the page to sign in`);
       await look('sign-in');
+      const [guide] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'How to use this page' }).click()]);
+      await guide.getByRole('heading', { name: 'Add your phone or another device' }).waitFor();
+      (await tooWide(guide)).forEach(t => say(`guide: ${t}`));
+      if (out) await guide.screenshot({ path: path.join(out, `clients-${kind}-${colorScheme}-guide.png`), fullPage: true });
+      await guide.close();
       // In the same tab, as when somebody clicks the link after the page.
       await page.evaluate(() => { location.hash = '#join/00112233445566778899aabbccddeeff'; });
       await page.getByText('Hello erik').waitFor();
@@ -125,7 +130,7 @@ async function checkEntrance(browser, wrong, onceAlone) {
       const fix = `${base}/clients#shop/problems/shop/demo-shop`;
       await page.goto('about:blank');
       await page.goto(fix);
-      await page.getByText('The people who look after your servers decide about this.').waitFor();
+      await page.getByText('Your account may only look. The people who look after your servers decide on this, or let you do it.').waitFor();
       for (const name of ['Approve', 'Decline']) if (await page.getByRole('button', { name, exact: true }).count() > 0) say(`"${name}" is offered without the right`);
       await context.addCookies([{ name: 'demo-approver', value: 'yes', url: base }]);
       await page.goto('about:blank');

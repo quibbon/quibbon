@@ -92,8 +92,8 @@ export interface State {
 export interface Change { at: string; lastAt: string; kind: string; title: string; items: string[]; total: number; times: number }
 export interface Diagnosis { summary: string; cause?: string; severity?: string; steps?: { text: string; command?: string }[] }
 export interface Entry { at: string; kind: string; title: string; text: string }
-/** effect: what it does, for somebody of a client who may decide on it. Without it, the team decides. */
-export interface Proposal { id: string; action: string; arguments?: Record<string, unknown>; preview: string; estimate?: string; reason: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'declined' | 'expired'; result?: string | null; helped?: boolean | null; effect?: string }
+/** effect: what it does, for somebody of a client who may decide on it. whyNot: why somebody of a client may not. */
+export interface Proposal { id: string; action: string; arguments?: Record<string, unknown>; preview: string; estimate?: string; whyNot?: string; reason: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'declined' | 'expired'; result?: string | null; helped?: boolean | null; effect?: string }
 /** client: the id of the client whose servers a question is about. */
 export interface Incident extends Problem { client?: string; entries: Entry[]; diagnosis?: Diagnosis | null; proposals: Proposal[]; tokens?: Use | null }
 

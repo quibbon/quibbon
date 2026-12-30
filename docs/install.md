@@ -237,7 +237,7 @@ examples, the address is `care.example.com`. Choose the name well: passkeys belo
    When you save, Quibbon checks the settings and restarts. If another program has the port, it names that program and goes on with the settings from before.
 5. **Check.** `sudo quibbon check` tells whether the certificate fits, and whether the address answers on the hub. Then open it on a phone without your Wi-Fi, to see that the firewalls let it through.
 6. **Invite somebody.** Under "People", add a person to a client, and send them the link that appears. If the hub [sends e-mail](../README.md#e-mail-and-webhooks) and you enter an address, it can send the link itself, and then nobody else sees it. It works once, for three days. They open it, create a passkey on their device, and are signed in.
-   You get a message when they did.
+   You get a message when they did. [A guide for them](for-clients.md) is at the same address, under `/guide`, and the page and the e-mail link to it. It explains passkeys, other devices, lost devices, alerts and approving.
 
 Good to know:
 
@@ -260,12 +260,12 @@ Good to know:
 
 ### Let somebody of a client approve fixes
 
-This needs the [address for clients](#open-an-address-for-clients). Under "People", open the menu beside the person and choose "Let them approve fixes". Nobody has this right at first, and the same menu
-takes it away again, at once. Then:
+This needs the [address for clients](#open-an-address-for-clients). Under "People", choose "Let them approve" beside the person, or "Let them approve fixes" in "Add a person". Nobody has this right at first, and "Take this away"
+ends it at once. Then:
 
 - **They decide on three kinds of fixes,** when Quibbon proposes one for a problem on a server of their client: start a service or container, restart one, or have a web server reload its configuration. It must
   be one that the settings of that server list.
-- **Everything else is for your team,** and the page says so: commands that the AI wrote, updates, reboots, stopping something, deleting files, blocking addresses, backups, certificates, kits and your own commands.
+- **Everything else is for your team.** Whenever they cannot approve a fix, the page says why. For your team are commands that the AI wrote, updates, reboots, stopping something, deleting files, blocking addresses, backups, certificates, kits and your own commands.
   Services on which more depends are for your team too, such as Docker, the network, the firewall and SSH.
 - **They read first what will be done and what it does to visitors.** Then they confirm it with their passkey, each time. The confirmation is good for exactly that, once and for two minutes. If the fix changed or somebody else
   decided meanwhile, nothing is done, and the page says why.

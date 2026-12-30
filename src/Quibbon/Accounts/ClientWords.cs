@@ -85,6 +85,7 @@ internal static class ClientWords
                 {page}/#join/{code}
 
                 The link works once, until {until.UtcDateTime:yyyy-MM-dd HH:mm} UTC. Do not pass it on, because whoever opens it first gets your access.
+                {page}/guide explains what a passkey is, and how to add another device.
                 If you did not expect this, do not open it, and tell the people who look after your servers.
 
                 """).ReplaceLineEndings("\n"),

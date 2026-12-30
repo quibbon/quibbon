@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deviceName } from './passkey.ts';
+import { guidePage } from './guide.ts';
 import { codeIn, deviceCodeIn } from './roles.ts';
 import { blocks, pieces } from './prose.ts';
 import { about, canIgnore, forClients, health, percent, since, size, stateOf, times, waits } from './text.ts';
@@ -33,6 +34,13 @@ test('an invitation and the code of a device are two things', () => {
   const code = '00112233445566778899aabbccddeeff', links = [`#join/${code}`, `#device/${code}`, `#device/${code}0`, '#device/', `#fleet/#device/${code}`];
   assert.deepEqual(links.map(codeIn), [code, '', '', '', '']);
   assert.deepEqual(links.map(deviceCodeIn), ['', code, '', '', '']);
+});
+
+test('the guide becomes a page without a script', () => {
+  const page = guidePage('# A & B\n\nOne\ntwo **three**.\n\n- a\n- <b>\n\n1. x\n2. y\n');
+  for (const part of ['<h1>A &amp; B</h1>', '<p>One two <b>three</b>.</p>', '<ul><li>a</li><li>&lt;b&gt;</li></ul>', '<ol><li>x</li><li>y</li></ol>']) assert.ok(page.includes(part), part);
+  assert.ok(!/<script|style=| on[a-z]+=/.test(page));
+  for (const other of ['a `b`', '[a](b)', '### c', '- a\n  b']) assert.throws(() => guidePage(other), other);
 });
 
 test('nothing asks a client to act', () => {

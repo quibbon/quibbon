@@ -88,6 +88,8 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     {
         MapPage(app, "client", InstallableHead);
         MapInstallable(app);
+        // For everybody, because it is also about how to get in. It needs no script and says nothing about this hub.
+        Dashboard.MapFile(app, "/guide", "guide.html", "text/html; charset=utf-8");
         MapSignIn(app.MapGroup("/api/client").RequireRateLimiting(Strangers));
         var api = app.MapGroup("/api").RequireAuthorization().CheckRights();
         api.MapPost("/logout", async (HttpContext context, Nothing _) =>

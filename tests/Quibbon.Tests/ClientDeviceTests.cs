@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Quibbon.Accounts;
 
 namespace Quibbon.Tests;
@@ -205,6 +206,32 @@ public partial class FleetTests
         var results = await Task.WhenAll(tries.Select(t => t.Who.PostAsync("/api/client/device/join", t.Answer)));
         Assert.That(results.Select(r => r.StatusCode), Is.EquivalentTo(new[] { HttpStatusCode.NoContent, HttpStatusCode.NotFound }));
         Assert.That(Accounts.FindByName("mia")!.Passkeys, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task The_guide_is_for_everybody_and_needs_no_script()
+    {
+        var care = await OpenForClientsAsync();
+        using var stranger = new Visitor(care.Port);
+        using var response = await stranger.GetAsync("/guide");
+        var page = await response.Content.ReadAsStringAsync();
+        Assert.That((response.StatusCode, response.Content.Headers.ContentType!.MediaType), Is.EqualTo((HttpStatusCode.OK, "text/html")));
+        Assert.That(page, Does.Contain("Add your phone or another device").And.Contain("Approve a fix").And.Not.Contain("<script").And.Not.Contain("{product}").And.Not.Contain(Miller).And.Not.Contain("http"));
+    }
+
+    [Test]
+    public async Task A_person_of_a_client_can_get_the_right_to_approve_from_the_start()
+    {
+        var care = await OpenForClientsAsync();
+        using var owner = await SignInWithTokenAsync(care.Dashboard);
+        Assert.That(await PostAsync(owner, "/api/accounts", new { name = "mia", role = "viewer", client = care.Miller.Id, mayApprove = true }), Is.EqualTo(HttpStatusCode.BadRequest), "without an address for clients");
+        Assert.That(Accounts.FindByName("mia"), Is.Null);
+        _running.OfType<Microsoft.AspNetCore.Builder.WebApplication>().Single().Services.GetRequiredService<Settings>().ClientAccess.Url = care.Settings.ClientAccess.Url;
+        Assert.That(await PostAsync(owner, "/api/accounts", new { name = "mia", role = "viewer", client = care.Miller.Id, mayApprove = true }), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await PostAsync(owner, "/api/accounts", new { name = "max", role = "viewer", client = care.Miller.Id }), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await PostAsync(owner, "/api/accounts", new { name = "eva", role = "operator", mayApprove = true }), Is.EqualTo(HttpStatusCode.BadRequest), "somebody of the team has a role");
+        Assert.That((Accounts.FindByName("mia")!.MayApprove, Accounts.FindByName("max")!.MayApprove, Accounts.FindByName("eva")), Is.EqualTo((true, false, (Account?)null)));
+        Assert.That(AuditText.Split('\n').Count(l => l.Contains("\"account_approve\"", StringComparison.Ordinal)), Is.EqualTo(1));
     }
 
     [Test]

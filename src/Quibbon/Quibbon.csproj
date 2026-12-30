@@ -42,7 +42,7 @@
       <WebOutput>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/$(IntermediateOutputPath)web/'))</WebOutput>
     </PropertyGroup>
     <ItemGroup>
-      <WebSource Include="$(WebFolder)src/**;$(WebFolder)*.ts;$(WebFolder)*.js;$(WebFolder)*.json" />
+      <WebSource Include="$(WebFolder)src/**;$(WebFolder)*.ts;$(WebFolder)*.js;$(WebFolder)*.json;$(MSBuildThisFileDirectory)../../docs/for-clients.md" />
     </ItemGroup>
   </Target>
 
@@ -52,7 +52,7 @@
 
   <Target Name="AddWeb" DependsOnTargets="BuildWeb" BeforeTargets="BeforeBuild">
     <ItemGroup>
-      <WebFile Include="$(WebOutput)app.js;$(WebOutput)app.css;$(WebOutput)inter-latin-wght-normal.woff2" />
+      <WebFile Include="$(WebOutput)app.js;$(WebOutput)app.css;$(WebOutput)guide.html;$(WebOutput)inter-latin-wght-normal.woff2" />
       <EmbeddedResource Include="@(WebFile)" LogicalName="wwwroot/%(WebFile.Filename)%(WebFile.Extension)" WithCulture="false" />
     </ItemGroup>
   </Target>
