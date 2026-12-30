@@ -5,6 +5,7 @@ using Quibbon.Helper;
 using Quibbon.History;
 using Quibbon.Incidents;
 using Quibbon.Kits;
+using Quibbon.Owners;
 using Quibbon.Platform;
 using Quibbon.Probes;
 using Quibbon.Security;
@@ -140,7 +141,7 @@ internal static class ServerParts
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json")));
         services.AddSingleton(new KnownAccess(Path.Combine(data, "access.json"))).AddSingleton<SecurityWatch>();
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<AccessReader>(p, ""));
-        services.AddSingleton(new AuditLog(Path.Combine(data, "audit.jsonl"), TimeProvider.System));
+        services.AddSingleton(new AuditLog(Path.Combine(data, "audit.jsonl"), TimeProvider.System)).AddSingleton<OwnerDesk>();
 
         // What can never be used with these settings is not registered; the rest says itself whether it has anything to act on. To add your own kind of action, register another IServerAction here.
         services.AddSingleton(settings.Harness).AddSingleton(settings.Harness.Firewall).AddSingleton(new NeverBlock(settings.Harness.Firewall.NeverBlock));
@@ -270,12 +271,12 @@ public sealed class RestoreService(RestoreTests tests, ILogger<RestoreService> l
     }
 }
 
-public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, WatchedKeeper watched, Timeline timeline, Terminals terminals, ILogger<HelperService> logger) : BackgroundService
+public sealed class HelperService(IHelperListener listener, Settings settings, IServiceProvider services, Harness harness, BlockList blocks, IServiceManager manager, AttackReader attacks, WatchBoard watches, ServerChanges changes, WatchedKeeper watched, Timeline timeline, Terminals terminals, OwnerDesk owners, ILogger<HelperService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("The helper is ready. Actions: {Mode}.", settings.Harness.DryRun ? "dry run, nothing is changed" : "live");
-        var server = new HelperServer(settings, ServerParts.Catalog(services, settings, p => p), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"), timeline, terminals);
+        var server = new HelperServer(settings, ServerParts.Catalog(services, settings, p => p), harness, blocks, manager, attacks, watches, changes, watched, e => logger.LogError(e, "A request failed"), timeline, terminals, owners);
         await server.RunAsync(listener, stoppingToken);
     }
 }

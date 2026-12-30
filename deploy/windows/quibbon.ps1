@@ -15,8 +15,10 @@ For add-device the id that the viewer shows.
 For add-phone the account whose role counts for the phone. Without it, the phone may do everything that phones can.
 .PARAMETER Manage
 The hub may also approve the actions in the settings of this server, and not only look.
+.PARAMETER Owner
+For join-hub, in place of -Manage: the lines that the approval page shows for the passkeys of the owners. The hub may only pass on what one of them signed.
 #>
-param([Parameter(Mandatory)] [ValidateSet('check', 'kits', 'restart', 'id', 'join-hub', 'leave-hub', 'add-device', 'add-phone', 'remove-device', 'update')] [string] $Command, [string] $Value, [string] $Id, [string] $For, [switch] $Manage)
+param([Parameter(Mandatory)] [ValidateSet('check', 'kits', 'restart', 'id', 'join-hub', 'leave-hub', 'add-device', 'add-phone', 'remove-device', 'update')] [string] $Command, [string] $Value, [string] $Id, [string] $For, [switch] $Manage, [string[]] $Owner)
 $ErrorActionPreference = 'Stop'
 
 $exe = Join-Path $PSScriptRoot 'quibbon.exe'
@@ -51,7 +53,10 @@ switch ($Command) {
     'id' { Invoke-Quibbon '--id' }
     'join-hub' {
         if (-not $Value) { throw 'Give the id that the hub''s dashboard shows.' }
-        if ($Manage) { Invoke-Quibbon "--join-hub=$Value", '--manage' } else { Invoke-Quibbon "--join-hub=$Value" }
+        $options = @("--join-hub=$Value")
+        if ($Manage) { $options += '--manage' }
+        foreach ($line in $Owner) { $options += "--owner=$line" }
+        Invoke-Quibbon $options
         Grant-Fleet
         Restart-Quibbon
         Invoke-Quibbon '--id'

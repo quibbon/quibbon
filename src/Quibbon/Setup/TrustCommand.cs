@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Net.Codecrete.QrCodeGenerator;
 using Quibbon.Accounts;
+using Quibbon.Owners;
 using Quibbon.Phones;
 
 namespace Quibbon.Setup;
@@ -24,11 +25,32 @@ public static partial class TrustCommand
     public static string FileFor(string settingsPath) => Path.ChangeExtension(Path.GetFullPath(settingsPath), ".fleet.json");
 
     /// <param name="line">The id of the hub, with its address if this server is to call it.</param>
-    public static int Join(string settingsPath, string line, bool manage)
+    /// <param name="owners">The lines of the approval page. With them, the hub can change nothing without the signature of one of these people. They replace those from before.</param>
+    public static int Join(string settingsPath, string line, bool manage, IReadOnlyList<string>? owners = null)
     {
+        if (owners is { Count: > 0 }) return JoinWithOwners(settingsPath, line, manage, owners);
         if (Peer.Parse(line) is not { } hub) return Problem("This is not the line that the hub's dashboard shows. It ends with an id of 64 characters.");
         Change(settingsPath, file => file[Fleet] = new JsonObject { ["hub"] = hub.ToString(), ["access"] = manage ? "manage" : "view" });
         Console.WriteLine($"This server trusts the hub {hub.Id[..8]}…, which may {(manage ? "look, and ask for the actions in the settings of this server" : "only look")}.");
+        return 0;
+    }
+
+    private static int JoinWithOwners(string settingsPath, string line, bool manage, IReadOnlyList<string> lines)
+    {
+        if (manage) return Problem("Use either --manage or --owner. With --manage, the hub needs no signature.");
+        if (Peer.Parse(line) is not { } hub) return Problem("This is not the line that the hub's dashboard shows. It ends with an id of 64 characters.");
+        var owners = lines.Select(OwnerKey.Parse).OfType<OwnerKey>().ToList();
+        if (owners.Count < lines.Count) return Problem("This is not the line that the approval page shows for a passkey. It looks like anna=ID.KEY.");
+        if (owners.DistinctBy(o => o.Name).Count() < owners.Count || owners.DistinctBy(o => o.Id).Count() < owners.Count) return Problem("Every passkey needs its own name, and can be given once.");
+        Change(settingsPath, file =>
+        {
+            var fleet = new JsonObject { ["hub"] = hub.ToString(), ["access"] = "owner", ["owners"] = new JsonArray([.. owners.Select(o => (JsonNode)$"{o.Name}={o.Id}.{o.PublicKey}")]) };
+            // Only there when somebody has an approval page of their own.
+            if (file[Fleet]?["approvalPage"] is { } page) fleet["approvalPage"] = page.DeepClone();
+            file[Fleet] = fleet;
+        });
+        Console.WriteLine($"This server trusts the hub {hub.Id[..8]}…, which may look. It changes something for it only with the passkey of: {string.Join(", ", owners.Select(o => o.Name))}.");
+        if (owners.Count == 1) Console.WriteLine("Whoever loses this only passkey has to run this command again. A second one, on another device, avoids that.");
         return 0;
     }
 

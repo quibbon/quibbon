@@ -222,6 +222,13 @@ requests (`ServerOperation`), and the dashboard of a single server uses the same
   cannot change.
 - **The server decides.** `fleet.access` says whether the hub may only look. An action goes through the server's own harness, with its
   limits, dry run and audit log, which names the hub.
+- **With `owner`, the hub is only a messenger** (`OwnerRequests`, `OwnerCheck`). Every operation is sorted: it shows something, it is harmless, or an
+  owner has to sign it. What is not sorted is refused. For what needs an owner, the server first answers with what it would do, in its own words, and
+  does it when the same request comes again with the signature of a passkey. The signature covers the server, the whole request, that text, and a number
+  that is good once and for two minutes. The browser writes the address of the page into it, and only the one of `fleet.approvalPage` counts.
+  The helper checks it, with its own copy of the owners from `quibbon.fleet.json`, and writes the signed text to the audit log. Any command at all
+  and the import of a memory stay on the server's own dashboard. A hub can still show false things, hold messages back, and give false answers as
+  the LLM, which can start actions whose mode is `auto`, within the hourly limit.
 - **Removing a server** on the hub ends its connection at once, and its key is refused from then on.
 - **The AI across servers** is an ordinary investigation whose checks and actions have one more parameter, the server. It never acts by
   itself, whatever the modes are, and is only started by a question.

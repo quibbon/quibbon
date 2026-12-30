@@ -12,6 +12,7 @@ using Quibbon.Incidents;
 using Quibbon.Kits;
 using Quibbon.Llm;
 using Quibbon.Metrics;
+using Quibbon.Owners;
 using Quibbon.Phones;
 using Quibbon.Platform;
 using Quibbon.Probes;
@@ -24,8 +25,8 @@ using Quibbon.Viewer;
 using Quibbon.Watches;
 
 const string EnvironmentPrefix = "QUIBBON_";
-const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", MarkedSince = "--marked-since=", View = "--view", ViewPort = "--view=";
-string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, MarkedSince, ViewPort];
+const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", MarkedSince = "--marked-since=", Owner = "--owner=", View = "--view", ViewPort = "--view=";
+string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, MarkedSince, ViewPort, Owner];
 string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", "--set-ai", "--set-claude", "--set-telegram", "--test-ai", "--client-port", View, "--no-browser", .. withValue];
 if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !options.Contains(a) && !withValue.Any(o => a.StartsWith(o, StringComparison.Ordinal))) is { } unknown)
 {
@@ -48,7 +49,7 @@ if (args.Contains("--setup")) return await SetupCommand.RunAsync(path, ask: !arg
 
 string? Value(string option) => args.FirstOrDefault(a => a.StartsWith(option, StringComparison.Ordinal))?[option.Length..];
 if (Value(VerifyRelease) is { } package) return ReleaseSignature.Run(package);
-if (Value(JoinHub) is { } hubLine) return TrustCommand.Join(path, hubLine, args.Contains("--manage"));
+if (Value(JoinHub) is { } hubLine) return TrustCommand.Join(path, hubLine, args.Contains("--manage"), [.. args.Where(a => a.StartsWith(Owner, StringComparison.Ordinal)).Select(a => a[Owner.Length..])]);
 if (Value(AddDevice) is { } added) return TrustCommand.AddDevice(path, added);
 if (Value(RemoveDevice) is { } removed) return TrustCommand.RemoveDevice(path, removed);
 if (args.Contains(View) || Value(ViewPort) is not null)
@@ -238,7 +239,7 @@ ILanguageModel NewModel(IServiceProvider p)
     };
 }
 
-if (settings.LlmProvider == "hub") services.AddSingleton(p => new HubModel(settings.Fleet.Access == "manage", TimeProvider.System));
+if (settings.LlmProvider == "hub") services.AddSingleton(p => new HubModel(settings.Fleet.Access is "manage" or "owner", TimeProvider.System));
 var ownModel = settings.LlmProvider is not ("hub" or "none");
 var turn = new SemaphoreSlim(1, 1);
 services.AddSingleton(p => settings.Hub.Enabled && ownModel ? new TakingTurns(NewModel(p), turn) : NewModel(p));
@@ -247,7 +248,7 @@ services.AddSingleton<OverviewProbe>().AddSingleton<FirstChecks>();
 if (useHelper)
 {
     services.AddSingleton(new HelperClient(settings, HelperProtocol.DefaultEndpoint));
-    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>().AddSingleton<IWatched, RemoteWatched>().AddSingleton<ITimeline, RemoteTimeline>().AddSingleton<ITerminals, RemoteTerminals>();
+    services.AddSingleton<IHarness, RemoteHarness>().AddSingleton<IBlocks, RemoteBlocks>().AddSingleton<IAttackReader, RemoteAttacks>().AddSingleton<IChanges, RemoteChanges>().AddSingleton<IWatched, RemoteWatched>().AddSingleton<ITimeline, RemoteTimeline>().AddSingleton<ITerminals, RemoteTerminals>().AddSingleton<IOwners, RemoteOwners>();
     // The last registration counts.
     services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(ServerParts.SystemServices(p.GetRequiredService<IProcessRunner>()), new RemoteContainers(p.GetRequiredService<HelperClient>())));
 }
@@ -255,7 +256,7 @@ else
 {
     services.AddSingleton<IHarness>(p => p.GetRequiredService<Harness>()).AddSingleton<IBlocks>(p => p.GetRequiredService<BlockList>()).AddSingleton<IAttackReader>(p => p.GetRequiredService<AttackReader>()).AddSingleton<IChanges>(p => p.GetRequiredService<ServerChanges>()).AddSingleton<IWatched>(p => p.GetRequiredService<WatchedKeeper>());
     if (!settings.Harness.DryRun) services.AddHostedService<BlockService>();
-    services.AddHostedService<RestoreService>().AddSingleton<ITimeline>(p => p.GetRequiredService<Timeline>()).AddSingleton<ITerminals>(p => p.GetRequiredService<Terminals>());
+    services.AddHostedService<RestoreService>().AddSingleton<ITimeline>(p => p.GetRequiredService<Timeline>()).AddSingleton<ITerminals>(p => p.GetRequiredService<Terminals>()).AddSingleton<IOwners>(p => p.GetRequiredService<OwnerDesk>());
     if (settings.Monitor.Changes.Enabled) services.AddHostedService<TimelineService>();
 }
 

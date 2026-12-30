@@ -3,6 +3,7 @@ using System.Text.Json;
 using Quibbon.Actions;
 using Quibbon.Attacks;
 using Quibbon.History;
+using Quibbon.Owners;
 using Quibbon.Platform;
 using Quibbon.Security;
 using Quibbon.Watches;
@@ -52,6 +53,12 @@ public enum HelperOperation
 
     /// <summary>Open the terminal. After the answer, the connection carries what it writes, and to the helper what is typed.</summary>
     Terminal,
+
+    /// <summary>A number for something that an owner has to sign.</summary>
+    AskOwner,
+
+    /// <summary>Whether an owner signed it. The answer is the name.</summary>
+    CheckOwner,
 }
 
 /// <param name="Settings">The sender's <see cref="HelperProtocol.Fingerprint"/>.</param>
@@ -64,6 +71,8 @@ public sealed record HelperRequest(HelperOperation Operation, string Settings, s
     public string By { get; init; } = "";
     public WatchedChange? Change { get; init; }
     public TerminalInput? Size { get; init; }
+    public Statement? Statement { get; init; }
+    public OwnerSignature? Signature { get; init; }
 }
 
 /// <param name="Refused">The request is not allowed.</param>

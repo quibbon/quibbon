@@ -203,8 +203,17 @@ public sealed class FleetSettings
     public string Hub { get; set; } = "";
 
     /// <summary><c>view</c>: the hub sees this server and may run the read-only checks. <c>manage</c>: it may also ask, approve and propose
-    /// actions, always within this server's harness.</summary>
+    /// actions, always within this server's harness. <c>owner</c>: it may pass on what one of the <see cref="Owners"/> signed with a passkey, which
+    /// this server checks itself. Without a signature, it can only look, ask the AI and leave notes for it.</summary>
     public string Access { get; set; } = "view";
+
+    /// <summary>With <c>owner</c>: whose signature counts, each as the line that the approval page shows (<c>name=id.key</c>).</summary>
+    public List<string> Owners { get; set; } = [];
+
+    /// <summary>The only page where a signature for this server may be made. Its host must not be the one of the hub. The passkeys are those of the domain above it.</summary>
+    public string ApprovalPage { get; set; } = "https://approve.quibbon.com";
+
+    public bool NeedsOwner => Access == "owner";
 
     /// <summary>How long the hub may be away before this server tells you, if it has alerts of its own. 0: it never does.</summary>
     public double HubAwayMinutes { get; set; } = 10;

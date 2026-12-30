@@ -20,8 +20,9 @@ quibbon status               shows whether Quibbon runs
 quibbon logs                 follows the log
 quibbon token                shows the token for the dashboard
 quibbon id                   shows the line for the dashboard of a hub or for the viewer
-quibbon join-hub ID [--manage]
-                         trusts the hub with this ID, which may then look; with --manage it may also approve actions
+quibbon join-hub ID [--manage | --owner LINE...]
+                         trusts the hub with this ID, which may then look; with --manage it may also approve actions;
+                         with --owner it may pass on what the person with this passkey signed, and LINE is what the approval page shows
 quibbon leave-hub            trusts no hub any more
 quibbon add-device NAME ID   lets the viewer on the PC with this ID open the dashboard
 quibbon add-phone NAME [--for ACCOUNT]
@@ -138,9 +139,19 @@ case $command in
     id) run quibbon --id ;;
     join-hub)
         [ $# -ge 2 ] || { usage >&2; exit 2; }
-        case "${3:-}" in ''|--manage) ;; *) usage >&2; exit 2 ;; esac
+        hub=$2
+        shift 2
+        # The options are put together again as the program wants them, each still one word.
+        left=$#
+        while [ "$left" -gt 0 ]; do
+            case $1 in
+                --manage) set -- "$@" --manage; shift; left=$((left - 1)) ;;
+                --owner) [ "$left" -ge 2 ] || { usage >&2; exit 2; }; set -- "$@" "--owner=$2"; shift 2; left=$((left - 2)) ;;
+                *) usage >&2; exit 2 ;;
+            esac
+        done
         prepare_fleet
-        run root "--join-hub=$2" ${3:+"$3"}
+        run root "--join-hub=$hub" "$@"
         restart
         echo
         run quibbon --id

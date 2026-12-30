@@ -8,6 +8,7 @@ using Quibbon.Incidents;
 using Quibbon.Kits;
 using Quibbon.Llm;
 using Quibbon.Metrics;
+using Quibbon.Owners;
 using Quibbon.Platform;
 using Quibbon.Probes;
 using Quibbon.Security;
@@ -121,6 +122,10 @@ public sealed record ServerRequest(ServerOperation Operation, string Name = "")
     /// <summary>With <see cref="ServerOperation.Answer"/>: there is no answer, and the text says why.</summary>
     public bool Failed { get; init; }
 
+    /// <summary>With <c>fleet.access</c> <c>owner</c>: the number of the <see cref="ToSign"/> that an owner signed, and the signature.</summary>
+    public string Number { get; init; } = "";
+    public OwnerSignature? Signature { get; init; }
+
     /// <summary>It was somebody of the client of the server, and nobody of the team. For the log of the client on the hub. The server is not told.</summary>
     [JsonIgnore]
     public bool IsOfClient { get; init; }
@@ -136,6 +141,9 @@ public sealed record ServerResponse(int Status, string Json = "", string Message
 
     /// <summary>The request was sent, and nobody knows what became of it.</summary>
     public const int Lost = 502;
+
+    /// <summary>Nothing was done yet: an owner has to sign it first. The answer is a <see cref="ToSign"/>.</summary>
+    public const int NeedsSignature = 428;
 
     public bool IsOk => Status is 200 or 204;
 
@@ -296,7 +304,7 @@ internal static class DeskOperations
 }
 
 /// <summary>The server this Quibbon looks after.</summary>
-public sealed class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null, Llm.TokenBook? tokens = null) : IServer
+public sealed partial class LocalServer(Settings settings, LatestSnapshot latest, IncidentStore store, IncidentDesk desk, ProbeCatalog probes, IHarness harness, IBlocks blocks, AutomationSchedule schedule, HubModel? hubModel = null, IChanges? changes = null, AlertSwitches? switches = null, IEnumerable<IAnnouncer>? announcers = null, IFirewall? firewall = null, IWatched? watched = null, WebsiteChecker? websites = null, Memory? memory = null, NewHere? news = null, JobBook? jobs = null, ITimeline? timeline = null, Trends? trends = null, AttackWatch? attacks = null, AutoBlock? autoBlock = null, Llm.TokenBook? tokens = null) : IServer
 {
     private const int TrendSteps = 40;
     private readonly DateTimeOffset _upSince = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -467,7 +475,8 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
         }
     }
 
-    private const string Trial = "trial", Replace = "replace";
+    internal const string Trial = "trial";
+    private const string Replace = "replace";
     private const int MostShown = 50, MostFound = 200;
 
     private static MemoryFilter ReadFilter(string json)
@@ -699,12 +708,13 @@ public sealed class LocalServer(Settings settings, LatestSnapshot latest, Incide
     }
 
     /// <summary>Any command at all is approved on this server only, unless its settings say otherwise.</summary>
-    private bool IsClosedToHub(string action) => action == AnyCommandAction.ActionName && !settings.Harness.AnyCommand.AllowFromHub;
+    private bool IsClosedToHub(string action) => action == AnyCommandAction.ActionName && (settings.Fleet.NeedsOwner || !settings.Harness.AnyCommand.AllowFromHub);
 
     /// <returns>Why the hub may not ask for this, or null.</returns>
     public string? RefusalForHub(ServerRequest request) => request.Operation switch
     {
         ServerOperation.Plan or ServerOperation.Execute => IsClosedToHub(request.Name),
+        ServerOperation.ChooseMode => settings.Fleet.NeedsOwner && IsClosedToHub(request.Name),
         ServerOperation.Approve => store.Find(request.Name)?.Proposals.FirstOrDefault(p => p.Id == request.Proposal) is { } proposal && IsClosedToHub(proposal.Action),
         _ => false,
     } ? "A command that is not one of the listed actions can only be approved on the server's own dashboard or in its own Telegram chat (harness.anyCommand.allowFromHub)." : null;
