@@ -69,7 +69,8 @@ public sealed class TestServer
     /// <returns>What the command wrote. It fails the test when the command fails.</returns>
     public static async Task<string> ShellAsync(string command)
     {
-        var result = await _server!.ExecAsync(["sh", "-c", command]);
+        // On Windows, git may check this code out with line endings that a shell on Linux takes as a part of the last word.
+        var result = await _server!.ExecAsync(["sh", "-c", command.ReplaceLineEndings("\n")]);
         Assert.That(result.ExitCode, Is.Zero, $"{command}\n{result.Stdout}\n{result.Stderr}");
         return result.Stdout.Trim();
     }
