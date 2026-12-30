@@ -3,7 +3,7 @@
 Quibbon can change your server only through actions that the settings file allows. The AI has no access of its own: it reads the results of
 fixed checks and suggests actions from that list. A new installation starts in **dry run**, so it shows what an action would do and changes nothing.
 
-This page describes version 0.50.0. [design.md](design.md) explains how it works inside.
+This page describes version 0.50.1. [design.md](design.md) explains how it works inside.
 
 ## In short
 
