@@ -13,6 +13,7 @@
   import MyAi from '../parts/MyAi.svelte';
   import MyAlerts from '../parts/MyAlerts.svelte';
   import Passkeys from '../parts/Passkeys.svelte';
+  import Team from '../parts/Team.svelte';
   import AddPerson from '../dialogs/AddPerson.svelte';
   import ClientHistory from '../dialogs/ClientHistory.svelte';
   import ClientLimits from '../dialogs/ClientLimits.svelte';
@@ -90,6 +91,7 @@
 <section class="card"><header><h2>You</h2>{#if app.me?.hasAccount && !isEntrance}<button type="button" class="small" onclick={() => open(ChangePassword)}>Change password</button>{/if}</header><div class="body">
   {#if app.me?.hasAccount}<p><b>{app.me.name}</b>{app.isClient ? '' : `, ${roles[app.me.role].name.toLowerCase()}`}</p><p class="quiet">{app.isClient ? `You see the servers of ${app.me.client ?? 'your company'}, and ${!app.me.mayApprove ? 'change nothing.' : !app.fleet.servers.some(s => s.signs) ? 'may approve or decline some fixes, each with your passkey. Everything else is for the people who look after them.' : app.me.isOwner ? 'decide what is done on them, each time with your passkey.' : 'may approve or decline fixes, each with your passkey, and ask the AI. An owner decides the rest.'}` : roles[app.me.role].own}</p>{#if isEntrance}<p><a href="/guide" target="_blank" rel="noopener">How to use this page</a></p>{/if}
   {:else}<p>You signed in with the token of the dashboard.</p><p class="quiet">It may do everything and always works, so nobody can be locked out. Whoever is root on the server can read it. In a team, give everybody an account, and keep the token for emergencies.</p>{/if}</div></section>
+{#if isEntrance && app.me?.isOwner && !app.me.access?.hasEnded}<Team />{/if}
 {#if app.isClient}<MyAccess /><MyAi />{/if}
 {#if isEntrance}<MyAlerts /><Passkeys />{/if}
 {#if app.isClient && !app.me?.access?.hasEnded}<section class="card"><header><h2>What happened</h2></header><div class="body"><ClientLog path="/me/log" /></div></section>{/if}

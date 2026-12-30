@@ -26,7 +26,7 @@ namespace Quibbon.Tests;
 public partial class FleetTests
 {
     private const string CareHost = "care.example.test";
-    private static readonly string[] ForStrangers = ["/api/client/invited", "/api/client/join", "/api/client/ask", "/api/client/sign-in", "/api/client/device", "/api/client/device/join"];
+    private static readonly string[] ForStrangers = ["/api/client/invited", "/api/client/join", "/api/client/ask", "/api/client/sign-in", "/api/client/device", "/api/client/device/join", "/api/client/server"];
 
     private readonly PushReceiver _pushes = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _logged = new();
@@ -71,6 +71,7 @@ public partial class FleetTests
         await File.WriteAllTextAsync(key, pair.ExportPkcs8PrivateKeyPem());
         var port = LinkTests.FreePort();
         var settings = new Settings { Hub = { Enabled = true }, ClientAccess = { Url = behind ? $"https://{CareHost}" : $"https://{CareHost}:{port}", BehindPort = behind ? port : 0, Certificate = certificate, Key = key } };
+        if (_approvals.Length > 0) settings.ClientAccess.ApprovalPage = _approvals;
         return new Care(url, hub, miller, jones, await OpenAsync(settings), settings, port);
     }
 
@@ -401,6 +402,7 @@ public partial class FleetTests
         Assert.That(orders, Is.Unique.And.None.Contains("terminal").And.None.Contains("update"));
         ofServers = [.. ofServers, .. orders];
         string[] own = ["POST /api/logout", "GET /api/servers", "GET /api/me/log", "GET /api/me/passkeys", "POST /api/me/passkeys/ask", "POST /api/me/passkeys/confirm", "POST /api/me/passkeys/add", "POST /api/me/passkeys/{id}/remove",
+            "GET /api/me/passkeys/keys", "GET /api/team", "POST /api/team", "POST /api/team/ask", "POST /api/team/list", "POST /api/team/servers", "GET /api/team/servers/{code}",
             "POST /api/me/passkeys/device", "GET /api/me/passkeys/device/{code}", "POST /api/me/passkeys/device/{code}/end",
             "GET /api/me/alerts", "POST /api/me/alerts/mail", "POST /api/me/alerts/browser", "POST /api/me/alerts/browser/is", "POST /api/me/alerts/browser/ask", "POST /api/me/alerts/browser/off", "POST /api/me/alerts/test",
             // The only one that changes something for the whole client.

@@ -57,13 +57,13 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
     public bool MailOn { get; init; }
 
     /// <summary>
-    /// Somebody of a client may approve or decline the fixes in <see cref="ClientFixes"/>, at the address for clients. An administrator decides it. It is no role, so
+    /// Somebody of a client may approve or decline the fixes in <see cref="ClientFixes"/>, at the address for clients. An administrator or an owner of the client decides it. It is no role, so
     /// that a version that does not know it sees somebody who only looks.
     /// </summary>
     public bool MayApprove { get; init; }
 
     /// <summary>
-    /// Somebody of a client runs its servers with <c>fleet.access</c> <c>owner</c>: also chooses what runs by itself and what is watched. It always comes with
+    /// Somebody of a client runs its servers with <c>fleet.access</c> <c>owner</c>: also chooses what runs by itself and what is watched, and adds people and servers. It always comes with
     /// <see cref="MayApprove"/>. The hub only shows more buttons then, because each of these servers has its own list of whose signature counts.
     /// </summary>
     public bool IsOwner { get; init; }
@@ -76,7 +76,7 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
 public sealed partial class AccountBook : IDisposable
 {
     public const int ShortestPassword = 12, LongestPassword = 200, MostPasskeys = 10, MostDevices = 10;
-    private const int TriesBeforeWaiting = 5, MostAccounts = 200, LongestPasskeyName = 40;
+    private const int TriesBeforeWaiting = 5, MostOfOne = 200, MostAccounts = 5000, LongestPasskeyName = 40;
     private static readonly TimeSpan CodeLasts = TimeSpan.FromDays(3), DeviceCodeLasts = TimeSpan.FromMinutes(10), FirstWait = TimeSpan.FromMinutes(1), LongestWait = TimeSpan.FromMinutes(15), Patience = TimeSpan.FromSeconds(10);
 
     /// <summary>These say in the audit log and in messages that it was no account.</summary>
@@ -111,6 +111,12 @@ public sealed partial class AccountBook : IDisposable
     /// <summary>The file could not be read and was put aside. Nobody has an account now, so only the token is left.</summary>
     public bool IsLost { get; }
 
+    /// <summary>
+    /// The people of each client have names of their own, so nobody learns from "this name is taken" who else there is. It needs the address for clients, where people
+    /// sign in with a passkey: with a name and a password, there can be only one of each name.
+    /// </summary>
+    public bool HasNamesPerClient { get; init; }
+
     /// <summary>What the people of a client may do. Only <see cref="Account.MayApprove"/> lets one of them do a little more.</summary>
     public const Role RoleOfClients = Role.Viewer;
 
@@ -132,10 +138,16 @@ public sealed partial class AccountBook : IDisposable
         lock (_lock) return _accounts.Find(a => a.Id == id);
     }
 
+    /// <summary>Somebody of the team, if there is one with this name. Two clients may both have somebody with it.</summary>
     public Account? FindByName(string name)
     {
         name = Plain(name);
-        lock (_lock) return _accounts.Find(a => a.Name == name);
+        lock (_lock) return _accounts.Where(a => a.Name == name).OrderBy(a => a.Client.Length > 0).ThenBy(a => a.Password.Length == 0).FirstOrDefault();
+    }
+
+    public IReadOnlyList<Account> Of(string client)
+    {
+        lock (_lock) return [.. _accounts.Where(a => a.Client == client).OrderBy(a => a.Name, StringComparer.Ordinal)];
     }
 
     /// <returns>The account, and the code for the person. Only its hash is kept.</returns>
@@ -152,8 +164,10 @@ public sealed partial class AccountBook : IDisposable
         var code = NewSecret();
         lock (_lock)
         {
-            if (_accounts.Exists(a => a.Name == name)) throw new RejectedException("There is already an account with this name.");
-            if (_accounts.Count >= MostAccounts) throw new RejectedException($"There cannot be more than {MostAccounts} accounts.");
+            if (_accounts.Exists(a => a.Name == name && (!HasNamesPerClient || a.Client == client))) throw new RejectedException("There is already an account with this name.");
+            // For each client by itself, so that one cannot use up the places of the others.
+            if (_accounts.Count(a => a.Client == client) >= MostOfOne) throw new RejectedException($"There cannot be more than {MostOfOne} accounts.");
+            if (_accounts.Count >= MostAccounts) throw new RejectedException("There is no room for more accounts here.");
             var account = new Account(NewSecret(), name, role, NewSecret(), _clock.GetUtcNow()) { Code = HashOf(code), CodeUntil = _clock.GetUtcNow() + CodeLasts, Client = client, Email = email };
             _accounts.Add(account);
             Save();

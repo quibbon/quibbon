@@ -59,6 +59,12 @@ public enum HelperOperation
 
     /// <summary>Whether an owner signed it. The answer is the name.</summary>
     CheckOwner,
+
+    /// <summary>Whose passkey counts here.</summary>
+    People,
+
+    /// <summary>A new list of them, which an owner signed. The answer is its number.</summary>
+    ChangePeople,
 }
 
 /// <param name="Settings">The sender's <see cref="HelperProtocol.Fingerprint"/>.</param>
@@ -73,6 +79,7 @@ public sealed record HelperRequest(HelperOperation Operation, string Settings, s
     public TerminalInput? Size { get; init; }
     public Statement? Statement { get; init; }
     public OwnerSignature? Signature { get; init; }
+    public SignedPeople? People { get; init; }
 }
 
 /// <param name="Refused">The request is not allowed.</param>
@@ -91,6 +98,7 @@ public sealed record HelperResponse(string? Refused = null, string? Failed = nul
     public WatchedAnswer? Watched { get; init; }
     public FoundHere? Found { get; init; }
     public List<ServerEvent> Events { get; init; } = [];
+    public PeopleNow? People { get; init; }
 
     /// <summary>See <see cref="ActionResult.DoneAt"/>.</summary>
     public DateTimeOffset? DoneAt { get; init; }

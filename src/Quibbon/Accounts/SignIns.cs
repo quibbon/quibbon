@@ -17,6 +17,7 @@ public sealed class SignIns(string? path, TimeProvider clock)
     private const int MostOfOne = 50;
 
     /// <param name="Hash">Of the id in the cookie.</param>
+    /// <param name="Name">Of the account, by its id, because two clients may both have an anna. The token has only a name.</param>
     private sealed record SignedIn(string Hash, string Name, DateTimeOffset Until);
 
     private readonly Lock _lock = new();
@@ -30,7 +31,7 @@ public sealed class SignIns(string? path, TimeProvider clock)
         {
             // In the same browser, the new one takes the place of the old one.
             End(context.HttpContext.User);
-            ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(Id, Begin(context.Principal.Identity.Name ?? "", options.ExpireTimeSpan)));
+            ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(Id, Begin(context.Principal.FindFirstValue(DashboardAuth.AccountId) ?? context.Principal.Identity.Name ?? "", options.ExpireTimeSpan)));
             return Task.CompletedTask;
         };
         options.Events.OnSigningOut = context =>

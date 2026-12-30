@@ -107,15 +107,15 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
 
     private Seen Compare(string client, Member member, List<ClientMessage> news)
     {
-        var (now, peer) = (clock.GetUtcNow(), member.Peer?.Id ?? "");
-        void Add(ClientNews what, DateTimeOffset at, string title = "", string incident = "") => news.Add(new ClientMessage(what, client, member.Name, peer, title, incident, at));
+        var (now, peer, label) = (clock.GetUtcNow(), member.Peer?.Id ?? "", hub.LabelOf(member.Name));
+        void Add(ClientNews what, DateTimeOffset at, string title = "", string incident = "") => news.Add(new ClientMessage(what, client, label, peer, title, incident, at));
         // The hub may replace it at any time.
         var summary = member.Summary;
         var open = summary?.Open.Where(i => i is { Id: { Length: > 0 and <= LongestId }, Title: not null }).DistinctBy(i => i.Id).ToList();
         var isMissing = !member.IsOnline && hub.HasConnected(member.Name);
 
-        if (_seen.Find(s => s.Client == client && s.Server == member.Name && s.Peer == peer) is not { } seen)
-            return new Seen(client, member.Name, peer, isMissing ? Absence.FromBefore : Absence.None, null, open is null ? null : FromBefore(open));
+        if (_seen.Find(s => s.Client == client && s.Server == label && s.Peer == peer) is not { } seen)
+            return new Seen(client, label, peer, isMissing ? Absence.FromBefore : Absence.None, null, open is null ? null : FromBefore(open));
 
         if (member.IsOnline && seen.Absence != Absence.None)
         {

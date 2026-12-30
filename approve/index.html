@@ -34,6 +34,33 @@
         <p id="second"><strong>Make a second passkey now,</strong> on another device or a security key. Nobody can replace a lost one for you: without a second, you would have to go to each of your servers.</p>
       </div>
     </section>
+    <section id="people" hidden>
+      <h1 id="people-question"></h1>
+      <p id="people-what"></p>
+      <ul id="list"></ul>
+      <label id="compared-line" class="choice" hidden><input id="compared" type="checkbox"><span>I asked these people for the code that this page shows them under "Show my code", and each one is the same.</span></label>
+      <fieldset id="how" hidden>
+        <legend>When you approve something for this server</legend>
+        <label class="choice"><input type="radio" name="act" id="act" checked><span>Quibbon really does it</span></label>
+        <label class="choice"><input type="radio" name="act"><span>Quibbon only shows what it would do, until you change that on the server</span></label>
+      </fieldset>
+      <div class="buttons"><button id="people-sign" class="main"></button><button id="people-back">Go back</button></div>
+    </section>
+    <section id="command" hidden>
+      <h1>Run this on your server</h1>
+      <p>As somebody who may use sudo. It installs Quibbon if it is not there yet, and adds the server. The server calls Quibbon itself, so you open no port.</p>
+      <pre id="install" tabindex="0"></pre>
+      <div class="buttons"><button id="copy-install">Copy</button></div>
+      <p class="quiet">It works once, and for an hour. Take it only from this page: it says whose passkey your server trusts, which is yours.</p>
+      <details><summary>On Windows</summary><p class="quiet">Install Quibbon first. Then run this in PowerShell as an administrator:</p><pre id="windows" tabindex="0"></pre></details>
+      <div class="buttons"><button id="ran" class="main">I ran it, back to Quibbon</button></div>
+    </section>
+    <section id="code" hidden>
+      <h1>Your code</h1>
+      <p>An owner sees a code for your passkey, and asks you for yours. If both are the same, nobody put another passkey in its place.</p>
+      <div class="buttons"><button id="show-code" class="main">Show my code</button><button id="code-back">Go back</button></div>
+      <div id="code-made" hidden><code id="my-code"></code><p class="quiet">Read it to the owner, on the phone for example.</p></div>
+    </section>
     <section id="nothing" hidden>
       <h1>Nothing to approve</h1>
       <p>This page opens from Quibbon when you approve something.</p>

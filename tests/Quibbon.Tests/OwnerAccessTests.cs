@@ -20,7 +20,7 @@ public partial class FleetTests
     {
         var (server, services, settings) = Machine("web1", "nginx", "owner", waiting);
         (settings.Fleet.Owners, settings.Fleet.ApprovalPage) = ([owner], TestPasskey.Page);
-        var desk = new OwnerDesk(settings, new AuditLog(Path.Combine(_folder.Path, "web1", "audit.jsonl"), _clock), _clock);
+        var desk = new OwnerDesk(settings, new AuditLog(Path.Combine(_folder.Path, "web1", "audit.jsonl"), _clock), _clock, Path.Combine(_folder.Path, "web1", "people.json"));
         return (new FleetLink(settings.Fleet, Key("web1"), server, NullLogger<FleetLink>.Instance, owners: desk), services, server, settings);
     }
 
@@ -146,7 +146,7 @@ public partial class FleetTests
         FleetLink Started(params string[] approvers)
         {
             settings.Fleet.Approvers = [.. approvers];
-            return new FleetLink(settings.Fleet, Key("web1"), server, NullLogger<FleetLink>.Instance, owners: new OwnerDesk(settings, new AuditLog(Path.Combine(_folder.Path, "web1", "audit.jsonl"), _clock), _clock));
+            return new FleetLink(settings.Fleet, Key("web1"), server, NullLogger<FleetLink>.Instance, owners: new OwnerDesk(settings, new AuditLog(Path.Combine(_folder.Path, "web1", "audit.jsonl"), _clock), _clock, Path.Combine(_folder.Path, "web1", "people.json")));
         }
 
         using var link = Started(ben.Line);
@@ -189,6 +189,8 @@ public partial class FleetTests
         {
             ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Check, ServerOperation.SearchMemory, ServerOperation.ExportMemory, ServerOperation.Timeline, ServerOperation.Trends,
             ServerOperation.Week, ServerOperation.AttackDay, ServerOperation.LookAround, ServerOperation.Plan, ServerOperation.NextQuestion, ServerOperation.Answer,
+            // Has a signature of its own, which the helper checks.
+            ServerOperation.People,
         }));
         Assert.That(OwnerRequests.Of(new ServerRequest((ServerOperation)9999)), Is.EqualTo(Need.Refused));
         Assert.That((OwnerRequests.Of(new ServerRequest(ServerOperation.CleanMemory, "trial")), OwnerRequests.Of(new ServerRequest(ServerOperation.CleanMemory, "Trial"))), Is.EqualTo((Need.Nothing, Need.Owner)));

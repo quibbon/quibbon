@@ -107,7 +107,14 @@ public enum ServerOperation
 
     /// <summary>The name of an action. The text is ask, auto or off.</summary>
     ChooseMode,
+
+    /// <summary>For a server that wants the signature of its owners: whose passkey counts there. The answer is a <see cref="PeopleAnswer"/>. With a
+    /// <see cref="Owners.SignedPeople"/> as the text, this list counts from now on, if one of its owners signed it.</summary>
+    People,
 }
+
+/// <param name="Version">Of the list that counts. 0: the server only knows those from the command that joined it.</param>
+public sealed record PeopleAnswer(int Version);
 
 /// <summary>What a dashboard, or the AI of a hub, can ask of a server. There is nothing else to ask for.</summary>
 /// <param name="Name">The incident, check, action, automation, address or change.</param>

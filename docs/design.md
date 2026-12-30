@@ -240,6 +240,14 @@ requests (`ServerOperation`), and the dashboard of a single server uses the same
   from the text that it shows. It numbers the lines, keeps right-to-left letters in their stored order, and shows invisible characters, stacked marks and
   long gaps as ⟦…⟧ with a warning. The server adds the action and all its values to each text. The page has a machine of its own, to which the hub has no
   access (`deploy/approve`).
+- **An owner signs the list of people** (`PeopleList`, `OwnerDesk`). It names each passkey with its person and role, the client, and a number that only goes up. The helper takes a list only when an owner
+  whom the server knows at that moment signed it, and keeps it where the service cannot write. One signature is good for all servers of the client. The hub (`PeopleBook`, `PeopleCare`) keeps every list, so that a server
+  that was away can follow from one to the next. It cannot make one, and holding one back is all that it can do: then somebody who was removed still counts on the servers, but is signed out on the hub.
+- **A new passkey is compared by its code.** The hub says which passkey belongs to whom, and could name one of its own. The approval page shows 80 bits of the hash of each passkey that this device has not signed for before,
+  and the person reads the same code from the same page after proving their passkey there.
+- **A server joins with one command** (`LinkCommand`, `ServerCodes`). The approval page makes it, after checking that the passkey that signed is the one that it names as the owner's. The code in it only puts the server on the page of the client,
+  once and within an hour. Making a code in the app takes no passkey, because the approval page asks for one before it shows the command. `fleet.firstList` in it is the oldest list that counts, so a hub from an old backup cannot
+  bring back people of before. Running a command again drops the signed list: the way back for whoever lost every passkey, and only for root.
 - **Removing a server** on the hub ends its connection at once, and its key is refused from then on.
 - **The AI across servers** is an ordinary investigation whose checks and actions have one more parameter, the server. It never acts by
   itself, whatever the modes are, and is only started by a question.

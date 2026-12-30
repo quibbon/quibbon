@@ -158,6 +158,13 @@ public sealed class RemoteOwners(HelperClient helper) : IOwners
 
     public async Task<string> CheckAsync(Statement statement, OwnerSignature signature, CancellationToken cancellation) =>
         (await helper.SendAsync(new HelperRequest(HelperOperation.CheckOwner, "") { Statement = statement, Signature = signature }, cancellation)).Text;
+
+    public async Task<PeopleNow> PeopleAsync(CancellationToken cancellation) => Of(await helper.SendAsync(new HelperRequest(HelperOperation.People, ""), cancellation));
+
+    public async Task<int> ChangePeopleAsync(SignedPeople people, CancellationToken cancellation) =>
+        Of(await helper.SendAsync(new HelperRequest(HelperOperation.ChangePeople, "") { People = people }, cancellation)).Version;
+
+    private static PeopleNow Of(HelperResponse response) => response.People ?? throw new HelperException("The helper did not say who may sign.");
 }
 
 /// <summary>The helper decides whether there is a terminal, and for whom.</summary>

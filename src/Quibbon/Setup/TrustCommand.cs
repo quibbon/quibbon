@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -27,16 +28,21 @@ public static partial class TrustCommand
     /// <param name="line">The id of the hub, with its address if this server is to call it.</param>
     /// <param name="owners">The lines of the approval page. With them, the hub can change nothing without the signature of one of these people. They replace those from before.</param>
     /// <param name="approvers">The same for people who may only approve fixes.</param>
-    public static int Join(string settingsPath, string line, bool manage, IReadOnlyList<string>? owners = null, IReadOnlyList<string>? approvers = null)
+    /// <param name="firstList">See <see cref="FleetSettings.FirstList"/>.</param>
+    /// <param name="act">What an owner approves is really done from now on, and not only simulated as after a new installation.</param>
+    public static int Join(string settingsPath, string line, bool manage, IReadOnlyList<string>? owners = null, IReadOnlyList<string>? approvers = null, string? firstList = null, bool act = false)
     {
-        if (owners is { Count: > 0 } || approvers is { Count: > 0 }) return JoinWithOwners(settingsPath, line, manage, owners ?? [], approvers ?? []);
+        var first = 0;
+        if (firstList is not null && (!int.TryParse(firstList, NumberStyles.None, CultureInfo.InvariantCulture, out first) || first < 1)) return Problem("--list needs the number that the approval page shows.");
+        if ((firstList is not null || act) && owners is not { Count: > 0 }) return Problem("--list and --act only work together with --owner.");
+        if (owners is { Count: > 0 } || approvers is { Count: > 0 }) return JoinWithOwners(settingsPath, line, manage, owners ?? [], approvers ?? [], first, act);
         if (Peer.Parse(line) is not { } hub) return Problem("This is not the line that the hub's dashboard shows. It ends with an id of 64 characters.");
         Change(settingsPath, file => file[Fleet] = new JsonObject { ["hub"] = hub.ToString(), ["access"] = manage ? "manage" : "view" });
         Console.WriteLine($"This server trusts the hub {hub.Id[..8]}…, which may {(manage ? "look, and ask for the actions in the settings of this server" : "only look")}.");
         return 0;
     }
 
-    private static int JoinWithOwners(string settingsPath, string line, bool manage, IReadOnlyList<string> lines, IReadOnlyList<string> more)
+    private static int JoinWithOwners(string settingsPath, string line, bool manage, IReadOnlyList<string> lines, IReadOnlyList<string> more, int firstList, bool act)
     {
         if (manage) return Problem("Use either --manage or --owner. With --manage, the hub needs no signature.");
         if (Peer.Parse(line) is not { } hub) return Problem("This is not the line that the hub's dashboard shows. It ends with an id of 64 characters.");
@@ -46,18 +52,50 @@ public static partial class TrustCommand
         List<OwnerKey> all = [.. owners, .. approvers];
         if (all.Count < lines.Count + more.Count) return Problem("This is not the line that the approval page shows for a passkey. It looks like anna=ID.KEY.");
         if (all.DistinctBy(o => o.Name).Count() < all.Count || all.DistinctBy(o => o.Id).Count() < all.Count) return Problem("Every passkey needs its own name, and can be given once.");
+        // First this, because nothing is changed when the settings cannot be read.
+        if (act && !Act(settingsPath)) return Problem($"{settingsPath} cannot be read, so nothing was changed. Try: quibbon edit");
         Change(settingsPath, file =>
         {
             var fleet = new JsonObject { ["hub"] = hub.ToString(), ["access"] = "owner", ["owners"] = Lines(owners) };
             if (approvers.Count > 0) fleet["approvers"] = Lines(approvers);
+            if (firstList > 0) fleet["firstList"] = firstList;
             // Only there when somebody has an approval page of their own.
             if (file[Fleet]?["approvalPage"] is { } page) fleet["approvalPage"] = page.DeepClone();
             file[Fleet] = fleet;
         });
         Console.WriteLine($"This server trusts the hub {hub.Id[..8]}…, which may look. It changes something for it only with the passkey of: {string.Join(", ", owners.Select(o => o.Name))}.");
         if (approvers.Count > 0) Console.WriteLine($"These may only approve and decline fixes: {string.Join(", ", approvers.Select(o => o.Name))}.");
-        if (owners.Count == 1) Console.WriteLine("Whoever loses this only passkey has to run this command again. A second one, on another device, avoids that.");
+        Console.WriteLine(IsSimulating(settingsPath) ? "So far, this server only simulates what they approve. To change that, set dryRun to false with: quibbon edit"
+            : "What they approve is really done on this server.");
+        if (owners.Count == 1 && firstList == 0) Console.WriteLine("Whoever loses this only passkey has to run this command again. A second one, on another device, avoids that.");
         return 0;
+    }
+
+    private static bool Act(string settingsPath)
+    {
+        try
+        {
+            var text = File.ReadAllText(settingsPath);
+            // Written into the file and not next to it, so that whoever looks there sees how it is.
+            if (SettingsText.Get(text, "harness", "dryRun") is not { } now || !now.Equals("false", StringComparison.OrdinalIgnoreCase)) File.WriteAllText(settingsPath, SettingsText.Set(text, "harness", "dryRun", "false"));
+            return true;
+        }
+        catch (Exception e) when (e is IOException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSimulating(string settingsPath)
+    {
+        try
+        {
+            return !string.Equals(SettingsText.Get(File.ReadAllText(settingsPath), "harness", "dryRun"), "false", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or JsonException)
+        {
+            return true;
+        }
     }
 
     private static JsonArray Lines(IEnumerable<OwnerKey> keys) => new([.. keys.Select(o => (JsonNode)$"{o.Name}={o.Id}.{o.PublicKey}")]);

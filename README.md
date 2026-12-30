@@ -541,7 +541,7 @@ Normally the hub calls the servers, so the hub can stay at home behind a router 
 |---|---|
 | `view` (the default) | see the server and its incidents, and run the read-only checks |
 | `manage` | also ask, approve and suggest actions, only within that server's own harness, and [choose what is watched](#choose-what-is-watched) |
-| `owner` | see the server, ask its AI and add notes. Everything else needs the passkey of one of `owners`, which the server checks itself. Passkeys in `approvers` are only good for approving and declining fixes, blocking addresses and taking changes back. The people of a [client](#clients) use this at their address; your team only looks. The approval page is not online yet, so this is not ready for use |
+| `owner` | see the server, ask its AI and add notes. Everything else needs the passkey of one of `owners`, which the server checks itself. Passkeys in `approvers` are only good for approving and declining fixes, blocking addresses and taking changes back. Later, one of them can sign a new list of people, which then counts in place of both; `firstList` is the lowest number of such a list that this server takes. The people of a [client](#clients) use this at their address; your team only looks. The approval page is not online yet, so this is not ready for use |
 
 On the page "All servers" you can ask about all of them. The LLM of the hub then uses the checks of every server, so **their results, with
 log lines, go to that LLM**. What it suggests always waits for your approval.

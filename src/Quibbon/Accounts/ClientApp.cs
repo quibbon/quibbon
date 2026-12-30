@@ -12,10 +12,10 @@ namespace Quibbon.Accounts;
 
 /// <summary>
 /// The dashboard for the people of clients, on an https address of its own that is open to the internet. They sign in with a passkey and with nothing
-/// else, so there is no password or token to guess. They only look, and only at the servers of their client. Those whom an administrator lets also decide on some fixes, each with the passkey. The team, its phones and the token
+/// else, so there is no password or token to guess. They only look, and only at the servers of their client. Those whom an administrator lets also decide on some fixes, each with the passkey. An owner also decides who else belongs to the client, and adds servers. The team, its phones and the token
 /// cannot sign in here, so a sign-in that somebody stole never reaches more than that.
 /// </summary>
-public sealed class ClientApp(Settings settings, AccountBook book, ClientBook clients, string dataPath, ClientAlerts alerts, AiKeys aiKeys, IServiceProvider main, TimeProvider clock, ILogger<ClientApp> logger)
+public sealed partial class ClientApp(Settings settings, AccountBook book, ClientBook clients, string dataPath, ClientAlerts alerts, AiKeys aiKeys, IServiceProvider main, TimeProvider clock, ILogger<ClientApp> logger)
     : Entrance(settings, settings.ClientAccess, new EntranceKind("quibbon-clients", "clients", "client-keys", TimeSpan.FromHours(24)), dataPath, main, clock, logger)
 {
     private const string PasskeyId = "passkey", SignIn = "sign in";
@@ -54,7 +54,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     private readonly TimeProvider _clock = clock;
     private readonly Dictionary<string, Queue<DateTimeOffset>> _changes = [];
     private readonly ClientPeople _people = new(book, clients);
-    private readonly ClientKeys _keys = new(book, new ClientPeople(book, clients), new Uri(settings.ClientAccess.Url), clock);
+    private readonly ClientKeys _keys = new(book, new ClientPeople(book, clients), new Uri(settings.ClientAccess.Url), new Uri(settings.ClientAccess.ApprovalPage), clock);
 
     private ClientDecisions Decisions => field ??= new ClientDecisions(clients, _keys, Main.GetService<Hub>(), Now, Main.GetService<AuditLog>(), Tell);
     private ClientOrders Orders => field ??= new ClientOrders(clients, Main.GetService<Hub>(), Now, Main.GetService<AuditLog>());
@@ -70,7 +70,11 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     protected override string MorePolicy => InstallablePolicy;
 
     /// <summary>For <see cref="AccountPages.Me"/>.</summary>
-    protected override void AddTo(IServiceCollection services) => services.AddSingleton(book).AddSingleton(aiKeys).AddSingleton(Decisions).AddSingleton(Orders);
+    protected override void AddTo(IServiceCollection services)
+    {
+        services.AddSingleton(book).AddSingleton(aiKeys).AddSingleton(Decisions).AddSingleton(Orders);
+        if (Lists is { } lists) services.AddSingleton(lists);
+    }
 
     /// <summary>A sign-in ends with its account, with its client, with a new code, and with the passkey it began with.</summary>
     protected override ClaimsPrincipal? Current(ClaimsPrincipal user) => Look(user) is var (account, passkey) ? PrincipalOf(account, passkey) : null;
@@ -106,6 +110,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         MapPasskeys(api.MapGroup("/me/passkeys").ForClients());
         MapAlerts(api.MapGroup("/me/alerts").ForClients());
         MapAiKey(api.MapGroup("/me/ai-key").ForClients());
+        MapTeam(api.MapGroup("/team").ForClients());
         api.MapGet("/me/log", (HttpContext context, long? before) => AccountPages.LogOf(context, before)).ForClients();
     }
 
@@ -152,6 +157,8 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
             return await SignInAsync(context, account, passkey);
         });
 
+        api.MapPost("/server", (NewcomerServer wanted, HttpContext context) => AddServer(wanted, context));
+
         // Bound to the code too, so that a question from before a new code is worth nothing.
         static string First(Account account) => $"join {account.Id} {account.Code}";
         static string ForDevice(Account account, string code) => $"device {account.Id} {code.Trim()}";
@@ -169,6 +176,8 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     private void MapPasskeys(RouteGroupBuilder api)
     {
         api.MapGet("", (HttpContext context) => Json(Of(context).Passkeys.Select(p => new { p.Id, p.Name, p.AddedAt, p.LastUsed, IsThis = p.Id == context.User.FindFirstValue(PasskeyId) })));
+        // For the approval page, where the person sees the code of the passkey. They are public keys.
+        api.MapGet("/keys", (HttpContext context) => Json(PeopleBook.LinesOf(Of(context)).Select(k => new { k.Id, Key = k.PublicKey })));
         api.MapPost("/ask", async Task<IResult> (Change wanted, HttpContext context) =>
         {
             var me = Of(context);

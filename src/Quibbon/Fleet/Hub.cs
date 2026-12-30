@@ -60,7 +60,12 @@ public sealed partial class Hub
     {
         /// <summary>The id of the client it belongs to. Empty: only the team sees it.</summary>
         public string Client { get; init; } = "";
+
+        /// <summary>What the client calls it. Empty: the same as the team does. Two clients may use the same name, and neither hears of the other.</summary>
+        public string Label { get; init; } = "";
     }
+
+    private static string LabelOf(Registration registration) => registration.Label.Length > 0 ? registration.Label : registration.Name;
 
     private readonly string _path;
     private readonly TimeProvider _clock;
@@ -104,7 +109,7 @@ public sealed partial class Hub
     /// <returns>Why it cannot be added, or null when it was.</returns>
     public string? Add(string name, string line)
     {
-        if (!Name().IsMatch(name) || name is Local or All) return "This name cannot be used. Small letters, digits, dots and dashes are fine.";
+        if (!IsName(name)) return BadName;
         if (Peer.Parse(line) is not { } peer) return "This is not the line that the server showed. It ends with an id of 64 characters.";
         lock (_lock)
         {
@@ -114,6 +119,43 @@ public sealed partial class Hub
             Save();
             AddMember(name, peer);
             return null;
+        }
+    }
+
+    private const string BadName = "This name cannot be used. Small letters, digits, dots and dashes are fine.";
+
+    internal static bool IsName(string name) => Name().IsMatch(name) && name is not (Local or All);
+
+    /// <returns>Why the client cannot have one more server with this name, or null.</returns>
+    public string? WhyNotFor(Client client, string label)
+    {
+        if (!IsName(label)) return BadName;
+        lock (_lock)
+        {
+            var own = _registrations.Values.Where(r => r.Client == client.Id).ToList();
+            if (own.Exists(r => LabelOf(r) == label)) return "You already have a server with this name.";
+            return client.MostServers is { } most && own.Count >= most ? $"You may have {most} server{(most == 1 ? "" : "s")} at most, and have {own.Count}. Remove one first, or ask for more." : null;
+        }
+    }
+
+    /// <summary>A server that somebody of the client adds. Nothing in the answer says anything about the servers of others.</summary>
+    /// <param name="label">What the client calls it.</param>
+    /// <param name="id">Of its key. It calls this hub, so there is no address.</param>
+    /// <returns>Its name for the team, or why it cannot be added.</returns>
+    public (string Name, string? Problem) AddFor(Client client, string label, string id)
+    {
+        if (Peer.Parse(id) is not { HasAddress: false } peer) return ("", "This is not the id of a server.");
+        lock (_lock)
+        {
+            if (_members.Values.FirstOrDefault(m => m.Peer?.Id == peer.Id) is { } same)
+                return ("", FindOf(client.Id, LabelOf(same.Name)) == same ? $"This server is here already, as {LabelOf(same.Name)}." : "This server cannot be added. Ask the people who run this page.");
+            if (WhyNotFor(client, label) is { } problem) return ("", problem);
+            var name = label;
+            for (var i = 2; _registrations.ContainsKey(name); i++) name = $"{label[..Math.Min(label.Length, 35)]}.{i}";
+            _registrations[name] = new Registration(name, peer.ToString(), false) { Client = client.Id, Label = label };
+            Save();
+            AddMember(name, peer);
+            return (name, null);
         }
     }
 
@@ -155,16 +197,23 @@ public sealed partial class Hub
         lock (_lock) return _registrations.GetValueOrDefault(name)?.Client ?? "";
     }
 
+    /// <returns>What the client of this server calls it.</returns>
+    public string LabelOf(string name)
+    {
+        lock (_lock) return _registrations.GetValueOrDefault(name) is { } registration ? LabelOf(registration) : name;
+    }
+
+    /// <param name="label">What the client calls it, which may not be its name.</param>
     /// <returns>The server, if it belongs to this client. The hub's own server never does.</returns>
-    public Member? FindOf(string client, string name)
+    public Member? FindOf(string client, string label)
     {
         // Under one lock, so that a server that takes over the name of another one is not mistaken for it.
-        lock (_lock) return client.Length > 0 && _registrations.GetValueOrDefault(name)?.Client == client ? Find(name) : null;
+        lock (_lock) return client.Length > 0 && _registrations.Values.FirstOrDefault(r => r.Client == client && LabelOf(r) == label) is { } found ? Find(found.Name) : null;
     }
 
     public IReadOnlyList<Member> MembersOf(string client)
     {
-        lock (_lock) return [.. Members.Where(m => FindOf(client, m.Name) is not null)];
+        lock (_lock) return client.Length == 0 ? [] : [.. Members.Where(m => _registrations.GetValueOrDefault(m.Name)?.Client == client)];
     }
 
     /// <summary>Gives a server to a client, whose people see it from now on.</summary>
@@ -182,7 +231,8 @@ public sealed partial class Hub
             // The only way in which a client gets a server. Under the lock, so that two at the same time cannot both be the last one.
             if (client?.MostServers is { } most && _registrations.Values.Count(r => r.Client == client.Id) is var has && has >= most)
                 throw new RejectedException($"{client.Name} may have {most} server{(most == 1 ? "" : "s")} at most, and has {has}. {name} was not added. Raise the number, or take another server away first.");
-            _registrations[name] = registration with { Client = client?.Id ?? "" };
+            if (client is not null && FindOf(client.Id, name) is { } other) throw new RejectedException($"{client.Name} has another server that it calls {name}, which is {other.Name} here. Nothing was changed.");
+            _registrations[name] = registration with { Client = client?.Id ?? "", Label = "" };
             Save();
             return true;
         }

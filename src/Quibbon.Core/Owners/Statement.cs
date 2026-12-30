@@ -19,10 +19,13 @@ public sealed record Statement(string Server, string Machine, string Number, str
     private const string Kind = "quibbon-statement-1";
 
     /// <summary>The challenge for the passkey. The length stands before each part, so that no text can look like the beginning of the next part. <c>approve/approve.js</c> does the same.</summary>
-    public byte[] Challenge()
+    public byte[] Challenge() => Hash(Kind, Server, Machine, Number, Subject, Choice, Text);
+
+    /// <param name="parts">The first one says what kind of thing it is, so that a signature for one kind is worth nothing for another.</param>
+    internal static byte[] Hash(params ReadOnlySpan<string> parts)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var part in new[] { Kind, Server, Machine, Number, Subject, Choice, Text })
+        foreach (var part in parts)
         {
             var bytes = Encoding.UTF8.GetBytes(part);
             hash.AppendData(Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{bytes.Length}:")));

@@ -55,7 +55,30 @@ On some servers, nobody but you can approve anything. The page of such a server 
 
 - **Can look:** you see everything, and change nothing.
 - **Can approve:** you also ask the AI, and approve or decline every fix that is proposed.
-- **Owner:** you also choose what runs without asking, and what is watched.
+- **Owner:** you also choose what runs without asking, and what is watched. You add and remove servers and people.
 
-For each change, you come to a second page, the approval page. It shows what the server is going to do, in the server's own words. Read it, then confirm with your passkey, and you are back where you were. "Go back" changes nothing. The server checks the passkey itself. It knows only those that were entered on the server.
+For each change, you come to a second page, the approval page. It shows what the server is going to do, in the server's own words. Read it, then confirm with your passkey, and you are back where you were. "Go back" changes nothing. The server checks the passkey itself. It knows only the owner who added it, and the people on the list that an owner signed.
 
+## Add your own server
+
+This is for owners.
+
+1. Choose "Add a server" and give it a name.
+2. The approval page opens. Confirm with your passkey. Then it shows one command.
+3. Run the command on the server, as somebody who may use sudo. It installs Quibbon, and the server then trusts you and nobody else. You open no port, because the server calls this page itself.
+4. Choose "I ran it, back to Quibbon". The server appears within a minute.
+
+The command works once, and for an hour. Take it only from the approval page.
+
+## Add and remove people
+
+This is for owners too. Under "Your account", choose "Add a person", and send them the link. If they are to approve something, two more steps follow when they have made their passkey:
+
+1. **Compare the code.** They choose "Show my code" under "Passkeys" and read you the code, best on the phone. So you know that it is really their passkey.
+2. **Sign the list.** Choose "Look at the list and sign it". The approval page shows everybody who may approve, and the code of each new passkey. When all is right, confirm with your passkey.
+
+Your servers learn the new list by themselves. One that is switched off gets it when it is back.
+
+**When you remove somebody,** they are signed out here at once. Sign the new list then too, because your servers trust their passkey until you do.
+
+**Have a second passkey,** or a second owner. If the only owner loses the only passkey, ask the people who run this page for a new link, and then run the command on each server again: open the menu beside the server and choose "Run the command again".

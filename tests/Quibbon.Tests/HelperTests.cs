@@ -53,7 +53,7 @@ public class HelperTests
     {
         var blocks = new BlockList(_firewall, Path.Combine(_folder.Path, "blocks.json"), Audit, _clock);
         _watched = new WatchedKeeper(helperSettings, new WatchedList(helperSettings, Path.Combine(_folder.Path, "watched.json")), _services, _ => Task.FromResult(new FoundHere(["nginx", "docker:shop"], ["shop.example.com"], "nginx", [])), Audit.Write);
-        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), _watched, e => Assert.Fail(e.ToString()), terminals: _terminals, owners: new OwnerDesk(helperSettings, Audit, _clock));
+        var server = new HelperServer(helperSettings, new ProbeCatalog([new FakeProbe("system_log", "password=hunter22 all fine")]), LocalHarness(helperSettings, blocks), blocks, _services, new FakeAttacks(), new WatchBoard([], _clock), new FakeChanges(), _watched, e => Assert.Fail(e.ToString()), terminals: _terminals, owners: new OwnerDesk(helperSettings, Audit, _clock, Path.Combine(_folder.Path, "people.json")));
         var listener = HelperTransport.Listen(_endpoint);
         _running = Task.Run(async () =>
         {

@@ -29,7 +29,7 @@ export function readCode() {
   return true;
 }
 
-async function post<T>(path: string, body: object = {}): Promise<T> {
+export async function post<T>(path: string, body: object = {}): Promise<T> {
   const response = await call(path, body);
   if (!response.ok) throw new Error(await message(response, response.status === 429 ? 'Too many attempts. Wait a minute.' : undefined));
   return response.status === 204 ? undefined as T : response.json();

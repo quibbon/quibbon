@@ -141,7 +141,7 @@ internal static class ServerParts
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json")));
         services.AddSingleton(new KnownAccess(Path.Combine(data, "access.json"))).AddSingleton<SecurityWatch>();
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<AccessReader>(p, ""));
-        services.AddSingleton(new AuditLog(Path.Combine(data, "audit.jsonl"), TimeProvider.System)).AddSingleton<OwnerDesk>();
+        services.AddSingleton(new AuditLog(Path.Combine(data, "audit.jsonl"), TimeProvider.System)).AddSingleton(p => ActivatorUtilities.CreateInstance<OwnerDesk>(p, Path.Combine(data, "people.json")));
 
         // What can never be used with these settings is not registered; the rest says itself whether it has anything to act on. To add your own kind of action, register another IServerAction here.
         services.AddSingleton(settings.Harness).AddSingleton(settings.Harness.Firewall).AddSingleton(new NeverBlock(settings.Harness.Firewall.NeverBlock));

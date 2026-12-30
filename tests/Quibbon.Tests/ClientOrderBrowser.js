@@ -93,7 +93,7 @@ const [, , care, approve, mia, eva, max] = process.argv, out = process.env.PICTU
 
     // The server tries what it should watch. When that does not work, whoever wants it anyway signs once more.
     await owner.goto(`${care}/#bikes/watched`);
-    await owner.getByRole('button', { name: 'Add', exact: false }).filter({ hasText: /add/i }).first().click();
+    await owner.getByRole('main').getByRole('button', { name: 'Add', exact: false }).filter({ hasText: /add/i }).first().click();
     await owner.fill('#watch-url', 'http://127.0.0.1:9/');
     await owner.fill('#watch-name', 'shop');
     await owner.getByRole('button', { name: 'Try and save' }).click();

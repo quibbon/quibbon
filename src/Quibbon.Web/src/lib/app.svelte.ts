@@ -96,13 +96,16 @@ export function takeOrder(): Order | null {
 }
 
 /** To the approval page, with what the server would do. The address of that page is from the hub, and never from the server. Nobody comes back to the caller. */
-function leaveToSign(path: string, body: Order['body'], asked: { number: string }): Promise<Response> {
-  sessionStorage.setItem(orderKey, JSON.stringify({ path, body, number: asked.number, back: location.hash } satisfies Order));
+const leaveToSign = (path: string, body: Order['body'], asked: { number: string }) => leave('', asked, { path, body, number: asked.number, back: location.hash });
+
+/** @param kind What the approval page is to do with it. Nothing: approve or decline. */
+export function leave(kind: '' | 'people' | 'add' | 'code', asked: unknown, order: Order): Promise<never> {
+  sessionStorage.setItem(orderKey, JSON.stringify(order));
   clearTimeout(timer);
   turn++;
   // Whoever goes back with the browser finds the page as if nothing had been pressed.
   addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
-  location.assign(`${app.me!.approvalPage}/#${toBase64Url(JSON.stringify(asked))}`);
+  location.assign(`${app.me!.approvalPage}/#${kind && `${kind}/`}${toBase64Url(JSON.stringify(asked))}`);
   return new Promise(() => {});
 }
 

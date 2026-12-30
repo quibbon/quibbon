@@ -1,4 +1,5 @@
 using Quibbon.Entrances;
+using Quibbon.Owners;
 
 namespace Quibbon.Accounts;
 
@@ -32,7 +33,11 @@ public sealed class ClientKeys : PasskeyQuestions<Account>
     /// <param name="book">Where their passkeys are kept.</param>
     /// <param name="people">Who may answer.</param>
     /// <param name="url">The one address where clients sign in.</param>
-    public ClientKeys(AccountBook book, ClientPeople people, Uri url, TimeProvider clock) : base(people, url, clock) => _book = book;
+    /// <param name="approvals">The page where owners sign. When both are below the same domain, one passkey is good for both. What it signs says on which of them it was.</param>
+    public ClientKeys(AccountBook book, ClientPeople people, Uri url, Uri approvals, TimeProvider clock) : base(people, url, clock, DomainFor(url, approvals)) => _book = book;
+
+    /// <returns>The domain for which passkeys are made: the one above both pages, or else only that of <paramref name="url"/>.</returns>
+    internal static string DomainFor(Uri url, Uri approvals) => OwnerDesk.DomainOf(approvals) is var domain && url.Host.EndsWith($".{domain}", StringComparison.OrdinalIgnoreCase) ? domain : url.Host;
 
     /// <returns>Who answered, and with which passkey, or null.</returns>
     public async Task<(Account Account, AccountPasskey Passkey)?> CheckAsync(string purpose, string ticket, string credential, HttpContext context) =>

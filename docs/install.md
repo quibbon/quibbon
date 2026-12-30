@@ -276,6 +276,22 @@ ends it at once. Then:
 
 An older version of Quibbon does not know this right, so there these people only look.
 
+### Let clients add servers and people themselves
+
+An owner of a client does both on the address for clients, and your team need not do anything. Their servers trust only their own passkeys, and you can look at them. This needs:
+
+1. **An owner.** Add the first person of the client under "People" with the role "Owner". They add everybody else.
+2. **The approval page** on a machine to which the hub has no access, see `deploy/approve/Dockerfile`. In its `settings.js`, `app` is the address for clients, `domain` is the domain above both pages, and `hub` is the hub
+   with its address and id, as `hub.example.com:5089/ID`. The hub names the page in `clientAccess.approvalPage`.
+3. **One domain for both,** such as `app.example.com` and `approve.example.com`. Then one passkey is good for signing in and for approving.
+4. **Servers that call the hub.** Set `"acceptCalls": true` for `hub`, and open TCP port 5089 on the hub. The servers of clients open no port.
+
+- **Two clients may use the same name** for a server or a person, and neither hears of the other. Your team sees the second server called `web1` as `web1.2`.
+- **How many servers a client may have** is under "Limits" of the client.
+- **You hear of each server** that a client adds or removes. Who changed the people is in "What happened" of the client and in the audit log.
+- **The passkeys of clients are made again once** when you set an approval page below the same domain, because passkeys belong to one domain. Make a new link for each person then.
+- **Nobody of your team can put a person on the list of a server.** A new link from you lets somebody sign in, and the server still knows only the passkeys that an owner signed.
+
 ### Share port 443 with websites
 
 If nginx on the hub has port 443 for websites, both can use it. nginx looks only at the name that a caller asks for. It passes the connections for `care.example.com` on to Quibbon without opening them, and tells

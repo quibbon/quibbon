@@ -30,7 +30,7 @@ public sealed record OwnerKey(string Name, string Id, string PublicKey)
     /// <returns>Null when it is something else.</returns>
     public static OwnerKey? Parse(string line)
     {
-        if (line.Trim().Split('=', 2) is not [{ Length: > 0 and <= LongestName } name, var rest] || !name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')) return null;
+        if (line.Trim().Split('=', 2) is not [{ Length: > 0 and <= LongestName } name, var rest] || !name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '.')) return null;
         if (rest.Split('.') is not [{ Length: > 0 and <= LongestPart } id, { Length: > 0 and <= LongestPart } key] || !Base64Url.IsValid(id) || !Base64Url.IsValid(key)) return null;
         var owner = new OwnerKey(name, id, key);
         return owner.Verify([], []) is null ? null : owner;
@@ -80,7 +80,7 @@ public sealed class OwnerCheck(Uri page, string domain, Func<IReadOnlyList<Owner
 {
     public static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
 
-    private const int Random = 16, Time = 8, Seal = 32, LongestPart = 8000;
+    private const int Random = 16, Time = 8, Seal = 32, LongestPart = 8000, MostSignatures = 50;
     private const byte IsPresent = 0x01, IsVerified = 0x04;
 
     private readonly string _origin = page.GetLeftPart(UriPartial.Authority);
@@ -107,15 +107,36 @@ public sealed class OwnerCheck(Uri page, string domain, Func<IReadOnlyList<Owner
         if (UntilOf(statement.Number) is not { } until || until < clock.GetUtcNow()) return No("It took too long, or this server did not ask.");
         if (owners().FirstOrDefault(o => o.Id == answer.Id) is not { } owner) return No("This server does not know the passkey.");
         if (!owner.MaySign(statement.Subject)) return No("With this passkey, you can approve and decline fixes on this server. Everything else is for its owners.");
-        if (Decode(answer.ClientData) is not { } client || Decode(answer.AuthenticatorData) is not { } device || Decode(answer.Signature) is not { } signature) return No("The answer is not complete.");
-
-        if (!IsFor(client, statement.Challenge(), out var problem)) return No(problem);
-        // 32 bytes for the domain, one with flags, four for a counter that most passkeys leave at 0.
-        if (device.Length < 37 || !device.AsSpan(0, 32).SequenceEqual(_domain)) return No("The passkey was used for another domain.");
-        if ((device[32] & (IsPresent | IsVerified)) != (IsPresent | IsVerified)) return No("The device did not check who is there.");
-        if (owner.Verify([.. device, .. SHA256.HashData(client)], signature) != true) return No("The signature is wrong.");
+        if (ProblemOf(owner, statement.Challenge(), answer) is { } problem) return No(problem);
         // Last, so that only a good signature can use up a number.
         return Use(statement.Number, until) ? new OwnerAnswer(owner) : No("This signature was used already.");
+    }
+
+    /// <summary>A list needs no number of this server and does not end, because its own number only goes up. So it can wait for a server that is away.</summary>
+    /// <param name="now">Whose signature counts at the moment.</param>
+    /// <returns>The owner who signed it.</returns>
+    public OwnerAnswer Check(SignedPeople people, IReadOnlyList<OwnerKey> now)
+    {
+        var problem = "No owner that this server knows signed the list.";
+        foreach (var signature in people.Signatures.Take(MostSignatures))
+        {
+            if (now.FirstOrDefault(o => !o.OnlyApproves && o.Id == signature.Answer.Id) is not { } owner) continue;
+            if (ProblemOf(owner, people.List.Challenge(signature.Number), signature.Answer) is not { } wrong) return new OwnerAnswer(owner);
+            problem = wrong;
+        }
+
+        return No(problem);
+    }
+
+    /// <returns>Why the owner did not sign exactly this, on the one page and with a look at who is there. Null when all is well.</returns>
+    private string? ProblemOf(OwnerKey owner, byte[] challenge, OwnerSignature answer)
+    {
+        if (Decode(answer.ClientData) is not { } client || Decode(answer.AuthenticatorData) is not { } device || Decode(answer.Signature) is not { } signature) return "The answer is not complete.";
+        if (!IsFor(client, challenge, out var problem)) return problem;
+        // 32 bytes for the domain, one with flags, four for a counter that most passkeys leave at 0.
+        if (device.Length < 37 || !device.AsSpan(0, 32).SequenceEqual(_domain)) return "The passkey was used for another domain.";
+        if ((device[32] & (IsPresent | IsVerified)) != (IsPresent | IsVerified)) return "The device did not check who is there.";
+        return owner.Verify([.. device, .. SHA256.HashData(client)], signature) == true ? null : "The signature is wrong.";
     }
 
     private static OwnerAnswer No(string problem) => new(null, problem);

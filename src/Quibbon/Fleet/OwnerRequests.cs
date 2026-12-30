@@ -35,7 +35,9 @@ public static class OwnerRequests
     {
         ServerOperation.Summary or ServerOperation.State or ServerOperation.Incident or ServerOperation.Check or ServerOperation.SearchMemory or ServerOperation.ExportMemory
             or ServerOperation.Timeline or ServerOperation.Trends or ServerOperation.Week or ServerOperation.AttackDay or ServerOperation.LookAround or ServerOperation.Plan
-            or ServerOperation.NextQuestion or ServerOperation.Answer => Need.Nothing,
+            or ServerOperation.NextQuestion or ServerOperation.Answer
+            // A new list has its own signature in it.
+            or ServerOperation.People => Need.Nothing,
         ServerOperation.CleanMemory when request.Name == LocalServer.Trial => Need.Nothing,
         ServerOperation.Ask or ServerOperation.Say or ServerOperation.AddNote or ServerOperation.RunAutomation or ServerOperation.Hide => Need.Harmless,
         // Also only trying a change: the server visits the addresses in it, which a hub could use to look around in the network of the server.

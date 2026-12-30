@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Quibbon.Incidents;
 using Quibbon.Owners;
 
 namespace Quibbon.Fleet;
@@ -102,12 +104,13 @@ public sealed class FleetLink(FleetSettings settings, Identity me, LocalServer s
             var need = OwnerRequests.Of(request);
             if (need == Need.Refused || owners is null) return new ServerResponse(403, Message: "This server does not do this for a hub. Use its own dashboard.");
             if (server.RefusalForHub(request) is not null) return new ServerResponse(403, Message: "A command that is not one of the listed actions can only be approved on the server's own dashboard or in its own Telegram chat.");
+            if (request.Operation == ServerOperation.People) return await AnswerPeopleAsync(request, cancellation);
             if (need != Need.Owner) return await CallAsync(request, $"the hub ({Text.OneLine(request.By, 40)})", cancellation);
             if (await server.DescribeAsync(request, cancellation) is not { } text) return ServerResponse.NotFound;
 
             var statement = new Statement(me.Id, Environment.MachineName, request.Number, OwnerRequests.SubjectOf(request), request.Operation == ServerOperation.Decline ? "decline" : "approve", text);
             if (request.Signature is not { } signature)
-                return ServerResponse.Of(new ToSign(statement.Server, statement.Machine, await owners.AskAsync(cancellation), statement.Subject, statement.Choice, text, [.. OwnerKey.AllOf(settings).Where(o => o.MaySign(statement.Subject)).Select(o => o.Id)]))
+                return ServerResponse.Of(new ToSign(statement.Server, statement.Machine, await owners.AskAsync(cancellation), statement.Subject, statement.Choice, text, [.. (await owners.PeopleAsync(cancellation)).Keys.Where(o => o.MaySign(statement.Subject)).Select(o => o.Id)]))
                     with { Status = ServerResponse.NeedsSignature, Message = "An owner of this server has to sign this." };
             string owner;
             try
@@ -133,6 +136,23 @@ public sealed class FleetLink(FleetSettings settings, Identity me, LocalServer s
         catch (Exception e) when (e is not OperationCanceledException)
         {
             return Failed(e);
+        }
+    }
+
+    /// <summary>The side with the rights checks the list. This only passes it on.</summary>
+    private async Task<ServerResponse> AnswerPeopleAsync(ServerRequest request, CancellationToken cancellation)
+    {
+        if (request.Text.Length == 0) return ServerResponse.Of(new PeopleAnswer((await owners!.PeopleAsync(cancellation)).Version));
+        try
+        {
+            var version = await owners!.ChangePeopleAsync(JsonSerializer.Deserialize<SignedPeople>(request.Text, IncidentStore.Json) ?? throw new JsonException("It is empty."), cancellation);
+            logger.LogInformation("List {Version} of the people who may sign counts from now on", version);
+            return ServerResponse.Of(new PeopleAnswer(version));
+        }
+        catch (Exception e) when (e is RejectedException or JsonException)
+        {
+            logger.LogWarning("The hub sent a list of people that does not count: {Problem}", e.Message);
+            return new ServerResponse(403, Message: e is RejectedException ? e.Message : "The list of people cannot be read.");
         }
     }
 

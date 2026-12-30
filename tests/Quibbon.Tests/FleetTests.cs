@@ -30,7 +30,7 @@ public partial class FleetTests
     private AiKeys? _keys;
 
     [SetUp]
-    public void SetUp() => (_folder, _running, _accounts, _clients, _use, _keys, _clock.Now) = (new TempFolder(), [], null, null, null, null, new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
+    public void SetUp() => (_folder, _running, _accounts, _clients, _use, _keys, _lists, _care, _approvals, _clock.Now) = (new TempFolder(), [], null, null, null, null, null, null, "", new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
 
     [TearDown]
     public async Task TearDown()
@@ -100,10 +100,11 @@ public partial class FleetTests
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders().AddProvider(new Logged(_logged)).SetMinimumLevel(LogLevel.Debug);
-        builder.Services.AddSingleton(hub).AddSingleton(Clients).AddSingleton(Use).AddSingleton(Keys).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
+        builder.Services.AddSingleton(hub).AddSingleton(Clients).AddSingleton(Use).AddSingleton(Keys).AddSingleton(local).AddSingleton(lead).AddSingleton(Key("hub")).AddSingleton(new HubSettings { Enabled = true, AcceptCalls = true }).AddSingleton(new Settings { Terminal = { Enabled = terminals is not null, Account = "ops" } })
             .AddSingleton(new StatusPages(Path.Combine(_folder.Path, "status.json"), (_, _) => true, () => [("web1", "shop-intern")], _clock, NullLogger<StatusPages>.Instance))
             .AddSingleton(new Rollout(hub, Path.Combine(_folder.Path, "rollout.json"), [], _clock, NullLogger<Rollout>.Instance));
         if (terminals is not null) builder.Services.AddSingleton(terminals);
+        if (_approvals.Length > 0) builder.Services.AddSingleton(Lists).AddSingleton(new ServerCodes(_clock)).AddSingleton(CareFor(hub));
         builder.Services.AddSingleton<IAnnouncer>(_announced).AddSingleton(new AuditLog(Path.Combine(_folder.Path, "requests.jsonl"), _clock));
         builder.Services.AddSingleton(new Weekly(local, hub, true, Path.Combine(_folder.Path, "weekly.json"), [], _clock, NullLogger<Weekly>.Instance));
         DashboardAuth.AddTo(builder.Services, Key("hub").Id, DashboardToken, Accounts);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, inGroups, isGrouped, isPhone, link, openProblems, product } from '../lib/app.svelte.ts';
+  import { app, inGroups, isEntrance, isGrouped, isPhone, link, openProblems, product } from '../lib/app.svelte.ts';
   import { open } from '../lib/talk.svelte.ts';
   import { count, health, labelOf, percent, size, speed, waits } from '../lib/text.ts';
   import type { Card } from '../lib/types.ts';
@@ -15,6 +15,7 @@
   import Websites from '../parts/Websites.svelte';
   import LatestChanges from '../parts/LatestChanges.svelte';
   import AddServer from '../dialogs/AddServer.svelte';
+  import AddOwnServer from '../dialogs/AddOwnServer.svelte';
   import Groups from '../dialogs/Groups.svelte';
 
   const servers = $derived(app.fleet.servers), connected = $derived(servers.filter(s => s.online).length);
@@ -26,14 +27,16 @@
   let group = $state('');
   const shown = $derived(inGroups().filter(([name]) => group === '' || name === group || (group === '-' && name === '')).flatMap(([, list]) => list));
   const hasEnded = $derived(app.me?.access?.hasEnded === true);
+  const isOwner = $derived(isEntrance && app.me?.isOwner === true && !hasEnded);
   const notes = (s: Card) => [s.updateNotice, s.online && !app.isClient && s.version && s.version !== app.version ? `version ${s.version}, the hub has ${app.version}` : null].filter(Boolean);
 </script>
 {#if !isPhone}
   <div class="head"><div><h1>Overview</h1>{#if !hasEnded}<p class="about">{connected} of {count(servers.length, 'server')} connected, {app.say(waiting.length === 0 ? 'nothing needs you' : waiting.length === 1 ? '1 problem needs you' : `${waiting.length} problems need you`)}</p>{/if}</div>
-    {#if app.isAdmin}<div class="row"><button type="button" onclick={() => open(Groups)}>{isGrouped() ? 'Change groups' : 'Put servers in groups'}</button><button type="button" onclick={() => open(AddServer)}><Icon name="plus" />Add a server</button></div>{/if}</div>
+    {#if app.isAdmin}<div class="row"><button type="button" onclick={() => open(Groups)}>{isGrouped() ? 'Change groups' : 'Put servers in groups'}</button><button type="button" onclick={() => open(AddServer)}><Icon name="plus" />Add a server</button></div>{:else if isOwner}<button type="button" onclick={() => open(AddOwnServer)}><Icon name="plus" />Add a server</button>{/if}</div>
 {:else}<h1 class="unseen">Servers</h1>{/if}
-{#if hasEnded}<MyAccess />{:else if app.isClient && servers.length === 0}<section class="card"><div class="body"><p>There are no servers for you here yet.</p><p class="quiet">Whoever runs this {product} adds them. They appear here by themselves.</p></div></section>{/if}
+{#if hasEnded}<MyAccess />{:else if app.isClient && servers.length === 0}<section class="card"><div class="body"><p>There are no servers for you here yet.</p><p class="quiet">{isOwner ? 'Choose "Add a server" to add your first one. It takes one command on the server.' : `Whoever runs this ${product} adds them. They appear here by themselves.`}</p></div></section>{/if}
 {#if !hasEnded}
+{#if app.me?.mustSign && isOwner}<p class="card body">The people of your organisation have changed, and your servers do not know that yet. <a class="text" href={link('fleet', 'people')}>Look at the list and sign it</a></p>{/if}
 <Urgent list={waiting} />
 {#if !isPhone}
   <section class="card figures" aria-label="In short">

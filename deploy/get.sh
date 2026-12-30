@@ -5,6 +5,7 @@
 #   --yes            asks nothing and sets no LLM
 #   --hub ID         also lets the hub with this id look at this server; its dashboard shows the id under "Add a server"
 #   --manage         with --hub: the hub may also approve actions
+#   --owner LINE [--list NUMBER] [--act] [--link LINK]    with --hub: as the approval page writes it, for a server that belongs to its owner
 # QUIBBON_TOKEN is a GitHub token that may read the repository. It is only needed while the repository is private.
 # QUIBBON_FROM is another place that has the files of a release, such as a server of your own.
 set -eu

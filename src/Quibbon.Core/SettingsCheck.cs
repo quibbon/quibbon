@@ -138,6 +138,7 @@ public static class SettingsCheck
     private static void CheckOwners(FleetSettings fleet, Action<bool, string> require)
     {
         require(IsPage(fleet.ApprovalPage), "fleet.approvalPage must be an https address.");
+        require(fleet.FirstList >= 0, "fleet.firstList must be 0 or more.");
         if (!fleet.NeedsOwner) return;
         var owners = fleet.Owners.Select(o => OwnerKey.Parse(o ?? "")).ToList();
         var approvers = fleet.Approvers.Select(o => OwnerKey.Parse(o ?? "")).ToList();

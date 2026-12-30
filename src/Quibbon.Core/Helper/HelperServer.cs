@@ -164,6 +164,11 @@ public sealed class HelperServer(Settings settings, ProbeCatalog probes, Harness
                     return new HelperResponse { Succeeded = true, Text = await owners.AskAsync(cancellation) };
                 case HelperOperation.CheckOwner when owners is not null && request is { Statement: { } statement, Signature: { } signature }:
                     return new HelperResponse { Succeeded = true, Text = await owners.CheckAsync(statement, signature, cancellation) };
+                case HelperOperation.People when owners is not null:
+                    return new HelperResponse { Succeeded = true, People = await owners.PeopleAsync(cancellation) };
+                case HelperOperation.ChangePeople when owners is not null && request.People is { } people:
+                    await owners.ChangePeopleAsync(people, cancellation);
+                    return new HelperResponse { Succeeded = true, People = await owners.PeopleAsync(cancellation) };
                 default:
                     return new HelperResponse(Refused: "There is no such operation.");
             }

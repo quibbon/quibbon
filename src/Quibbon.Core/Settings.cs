@@ -216,6 +216,10 @@ public sealed class FleetSettings
     /// <summary>The same for people who may only approve and decline fixes, block or unblock an address, and take changes back.</summary>
     public List<string> Approvers { get; set; } = [];
 
+    /// <summary>The lowest number of a signed list of people that this server takes. The approval page writes it into the command, so that a hub cannot begin with an old list
+    /// on which somebody still is who was removed.</summary>
+    public int FirstList { get; set; }
+
     /// <summary>The only page where a signature for this server may be made. Its host must not be the one of the hub. The passkeys are those of the domain above it.</summary>
     public string ApprovalPage { get; set; } = "https://approve.quibbon.com";
 

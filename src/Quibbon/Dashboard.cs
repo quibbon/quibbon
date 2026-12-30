@@ -240,7 +240,7 @@ public static class Dashboard
 
     /// <summary>The groups are notes of the team, so clients do not see them.</summary>
     private static List<object> Cards(IServiceProvider services, Hub hub, HttpContext context) =>
-        [.. Reach.Members(services, hub, context.User).Select(m => Card(m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name), Reach.IsClient(context.User) ? null : services.GetService<ClientBook>()?.Find(hub.ClientOf(m.Name))))];
+        [.. Reach.Members(services, hub, context.User).Select(m => Card(Reach.IsClient(context.User) ? hub.LabelOf(m.Name) : m.Name, m.IsOnline, m.LastSeen, m.IsManaged, Reach.IsClient(context.User) && m.Summary is { } summary ? summary with { Tokens = null } : m.Summary, m.Problem, m.Outside, Reach.IsClient(context.User) ? "" : hub.GroupOf(m.Name), Reach.IsClient(context.User) ? null : services.GetService<ClientBook>()?.Find(hub.ClientOf(m.Name))))];
 
     internal static IResult Answer(ServerResponse response) => response.Json.Length > 0 ? TypedResults.Content(response.Json, "application/json", Encoding.UTF8, response.Status)
         : response.Message.Length > 0 ? TypedResults.Json(new { response.Message }, IncidentStore.Json, statusCode: response.Status)
@@ -297,9 +297,9 @@ public static class Dashboard
         api.MapPost("/hub/servers", IResult (NewServer added) => hub.Add(added.Name, added.Line) is { } message ? TypedResults.Conflict(new { message }) : TypedResults.NoContent());
         api.MapPost("/hub/servers/{name}/remove", IResult (string name, HttpContext context) =>
         {
-            var client = hub.ClientOf(name);
+            var (client, label) = (hub.ClientOf(name), hub.LabelOf(name));
             if (!hub.Remove(name)) return TypedResults.NotFound();
-            AccountPages.LogRemoved(context, client, name);
+            AccountPages.LogRemoved(context, client, label);
             return TypedResults.NoContent();
         });
         api.MapPost("/hub/servers/{name}/group", IResult (string name, Message group) => hub.SetGroup(name, group.Text ?? "") ? TypedResults.NoContent() : TypedResults.NotFound());

@@ -26,7 +26,7 @@ export type UpdateStep = 'waiting' | 'installing' | 'watching' | 'done' | 'faile
 export interface UpdateRun { startedAt: string; finishedAt?: string | null; isStopping?: boolean; servers: { name: string; step: UpdateStep; text?: string }[] }
 export type Role = 'viewer' | 'operator' | 'administrator';
 /** Who is signed in. Without an account it is whoever has the token, or a phone. */
-export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null; mayApprove?: boolean; isOwner?: boolean; approvalPage?: string | null }
+export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null; mayApprove?: boolean; isOwner?: boolean; mustSign?: boolean; approvalPage?: string | null }
 /** Something that happened with a client. by is empty for somebody of a client when it was the team. */
 export interface LogEntry { at: string; by: string; what: string; isTeam: boolean; server: string; detail: string; isForTeam: boolean }
 /** For somebody of a client whose access has a last day. ask: whom to ask, if somebody wrote it down. */

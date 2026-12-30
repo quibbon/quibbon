@@ -32,14 +32,17 @@ public class PasskeyQuestions<TUser> : IDisposable where TUser : class
     private readonly Dictionary<string, DateTimeOffset> _used = [];
 
     /// <param name="url">The one address where these passkeys are good.</param>
-    public PasskeyQuestions(PasskeyStore<TUser> store, Uri url, TimeProvider clock)
+    /// <param name="domain">For which they are made, if not only for that address. Then other pages below it can ask for them too.</param>
+    public PasskeyQuestions(PasskeyStore<TUser> store, Uri url, TimeProvider clock, string? domain = null)
     {
         _clock = clock;
         _users = new UserManager<TUser>(store, Options.Create(new IdentityOptions()), new PasswordHasher<TUser>(), [], [], new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!, NullLogger<UserManager<TUser>>.Instance);
         var origin = url.GetLeftPart(UriPartial.Authority);
         _handler = new PasskeyHandler<TUser>(_users, Options.Create(new IdentityPasskeyOptions
         {
-            ServerDomain = url.Host,
+            ServerDomain = domain ?? url.Host,
+            // The servers of owners check signatures themselves, and know these two.
+            IsAllowedAlgorithm = a => a is PasskeyKey.Es256 or PasskeyKey.Rs256,
             // The device must check the face, the finger or the code of its screen lock each time.
             UserVerificationRequirement = "required",
             ResidentKeyRequirement = "required",

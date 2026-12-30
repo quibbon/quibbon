@@ -76,7 +76,15 @@ internal static class AccountPages
 
     /// <summary>Who is signed in, for the page.</summary>
     public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null, Access = AccessFor(context), MayApprove = context.RequestServices.GetService<ClientDecisions>()?.May(context) == true,
-        IsOwner = context.RequestServices.GetService<ClientOrders>()?.IsOwner(context) == true, ApprovalPage = Reach.IsClient(context.User) ? context.RequestServices.GetService<Settings>()?.ClientAccess.ApprovalPage.TrimEnd('/') : null };
+        IsOwner = context.RequestServices.GetService<ClientOrders>()?.IsOwner(context) == true, MustSign = MustSign(context), ApprovalPage = Reach.IsClient(context.User) ? context.RequestServices.GetService<Settings>()?.ClientAccess.ApprovalPage.TrimEnd('/') : null };
+
+    /// <summary>Whether the servers of this owner do not know yet who may approve. While none of them would ask, there is no hurry.</summary>
+    private static bool MustSign(HttpContext context)
+    {
+        if (context.RequestServices.GetService<ClientOrders>()?.IsOwner(context) != true || context.RequestServices.GetService<PeopleBook>() is not { } lists || Reach.ClientOf(context.User) is not { } client) return false;
+        var last = lists.Latest(client)?.List;
+        return lists.ToSign(client) is { } list && list != last && (last is not null || context.RequestServices.GetService<Hub>()?.MembersOf(client).Any(m => m.NeedsOwner) == true);
+    }
 
     private static Client? ClientOf(HttpContext context) => Reach.ClientOf(context.User) is { } id ? context.RequestServices.GetService<ClientBook>()?.Find(id) : null;
 
@@ -242,6 +250,7 @@ internal static class AccountPages
             if (clients.Remove(id) is not { } client) return TypedResults.NotFound();
             context.RequestServices.GetService<ClientUse>()?.Forget(id);
             context.RequestServices.GetService<AiKeys>()?.Remove(id);
+            context.RequestServices.GetService<PeopleBook>()?.Forget(id);
             Log(context.RequestServices)?.Forget(id);
             Record(context.RequestServices, "client_removed", new { client.Id, client.Name, by = context.User.Identity!.Name });
             return TypedResults.NoContent();
@@ -290,12 +299,12 @@ internal static class AccountPages
         api.MapPost("/hub/servers/{name}/client", IResult (string name, NewOwner wanted, HttpContext context) => Try(() =>
         {
             var client = wanted.Client is { Length: > 0 } id ? clients.Find(id) ?? throw new RejectedException("This client is not there any more.") : null;
-            var before = clients.Find(hub.ClientOf(name));
+            var (before, label) = (clients.Find(hub.ClientOf(name)), hub.LabelOf(name));
             if (!hub.SetClient(name, client)) return TypedResults.NotFound();
             if (client == before) return TypedResults.NoContent();
             var by = context.User.Identity!.Name!;
             Record(context.RequestServices, "server_client", new { server = name, client = client?.Name ?? "", id = client?.Id ?? "", by });
-            if (before is not null) LogTeam(context, before.Id, $"took the server {name} away", name);
+            if (before is not null) LogTeam(context, before.Id, $"took the server {label} away", label);
             if (client is not null) LogTeam(context, client.Id, $"added the server {name}", name);
             Tell(context.RequestServices, $"{Who(by)} {(client is null ? $"took {name} away from the client {before?.Name}" : $"gave {name} to the client {client.Name}, whose people see it now")}.");
             return TypedResults.NoContent();

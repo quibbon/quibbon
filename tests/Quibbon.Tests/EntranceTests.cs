@@ -26,7 +26,7 @@ public partial class FleetTests
     {
         var care = await OpenForClientsAsync();
         using var mia = await JoinAsync(care, "mia", care.Miller);
-        using var keys = new ClientKeys(Accounts, new ClientPeople(Accounts, Clients), new Uri(care.Settings.ClientAccess.Url), _clock);
+        using var keys = new ClientKeys(Accounts, new ClientPeople(Accounts, Clients), new Uri(care.Settings.ClientAccess.Url), new Uri(TestPasskey.Page), _clock);
         var context = new DefaultHttpContext();
         async Task<HttpResponseMessage> AsAnswer(PasskeyQuestion question) => new(HttpStatusCode.OK) { Content = JsonContent.Create(question, options: System.Text.Json.JsonSerializerOptions.Web) };
 
@@ -47,7 +47,7 @@ public partial class FleetTests
         var second = await keys.AskAsync("sign in", null, context);
         signed = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(await mia.SignAsync(await AsAnswer(second))))!;
         (ticket, credential) = ((string)signed["ticket"]!, (string)signed["credential"]!);
-        using var others = new ClientKeys(Accounts, new ClientPeople(Accounts, Clients), new Uri(care.Settings.ClientAccess.Url), _clock);
+        using var others = new ClientKeys(Accounts, new ClientPeople(Accounts, Clients), new Uri(care.Settings.ClientAccess.Url), new Uri(TestPasskey.Page), _clock);
         Assert.That(await others.CheckAsync("sign in", ticket, credential, context), Is.Null);
         for (var i = 0; i < ticket.Length; i += 7) Assert.That(await keys.CheckAsync("sign in", $"{ticket[..i]}{(ticket[i] == 'A' ? 'B' : 'A')}{ticket[(i + 1)..]}", credential, context), Is.Null);
         foreach (var bad in new[] { "", "A", "====", new string('A', 100_000), ticket[..20], ticket + "AAAA" }) Assert.That(await keys.CheckAsync("sign in", bad, credential, context), Is.Null);
@@ -203,7 +203,7 @@ public partial class FleetTests
     {
         var care = await OpenForClientsAsync();
         using var mia = await JoinAsync(care, "mia", care.Miller);
-        using var keys = new ClientKeys(Accounts, new ClientPeople(Accounts, Clients), new Uri(care.Settings.ClientAccess.Url), _clock);
+        using var keys = new ClientKeys(Accounts, new ClientPeople(Accounts, Clients), new Uri(care.Settings.ClientAccess.Url), new Uri(TestPasskey.Page), _clock);
         var context = new DefaultHttpContext();
         var seed = Environment.TickCount;
         var random = new Random(seed);
