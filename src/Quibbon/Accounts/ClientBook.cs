@@ -21,6 +21,9 @@ public sealed record Client(string Id, string Name)
     /// <summary>Until when the team may look into its servers, on a hub for customers. An owner of the client decides it.</summary>
     public DateTimeOffset? TeamLooksUntil { get; init; }
 
+    /// <summary>On a hub for customers: it had an owner with a passkey once. From then on, the team lets nobody in there, also not when all its people are gone.</summary>
+    public bool IsOwned { get; init; }
+
     /// <summary>What an administrator granted on top, for one month.</summary>
     public AiExtra? Extra { get; init; }
 
@@ -99,6 +102,9 @@ public sealed class ClientBook(string path, TimeProvider clock)
     public bool HasAccess(string id) => Find(id) is { } client && (client.LastDay is not { } last || Today <= last);
 
     public bool LetsTeamLook(string id) => Find(id)?.TeamLooksUntil > clock.GetUtcNow();
+
+    /// <summary>See <see cref="Client.IsOwned"/>.</summary>
+    public void Own(string id) => Change(id, c => c with { IsOwned = true });
 
     /// <param name="days">From now on. 0: not any more.</param>
     /// <returns>Null when there is no such client.</returns>

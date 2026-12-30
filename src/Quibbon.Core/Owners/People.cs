@@ -12,6 +12,10 @@ namespace Quibbon.Owners;
 public sealed record PeopleList(string Team, int Version, string Text)
 {
     public const int MostKeys = 200;
+
+    /// <summary>A list may be so much newer than the one before. Otherwise a single signature could use up all numbers, and nobody could be removed any more.</summary>
+    public const int MostAhead = 10_000;
+
     private const int LongestText = 200_000, LongestTeam = 64;
     private const string Kind = "quibbon-people-1", Owner = "owner", Approver = "approver";
 

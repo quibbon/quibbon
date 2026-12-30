@@ -38,6 +38,9 @@ public sealed class OwnerDesk : IOwners
     private readonly string _path, _begin;
     private readonly int _first;
     private readonly bool _isUsed;
+
+    /// <summary>The last list from before the command was run again. An older one of the same client does not count any more, whatever number the command has.</summary>
+    private readonly PeopleList? _before;
     private readonly Lock _lock = new();
     private PeopleNow _now;
     private string _team = "";
@@ -49,7 +52,12 @@ public sealed class OwnerDesk : IOwners
         (_path, _audit, _first, _isUsed) = (path, audit, fleet.FirstList, fleet.NeedsOwner);
         _begin = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { fleet.Hub, fleet.Owners, fleet.Approvers, fleet.ApprovalPage, fleet.FirstList })));
         _now = new PeopleNow(0, OwnerKey.AllOf(fleet));
-        if (_isUsed && OwnFile.Read<Kept>(path) is { List: { } list } kept && kept.Begin == _begin && list.Read() is { } keys) (_now, _team) = (new PeopleNow(list.Version, keys), list.Team);
+        if (_isUsed && OwnFile.Read<Kept>(path) is { List: { } list } kept)
+        {
+            if (kept.Begin == _begin && list.Read() is { } keys) (_now, _team) = (new PeopleNow(list.Version, keys), list.Team);
+            else _before = list;
+        }
+
         _check = new OwnerCheck(page, DomainOf(page), () => Now.Keys, clock);
     }
 
@@ -70,7 +78,8 @@ public sealed class OwnerDesk : IOwners
         lock (_lock)
         {
             // The same list again, after an answer that got lost.
-            if (list.Version <= _now.Version || list.Version < _first) throw new RejectedException($"This server has a newer list of people than number {list.Version}.");
+            if (list.Version <= _now.Version || list.Version < _first || (list.Team == _before?.Team && list.Version < _before.Version)) throw new RejectedException($"This server has a newer list of people than number {list.Version}.");
+            if (list.Version - Math.Max(_now.Version, Math.Max(_first, _before?.Version ?? 0)) > PeopleList.MostAhead) throw new RejectedException("The number of this list is far too high.");
             if (_team.Length > 0 && list.Team != _team) throw new RejectedException("This list of people is for the servers of somebody else.");
             var answer = _check.Check(people, _now.Keys);
             if (answer.Owner is not { } owner) throw new RejectedException(answer.Problem);

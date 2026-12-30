@@ -17,7 +17,7 @@ namespace Quibbon.Accounts;
 public sealed class PeopleBook(string path, AccountBook book, Uri page, TimeProvider clock)
 {
     /// <summary>Enough for years, and a server can always be joined again.</summary>
-    private const int MostLists = 500, MostSignatures = 20, HighestVersion = 1_000_000;
+    private const int MostLists = 500, MostSignatures = 20, MostMissing = 1000;
 
     private readonly Lock _lock = new();
     private readonly Dictionary<string, List<SignedPeople>> _lists = OwnFile.Read<Dictionary<string, List<SignedPeople>>>(path) ?? [];
@@ -25,6 +25,11 @@ public sealed class PeopleBook(string path, AccountBook book, Uri page, TimeProv
     private readonly OwnerCheck _check = new(page, OwnerDesk.DomainOf(page), () => [], clock);
 
     public static string FileIn(string data) => Path.Combine(data, "client-people.json");
+
+    internal int HighestOf(string client)
+    {
+        lock (_lock) return Math.Max(Latest(client)?.List.Version ?? 0, _seen.GetValueOrDefault(client));
+    }
 
     public SignedPeople? Latest(string client)
     {
@@ -37,11 +42,11 @@ public sealed class PeopleBook(string path, AccountBook book, Uri page, TimeProv
         lock (_lock) return [.. (_lists.GetValueOrDefault(client) ?? []).Where(l => l.List.Version > version)];
     }
 
-    /// <summary>A server has this list. When the hub is back from an old backup, the next one still gets a higher number.</summary>
+    /// <summary>A server has this list. When the hub is back from an old backup, the next one still gets a higher number. A server that says something impossible is not believed, because the other servers would refuse a number that is far too high.</summary>
     public void Saw(string client, int version)
     {
         lock (_lock)
-            if (version <= HighestVersion && version > _seen.GetValueOrDefault(client)) _seen[client] = version;
+            if (version <= (Latest(client)?.List.Version ?? 0) + MostMissing && version > _seen.GetValueOrDefault(client)) _seen[client] = version;
     }
 
     /// <summary>The list as the accounts are now, for an owner to sign.</summary>

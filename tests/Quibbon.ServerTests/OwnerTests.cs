@@ -113,6 +113,12 @@ public class OwnerTests
                 update-ca-certificates >/dev/null 2>&1
                 echo '127.0.0.1 app.example.test' >>/etc/hosts
                 cat >{{Site}} <<'END'
+                log_format asked escape=none '$request_body';
+                server {
+                    listen 127.0.0.1:8444;
+                    default_type application/json;
+                    return 200 '{"name":"web1"}';
+                }
                 server {
                     listen 127.0.0.1:8443 ssl;
                     server_name app.example.test;
@@ -121,7 +127,8 @@ public class OwnerTests
                     default_type application/json;
                     location = /api/client/server {
                         if ($http_origin != "https://app.example.test:8443") { return 400 '{}'; }
-                        return 200 '{"name":"web1"}';
+                        access_log /root/asked.log asked;
+                        proxy_pass http://127.0.0.1:8444;
                     }
                 }
                 END
@@ -132,6 +139,7 @@ public class OwnerTests
             var code = new string('a', 32);
             string Command(string port) => $"quibbon join-hub {hub.Id} --owner '{anna.Line}' --list 3 --act --link 'https://app.example.test:{port}/#server/{code}' 2>&1 && echo fine || echo failed";
             Assert.That(await ShellAsync(Command("8443")), Does.Contain("What they approve is really done").And.Contain("added as web1").And.EndsWith("fine"));
+            Assert.That(await ShellAsync("cat /root/asked.log"), Does.Contain($"\"owners\":[\"{anna.Line.Split('=')[1].Split('.')[0]}\"]"), "the page adds it only to the client of this owner");
             Assert.That(await ShellAsync($"grep -c '\"firstList\": 3' {Fleet}; grep -oE '\"dryRun\": *[a-z]+' {Settings}; systemctl is-active quibbon"), Is.EqualTo("1\n\"dryRun\": false\nactive"));
             Assert.That(await ShellAsync($"stat -c '%U %G %a' {Settings} /root/quibbon.json | uniq | wc -l"), Is.EqualTo("1"), "the rights of the settings stay");
             // The installer takes the same, also when Quibbon is there already.
@@ -143,7 +151,7 @@ public class OwnerTests
         }
         finally
         {
-            await ShellAsync($"rm -f {Site} /root/app.key /usr/local/share/ca-certificates/app-example.crt; update-ca-certificates --fresh >/dev/null 2>&1; grep -v app.example.test /etc/hosts >/root/hosts; cat /root/hosts >/etc/hosts; systemctl reload nginx; cat /root/quibbon.json >{Settings}; if [ -f /root/fleet.json ]; then cat /root/fleet.json >{Fleet}; quibbon restart; else quibbon leave-hub; fi");
+            await ShellAsync($"rm -f {Site} /root/asked.log /root/app.key /usr/local/share/ca-certificates/app-example.crt; update-ca-certificates --fresh >/dev/null 2>&1; grep -v app.example.test /etc/hosts >/root/hosts; cat /root/hosts >/etc/hosts; systemctl reload nginx; cat /root/quibbon.json >{Settings}; if [ -f /root/fleet.json ]; then cat /root/fleet.json >{Fleet}; quibbon restart; else quibbon leave-hub; fi");
             await KnownAsync();
             Directory.Delete(folder, recursive: true);
         }

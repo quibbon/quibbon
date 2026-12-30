@@ -28,7 +28,8 @@ public sealed partial class ClientApp
     /// <param name="Again">The server is there already. The command is run once more, for example with a new passkey.</param>
     private sealed record WantedServer(string? Name, bool Again);
 
-    private sealed record NewcomerServer(string? Code, string? Id);
+    /// <param name="Owners">The ids of the passkeys that it trusts.</param>
+    private sealed record NewcomerServer(string? Code, string? Id, IReadOnlyList<string?>? Owners);
 
     private PeopleBook? Lists => Main.GetService<PeopleBook>();
     private Hub? Servers => Main.GetService<Hub>();
@@ -199,6 +200,8 @@ public sealed partial class ClientApp
         string? Add(ServerCodes.Open open)
         {
             if (clients.Find(open.Client) is not { } client || !clients.HasAccess(client.Id)) return "The access has ended, so no server can be added.";
+            // Somebody else could have put their code into a link to the approval page, and would see this server then.
+            if (!book.Of(client.Id).Where(a => a.IsOwner).SelectMany(PeopleBook.LinesOf).Any(k => wanted.Owners?.Contains(k.Id) == true)) return "This command does not belong to an owner whom this server trusts. Make a new one under \"Add a server\".";
             if (open.IsAgain) return hub.FindOf(client.Id, open.Label)?.Peer?.Id == id ? null : $"This is not the server {open.Label}. Add it as a new one, or remove {open.Label} first if it was installed anew.";
             var (added, whyNot) = hub.AddFor(client, open.Label, id);
             name = added;
