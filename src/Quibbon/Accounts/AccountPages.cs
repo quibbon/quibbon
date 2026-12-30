@@ -126,7 +126,7 @@ internal static class AccountPages
             Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, Passkeys = a.Passkeys.Count, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id,
                 a.Email, a.MailOn, Browsers = a.Passkeys.Sum(p => p.Devices.Count), a.MayApprove, a.IsOwner, MailProblem = alerts?.ProblemOf(a.Id) ?? "" }),
             // Null when this is no hub.
-            Clients = clients?.All.Select(c => Describe(c, hub!, services.GetService<ClientUse>(), services.GetService<AiKeys>())),
+            Clients = clients?.All.ToList().Select(c => Describe(IsOwned(c.Id) ? c with { IsOwned = true } : c, hub!, services.GetService<ClientUse>(), services.GetService<AiKeys>())),
             // Where the people of clients sign in. Empty: on this dashboard.
             Entrance = settings.ClientAccess.Enabled ? settings.ClientAccess.Url.TrimEnd('/') : "",
             // Whether they can get alerts, and by e-mail.

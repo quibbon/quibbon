@@ -108,6 +108,8 @@ public partial class FleetTests
         object Person(string name) => new { name, role = "viewer", client = care.Miller.Id, mayApprove = false };
         Assert.That(await PostAsync(team, "/api/accounts", Person("first")), Is.EqualTo(HttpStatusCode.OK));
         using var mia = await JoinTeamAsync(care, "mia", care.Miller);
+        var seen = System.Text.Json.Nodes.JsonNode.Parse(await team.GetStringAsync("/api/accounts"))!["clients"]!.AsArray();
+        Assert.That(seen.Where(c => (bool)c!["isOwned"]!).Select(c => (string)c!["id"]!), Is.EqualTo(new[] { care.Miller.Id }), "the page offers no new code there, from the start");
         Assert.That(await PostAsync(team, "/api/accounts", Person("spy")), Is.EqualTo(HttpStatusCode.BadRequest));
         var id = Accounts.Of(care.Miller.Id).Single(a => a.Name == "mia").Id;
         Assert.That(await PostAsync(team, $"/api/accounts/{id}/email", new { email = "spy@example.com" }), Is.EqualTo(HttpStatusCode.BadRequest));
