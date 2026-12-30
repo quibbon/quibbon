@@ -60,6 +60,7 @@ async function checkEntrance(browser, wrong, onceAlone) {
       await page.evaluate(() => { location.hash = '#join/00112233445566778899aabbccddeeff'; });
       await page.getByText('Hello erik').waitFor();
       if (page.url().includes('join')) say('the code stays in the address');
+      await page.getByText('A password manager may offer to keep the passkey').waitFor();
       await look('link');
       // The same page with the code of another device says whose account it is.
       await page.evaluate(() => { location.hash = '#device/00112233445566778899aabbccddeeff'; });
@@ -98,7 +99,7 @@ async function checkEntrance(browser, wrong, onceAlone) {
       await button(page, 'Confirm').click();
       await page.getByRole('img', { name: 'QR code with the link below' }).waitFor();
       await look('device-code');
-      await page.getByText('iPhone has a passkey of its own now, and is signed in.').waitFor();
+      await page.getByText('Another device is signed in now, with the new passkey Made on iPhone.').waitFor();
       await look('device-added');
       await button(page, 'Remove this device').click();
       await page.getByText('The device is removed and signed out.').waitFor();
@@ -112,12 +113,13 @@ async function checkEntrance(browser, wrong, onceAlone) {
       await look('add');
       await button(page, 'Confirm').click();
       await button(page, 'Create the passkey').waitFor();
+      await page.getByText('A password manager may offer to keep the passkey').waitFor();
       await look('add-confirmed');
       await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/me/passkeys')), button(page, 'Create the passkey').click()]);
       await page.locator('dialog[open]').waitFor({ state: 'detached' });
       await page.getByText('The passkey is added.').waitFor();
       await button(page, 'Remove').click();
-      await page.getByRole('alertdialog', { name: 'Remove Windows PC?' }).waitFor();
+      await page.getByRole('alertdialog', { name: 'Remove Made on Windows PC?' }).waitFor();
       await look('remove');
       // Without the right, the team decides. With it, everything can be read before the passkey is asked for.
       const fix = `${base}/clients#shop/problems/shop/demo-shop`;

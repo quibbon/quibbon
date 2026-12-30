@@ -46,7 +46,7 @@
 </script>
 {#if added}
   <Dialog title="The device is added" {close} {problem} cancelText="Close">
-    <p role="status"><b>{added.name}</b> has a passkey of its own now, and is signed in.</p>
+    <p role="status">Another device is signed in now, with the new passkey <b>{added.name}</b>.</p>
     <p>Was that not your device? Remove it at once, and tell the people who look after your servers.</p>
     <div class="row"><Act run={drop} busy="Waiting for your device…">Remove this device</Act></div>
   </Dialog>

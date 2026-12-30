@@ -251,6 +251,7 @@ Good to know:
 - **More devices.** Under "Your account", "Add another device" shows a QR code after the person confirmed with a passkey they have. The other device scans it and creates a passkey of its own, and the ones from
   before go on working. The code works once, for ten minutes, and ends when the person closes it. "Add a passkey" is for a security key, or for a phone that the browser reaches itself. Each person can have 10
   passkeys, and confirms each change with one of them. You get a message for each device that is added.
+- **A password manager** in the browser may offer to keep a new passkey. Then the passkey works on every device where the person uses that password manager. Otherwise, they choose the device itself.
 - **If somebody loses the device,** choose "Lost passkey" in the menu beside the person. All their passkeys and sign-ins end at once, and you get a new link for them.
 - **A sign-in lasts a day,** also when it is used all the time.
 - **Who had a password before** needs a new link once, with "Forgotten password" in the same menu.

@@ -2,7 +2,7 @@
   // The page to sign in at the address for clients. There is only the passkey, and a link that makes the first one, or one for another device.
   import { noAnswer, product } from '../lib/app.svelte.ts';
   import { entrance, invited, join, signIn } from '../lib/entrance.svelte.ts';
-  import { canSign, deviceName, tooOld, why } from '../lib/passkey.ts';
+  import { canSign, deviceName, keeper, tooOld, why } from '../lib/passkey.ts';
   let person = $state(''), client = $state(''), name = $state(deviceName(navigator.userAgent)), problem = $state(''), isBusy = $state(false);
   // Also when somebody opens another link in the same tab.
   $effect(() => { if (entrance.code) look(); });
@@ -28,7 +28,8 @@
     {#if person}
       <h1>Hello {person}</h1>
       {#if entrance.isDevice}<p>This adds this device to your account{client ? ` for ${client}` : ''}. Go on only if you made the code yourself.</p>{/if}
-      <p class="quiet">Create a passkey for this page. Your device keeps it, and from then on your face, finger or screen lock signs you in. There is no password.</p>
+      <p class="quiet">Create a passkey for this page. From then on, your face, finger or screen lock signs you in. There is no password.</p>
+      <p class="quiet">{keeper}</p>
       <label for="passkey-name">Name of the passkey</label>
       <input id="passkey-name" maxlength="40" required autocomplete="off" bind:value={name}>
       <p class="quiet">So that you know later which one it is.</p>

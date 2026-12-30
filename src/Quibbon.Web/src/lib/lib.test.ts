@@ -24,9 +24,9 @@ test('a silent problem does not wait for a person', () => {
   assert.equal(stateOf({ ...problem, state: 'resolved', isIgnored: true }), 'Ignored');
 });
 
-test('a passkey is first called like the device', () => {
+test('a passkey is first called after where it was made', () => {
   assert.deepEqual(['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Mozilla/5.0 (X11; Linux x86_64)', ''].map(deviceName),
-    ['iPhone', 'Android phone', 'Windows PC', 'Mac', 'Linux PC', 'My device']);
+    ['Made on iPhone', 'Made on Android phone', 'Made on Windows PC', 'Made on Mac', 'Made on Linux PC', 'My passkey']);
 });
 
 test('an invitation and the code of a device are two things', () => {
