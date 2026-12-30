@@ -54,8 +54,12 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
     /// <param name="overview">The state of the server at that moment, which saves the LLM its first question.</param>
     public void Apply(RuleChanges changes, RuleEngine rules, string overview = "")
     {
-        foreach (var key in changes.ClosedKeys)
-            if (store.FindOpen(key) is { } gone && Resolve(EndShort(gone), "The problem is gone.") is { } resolved)
+        // A person acted on it after the attacker had left, so no rule closes it any more.
+        var handled = store.All.Where(i => i is { State: IncidentState.Verifying, RuleKey: { } key } && Attack.IsAnsweredKey(key) && !rules.IsOpen(key)).Select(i => i.RuleKey!);
+        foreach (var key in changes.ClosedKeys.Union(handled).ToList())
+            if (Attack.IsAnsweredKey(key) && store.FindOpen(key) is { State: not IncidentState.Verifying } leak)
+                Append(leak.Id, Note(StaysOpen));
+            else if (store.FindOpen(key) is { } gone && Resolve(EndShort(gone), "The problem is gone.") is { } resolved)
             {
                 memory?.Learn(resolved, clock.GetUtcNow());
                 Notify(resolved, "Resolved");
@@ -65,6 +69,12 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
 
         foreach (var problem in changes.Opened)
         {
+            if (Attack.IsAnsweredKey(problem.Key) && store.FindOpen(problem.Key) is { } earlier)
+            {
+                Append(earlier.Id, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details));
+                continue;
+            }
+
             var isBlocked = problem.IsClearAttack && BlocksByItself;
             var known = isBlocked || rulesFirst?.IsOn != false ? problem.Known : null;
             if (IsForRules(problem))
@@ -251,6 +261,9 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
                 : Settle((i with { Proposals = i.Proposals.Select(p => IsOver(p) ? p with { State = ProposalState.Expired } : p).ToImmutableList() })
                     .With(Note("Blocks that were suggested here more than 3 hours ago are no longer offered, because no attack from there is going on."))));
     }
+
+    /// <summary>The attacker is gone, but not what the file told them.</summary>
+    private const string StaysOpen = "Nothing more came from there lately. This stays open until you have looked at the file, because the attacker may have it. If it was harmless, choose \"Ignore\".";
 
     private bool BlocksByItself => autoBlock?.IsOn == true && !harness.DryRun && harness.Available.Any(a => a.Name == BlockAddressAction.ActionName);
 

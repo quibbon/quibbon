@@ -293,7 +293,7 @@ containers, and the files in `diagnostics.logs`. The logs of IIS and the JSON of
 
 An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing.
 When the AI does not suggest it, the alert has a button "Block" with the address, also after the attack. A public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.
-An attacker who was quiet for 3 hours leaves the list of open problems, and is back on it with the next attempt. Blocks that the nightly security review suggested are no longer offered after 3 hours either, unless the attack goes on.
+An attacker who was quiet for 3 hours leaves the list of open problems, and is back on it with the next attempt. Blocks that the nightly security review suggested are no longer offered after 3 hours either, unless the attack goes on. When a website may have given away a secret file, the problem stays open until you block the attacker or ignore it.
 
 **Most attacks need no AI.** When every login from an address failed, and so did every suspicious request to a website, fixed rules explain the attack and suggest whom to block.
 The AI is asked when somebody signed in from the address, when a website answered a request for something like `/.env`, when a website, the CPU or the memory has a problem at

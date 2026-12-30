@@ -364,6 +364,40 @@ public class AttackTests
     }
 
     [Test]
+    public async Task A_file_that_was_given_away_stays_a_problem_until_a_person_looked_at_it()
+    {
+        using var folder = new TempFolder();
+        var clock = new FakeClock { Now = Now };
+        var audit = new AuditLog(Path.Combine(folder.Path, "audit.jsonl"), clock);
+        using var blocks = new BlockList(new IptablesFirewall(new FakeRunner(), () => true), Path.Combine(folder.Path, "blocks.json"), audit, clock);
+        var settings = new Settings();
+        settings.Harness.DryRun = false;
+        var harness = new Harness([new BlockAddressAction(settings.Harness.Firewall, blocks, new NeverBlock([]))], settings.Harness, audit, clock);
+        var store = new IncidentStore(Path.Combine(folder.Path, "incidents.json"));
+        var desk = new IncidentDesk(store, new ProbeCatalog([]), new FirstChecks(settings), harness, new ScriptedModel("""{"step":"diagnosis","check":"none","summary":"x","cause":"x","severity":"high","actions":[]}"""), settings.Llm, [], clock);
+        var engine = new RuleEngine(settings.Monitor, 10);
+        void Round(params Attack[] attacks) => desk.Apply(engine.Evaluate(Snap(attacks)), engine);
+        static Attack Leak(string address) => new(address, "x", "y") { IsAnswered = true, LastAt = Now };
+        Incident Of(string address) => store.All.Single(i => i.RuleKey == $"attack:answered:{address}");
+
+        Round(Leak(Attacker), Leak("198.51.100.1"), new Attack("198.51.100.2", "x", "y") { LastAt = Now });
+        foreach (var incident in store.All) await desk.InvestigateAsync(incident.Id, default);
+        Round();
+        Assert.That(store.All.Single(i => i.RuleKey == "attack:198.51.100.2").State, Is.EqualTo(IncidentState.Resolved));
+        Assert.That(Of(Attacker).State, Is.EqualTo(IncidentState.NeedsYou));
+        Assert.That(Of(Attacker).Entries[^1].Text, Does.Contain("stays open"));
+
+        Round(Leak(Attacker));
+        Assert.That(Of(Attacker).State, Is.EqualTo(IncidentState.NeedsYou), "The same problem, not a second one.");
+        Round();
+
+        Assert.That(desk.Ignore(Of(Attacker).Id, "ale"), Is.True);
+        await desk.BlockAttackerAsync(Of("198.51.100.1").Id, "ale", range: false, default);
+        Round();
+        Assert.That((Of(Attacker).State, Of("198.51.100.1").State), Is.EqualTo((IncidentState.Resolved, IncidentState.Resolved)), "A person dealt with it.");
+    }
+
+    [Test]
     public void Many_attacks_do_not_flood_you_and_an_unreadable_log_changes_nothing()
     {
         var engine = new RuleEngine(new MonitorSettings(), 2);
