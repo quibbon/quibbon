@@ -802,6 +802,10 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
                 Last = store.All.Where(i => i.Automation == a.Name).Select(i => new { i.Id, i.OpenedAt, i.State, i.IsQuiet }).FirstOrDefault(),
             }),
             TimeZone = TimeZoneInfo.Local.Id,
+            // For who writes a task: the LLM can look at nothing else by name.
+            Readable = new { Logs = settings.Diagnostics.Logs.Select(l => l.Name), Services = settings.Monitor.Services.Select(ServiceNames.Plain) },
+            AiProblem = settings.LlmProvider == "none" ? "No AI is set up on this server, so a task in your own words cannot run."
+                : hubModel?.AwaySince is not null ? "This server uses the AI of its hub, which it cannot reach now. Until it can, a task in your own words does not run." : "",
             Alerts = new
             {
                 Topics = AlertSwitches.Topics.Select(t => new { t.Id, t.Title, IsOn = _switches.IsOn(t) }).Append(new { Id = AlertSwitches.AtOnce, Title = AlertSwitches.AtOnceTitle, IsOn = _switches.AttacksAtOnce }),

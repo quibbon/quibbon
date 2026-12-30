@@ -243,6 +243,46 @@ public class IncidentTests
     }
 
     [Test]
+    public async Task A_task_gets_the_report_of_its_last_run_until_its_text_changes()
+    {
+        const string Again = """{"step":"diagnosis","check":"none","summary":"You asked something else.","cause":"","severity":"low","actions":[]}""";
+        var model = new ScriptedModel(AllFine, Again, AllFine, AllFine, AllFine);
+        var desk = Desk(model);
+        async Task<Incident> Run(string task)
+        {
+            var run = desk.Run(new AutomationSettings { Name = "nightly", Task = task })!;
+            await desk.InvestigateAsync(run.Id, default);
+            _clock.Now += TimeSpan.FromDays(1);
+            return _store.Find(run.Id)!;
+        }
+
+        Entry? Last(Incident run) => run.Entries.SingleOrDefault(e => e.Title == Routine.LastReportTitle);
+        var started = _clock.Now;
+        var first = await Run("Look around");
+        Assert.That(Last(first), Is.Null);
+        desk.Say(first.Id, "And now?");
+        await desk.InvestigateAsync(first.Id, default);
+
+        var last = Last(await Run("Look around"));
+        Assert.That(last!.Kind, Is.EqualTo(EntryKind.Check), "it may quote a log, so it is data");
+        Assert.That(last.Text, Does.Contain("Nothing unusual.").And.Contain($"{started.UtcDateTime:yyyy-MM-dd HH:mm} UTC").And.Not.Contain("something else"));
+        Assert.That(model.Requests[^1].Prompt, Does.Contain("Nothing unusual."));
+        Assert.That(Last(await Run("Look at the disk")), Is.Null, "another task");
+        Assert.That(Last(await Run("Look at the disk")), Is.Not.Null);
+    }
+
+    [Test]
+    public async Task What_only_the_last_report_names_is_no_evidence_for_an_action()
+    {
+        var desk = Desk(new ScriptedModel(AllFine.Replace("Nothing unusual.", "Look at 203.0.113.77.", StringComparison.Ordinal), AllFine));
+        var automation = new AutomationSettings { Name = "nightly", Task = "Look around" };
+        foreach (var _ in Enumerable.Range(0, 2)) await desk.InvestigateAsync(desk.Run(automation)!.Id, default);
+        var second = _store.All.First(i => i.Entries.Any(e => e.Title == Routine.LastReportTitle));
+        Assert.That(second.Entries.Any(e => e.Text.Contains("203.0.113.77", StringComparison.Ordinal)), Is.True);
+        Assert.That(IncidentDesk.ContextOf(second).Evidence, Has.None.Contains("203.0.113.77"));
+    }
+
+    [Test]
     public async Task An_automation_acts_by_itself_only_when_allowed_and_never_on_a_follow_up()
     {
         _settings.Modes["restart_service"] = "auto";

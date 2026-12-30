@@ -3,7 +3,7 @@
   import type { Automation } from '../lib/types.ts';
   import Dialog from '../parts/Dialog.svelte';
   /** task: null for a new one. */
-  let { server, task, zone, close }: { server: string; task: Automation | null; zone: string; close: () => void } = $props();
+  let { server, task, zone, readable, aiProblem, close }: { server: string; task: Automation | null; zone: string; readable?: { logs: string[]; services: string[] }; aiProblem?: string; close: () => void } = $props();
   const week = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   // The dialog keeps what it was opened with, also when the page behind it gets news.
   // svelte-ignore state_referenced_locally
@@ -23,7 +23,10 @@
 <Dialog title={start ? 'Change the task' : 'New scheduled task'} {close} {save} {problem}>
   <label for="task-name">Name</label><input id="task-name" maxlength="60" required autocomplete="off" bind:value={name}>
   <label for="task-kind">What to do</label><select id="task-kind" bind:value={kind}><option value="">A task in your own words</option><option value="security">Security review</option><option value="cleanup">Look for space to free</option></select>
-  {#if kind === ''}<label for="task-text">Task for the AI</label><textarea id="task-text" rows="4" maxlength="4000" required bind:value={text} placeholder="Look for errors in the log of the shop since yesterday, and tell me which are new."></textarea>
+  {#if kind === ''}<label for="task-text">Task for the AI</label><textarea id="task-text" rows="4" maxlength="4000" required bind:value={text} placeholder="Look for errors in the log of the shop, and tell me which are new since the last report."></textarea>
+    {#if aiProblem}<p class="warn">{aiProblem}</p>{/if}
+    <p class="quiet">Each run also gets the report of the run before. Of a log, the AI sees the last 200 lines at most at a time, or the last ones with a word it looks for.</p>
+    {#if readable}{#each [['Logs', readable.logs], ['Services', readable.services]] as const as [title, names] (title)}<p class="quiet">{title} the AI can read: {#if names.length === 0}none{:else}{#each names as n, i (n)}{i > 0 ? ', ' : ''}<code>{n}</code>{/each}{/if}</p>{/each}{/if}
   {:else}<p class="quiet">{product} collects the facts itself, so this report comes even without an AI.</p>{/if}
   <fieldset><legend>When</legend>
     <label class="choice"><input type="radio" name="task-when" value="at" bind:group={when}><span>At a time of day</span></label>

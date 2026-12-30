@@ -13,7 +13,7 @@
   // A hub may show a server whose version is older.
   const may = $derived(mayChange(card)), canEdit = $derived(mayManage(card) && state.alerts !== undefined);
   const path = (a: Automation) => `/automations/${encodeURIComponent(a.name)}`;
-  const edit = (task: Automation | null) => open(EditTask, { server: card.name, task, zone: state.timeZone ?? '' });
+  const edit = (task: Automation | null) => open(EditTask, { server: card.name, task, zone: state.timeZone ?? '', readable: state.readable, aiProblem: state.aiProblem });
   const remove = async (a: Automation) => { if (await ask('Delete this task?', `"${a.name}" does not run any more. What it reported stays.`, 'Delete', true)) await act(card.name, `${path(a)}/delete`); };
   const items = (a: Automation) => [{ text: a.isPaused ? 'Resume' : 'Pause', run: () => act(card.name, `${path(a)}/pause`, a.isPaused ? 'off' : 'on') }, ...(a.isOwn ? [{ text: 'Change', run: () => edit(a) }, { text: 'Delete', run: () => remove(a), isDangerous: true }] : [])];
 </script>

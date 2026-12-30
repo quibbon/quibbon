@@ -541,7 +541,10 @@ a sound. With `"report": false`, you only hear of a run when something needs you
 `"mayAct": true`, actions whose mode is `auto` run without asking.
 
 **On the dashboard,** "New task" under "Tasks" of a server makes an automation without the settings file. You can change, pause and delete it there, and pause those of the
-settings file. A task made there never runs an action without asking, whatever the mode of the action.
+settings file. A task made there never runs an action without asking, whatever the mode of the action. The dialog shows which logs and services the AI can read, and warns
+when there is no AI that could do the task.
+
+A task in your own words also gets the report of its last run, so it can say what is new. After you change the text of the task, it starts without one.
 
 A server without Telegram sends its reports through the Telegram of its hub. To approve a fix there, use the dashboard.
 

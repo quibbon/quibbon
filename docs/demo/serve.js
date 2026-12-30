@@ -171,7 +171,7 @@ function state(name) {
   const valid = days => new Date(now() + days * 864e5).toISOString().slice(0, 10);
   const used = isDown() ? 100 : 14;
   return {
-    llm: 'qwen3:14b', hasTimeline: true, hasTrends: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', blocksByItself: isShop, rulesFirst: true, websiteRules: true, updateNotice: '',
+    llm: 'qwen3:14b', aiProblem: '', readable: { logs: isShop ? ['nginx-access', 'nginx-error'] : ['nginx-error'], services: services.map(s => s.replace('docker:', '')) }, hasTimeline: true, hasTrends: true, dryRun: false, timeZone: 'Europe/Berlin', helperProblem: '', isBlockingBroken: false, blockingProblem: '', blocksByItself: isShop, rulesFirst: true, websiteRules: true, updateNotice: '',
     now: {
       machine: { cpuPercent: cpu.at(-1), memoryPercent: memory.at(-1), memoryAvailableBytes: 16 * GB * (1 - memory.at(-1) / 100), memoryTotalBytes: 16 * GB, disks: [{ name: '/', usedPercent: m.disk, freeBytes: m.free, totalBytes: m.free / (1 - m.disk / 100) }] },
       forecasts: name === 'media' ? [{ name: '/', days: 9.2, bytesPerDay: m.free / 9.2 }] : [],

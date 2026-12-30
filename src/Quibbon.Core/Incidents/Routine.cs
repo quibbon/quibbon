@@ -14,6 +14,9 @@ public static class Routine
 
     public const string CleanAction = "clean_disk", CleanTarget = "target";
 
+    public const string LastReportTitle = "report of the last run of this task";
+
+    private const int LongestReport = 3000;
     private const string LoginCheck = "failed_logins", SizeCheck = "directory_sizes";
     private const int MaxLogs = 3, MaxDirectories = 8, MaxNamed = 5;
 
@@ -26,6 +29,17 @@ public static class Routine
         Cleanup => "Check what uses the disk space, and suggest the cleanups that are worth it. In the summary, say in a few short sentences how full the disks are, what uses the most space, and what cleaning up would free.",
         _ => "",
     };
+
+    /// <summary>What an earlier run of the same task reported, so that this one can say what is new. The LLM wrote it, and it may quote logs.</summary>
+    /// <param name="earlier">The latest first.</param>
+    /// <returns>Null when there is none, or when the task was another one then.</returns>
+    public static string? LastReport(IEnumerable<Incident> earlier, AutomationSettings automation)
+    {
+        // The first one is the report. Later ones answer what a person asked about it.
+        var last = earlier.Select(i => (Run: i, Report: i.Entries.FirstOrDefault(e => e.Kind == EntryKind.Diagnosis))).FirstOrDefault(r => r.Report is not null);
+        if (last.Report is null || last.Run.Entries.FirstOrDefault(e => e.Kind == EntryKind.Task)?.Text != TaskOf(automation)) return null;
+        return string.Create(CultureInfo.InvariantCulture, $"That run started at {last.Run.OpenedAt.UtcDateTime:yyyy-MM-dd HH:mm} UTC.\n{Text.Truncate(last.Report.Text, LongestReport)}");
+    }
 
     /// <summary>The checks that always belong to it.</summary>
     public static IEnumerable<(string Check, Dictionary<string, string> Arguments)> Checks(string kind, Settings settings) => kind switch

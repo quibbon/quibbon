@@ -131,6 +131,7 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
                 Automation = automation.Name, Kind = automation.Kind, Reports = automation.Reports, MayActAlone = automation.MayAct,
             };
             if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when the run started", overview));
+            if (automation.Kind.Length == 0 && Routine.LastReport(earlier, automation) is { } last) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, Routine.LastReportTitle, last));
             if (automation.Kind == Routine.Security) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "problems found by the rules of Quibbon", Routine.Recent(store.All, clock.GetUtcNow())));
             if (notice.Length > 0 && automation.Kind == Routine.Security) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "updates of Quibbon", notice));
             store.Add(incident);
@@ -621,11 +622,11 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
     public const string NoSuchParameter = $"({NoteOnParameter}";
 
     /// <summary>Only what the checks show now is evidence, not what was so the last time.</summary>
-    private static ActionContext ContextOf(Incident incident) => new(
+    internal static ActionContext ContextOf(Incident incident) => new(
     [
         // The title of an attack names the attacker, and nothing in it was written by a stranger.
         .. incident.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true ? [incident.Title] : Array.Empty<string>(),
-        .. incident.Entries.Where(e => e.Kind == EntryKind.Check && e.Title != Memory.LessonsTitle && !e.Title.StartsWith(SearchMemoryProbe.CheckName, StringComparison.Ordinal)).Select(e => e.Text),
+        .. incident.Entries.Where(e => e.Kind == EntryKind.Check && e.Title is not (Memory.LessonsTitle or Routine.LastReportTitle) && !e.Title.StartsWith(SearchMemoryProbe.CheckName, StringComparison.Ordinal)).Select(e => e.Text),
     ]);
 
     private void Append(string id, Entry entry) => store.TryUpdate(id, i => i.With(entry));

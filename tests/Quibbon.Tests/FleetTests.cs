@@ -303,7 +303,7 @@ public partial class FleetTests
             Assert.That(await Ask(other, ServerOperation.SaveAutomation, "", bad), Is.EqualTo(400), bad);
         Assert.That(await Ask(other, ServerOperation.SaveAutomation, "", Task), Is.EqualTo(204));
         Assert.That(await Ask(other, ServerOperation.PauseAutomation, "Look", "on"), Is.EqualTo(204));
-        Assert.That((await web.CallAsync(new ServerRequest(ServerOperation.State), default)).Json, Does.Contain("\"isPaused\":true"));
+        Assert.That((await web.CallAsync(new ServerRequest(ServerOperation.State), default)).Json, Does.Contain("\"isPaused\":true").And.Contain("\"readable\":{\"logs\":[],\"services\":[\"nginx\"]}").And.Contain("\"aiProblem\":\"No AI"));
         Assert.That(await Ask(other, ServerOperation.DeleteAutomation, "Look"), Is.EqualTo(204));
         Assert.That((await Ask(other, ServerOperation.SwitchAlerts, "load", "off"), await Ask(other, ServerOperation.SwitchAlerts, "nothing", "off"), await Ask(other, ServerOperation.SwitchAlerts, "load", "x")), Is.EqualTo((204, 404, 400)));
     }
