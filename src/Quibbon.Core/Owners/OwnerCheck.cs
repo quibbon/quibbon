@@ -13,6 +13,19 @@ public sealed record OwnerKey(string Name, string Id, string PublicKey)
 {
     private const int LongestName = 40, LongestPart = 2000;
 
+    /// <summary>What somebody may sign who takes care of problems, but does not decide how the server is looked after. The names are those of the operations of a server.</summary>
+    internal static readonly IReadOnlySet<string> ForApprovers = new HashSet<string>(StringComparer.Ordinal) { "Approve", "Decline", "Ignore", "BlockAttacker", "BlockRange", "Unblock", "Undo", "TestBackup" };
+
+    /// <summary>It is one of <see cref="FleetSettings.Approvers"/>, and no owner.</summary>
+    public bool OnlyApproves { get; init; }
+
+    /// <param name="subject">Of a <see cref="Statement"/>: the operation, a colon, and the hash of the whole request.</param>
+    public bool MaySign(string subject) => !OnlyApproves || (subject.Split(':', 2) is [var operation, _] && ForApprovers.Contains(operation));
+
+    /// <summary>Everybody whose signature counts on this server.</summary>
+    public static IReadOnlyList<OwnerKey> AllOf(FleetSettings fleet) =>
+        !fleet.NeedsOwner ? [] : [.. fleet.Owners.Select(Parse).OfType<OwnerKey>(), .. fleet.Approvers.Select(Parse).OfType<OwnerKey>().Select(o => o with { OnlyApproves = true })];
+
     /// <summary>The line that the approval page shows, for the command on the server: <c>name=id.key</c>.</summary>
     /// <returns>Null when it is something else.</returns>
     public static OwnerKey? Parse(string line)
@@ -93,6 +106,7 @@ public sealed class OwnerCheck(Uri page, string domain, Func<IReadOnlyList<Owner
     {
         if (UntilOf(statement.Number) is not { } until || until < clock.GetUtcNow()) return No("It took too long, or this server did not ask.");
         if (owners().FirstOrDefault(o => o.Id == answer.Id) is not { } owner) return No("This server does not know the passkey.");
+        if (!owner.MaySign(statement.Subject)) return No("With this passkey, you can approve and decline fixes on this server. Everything else is for its owners.");
         if (Decode(answer.ClientData) is not { } client || Decode(answer.AuthenticatorData) is not { } device || Decode(answer.Signature) is not { } signature) return No("The answer is not complete.");
 
         if (!IsFor(client, statement.Challenge(), out var problem)) return No(problem);

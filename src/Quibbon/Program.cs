@@ -25,8 +25,8 @@ using Quibbon.Viewer;
 using Quibbon.Watches;
 
 const string EnvironmentPrefix = "QUIBBON_";
-const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", MarkedSince = "--marked-since=", Owner = "--owner=", View = "--view", ViewPort = "--view=";
-string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, MarkedSince, ViewPort, Owner];
+const string JoinHub = "--join-hub=", AddDevice = "--add-device=", RemoveDevice = "--remove-device=", AddPhone = "--add-phone=", PhoneFor = "--for=", VerifyRelease = "--verify-release=", MarkedSince = "--marked-since=", Owner = "--owner=", Approver = "--approver=", View = "--view", ViewPort = "--view=";
+string[] withValue = [JoinHub, AddDevice, RemoveDevice, AddPhone, PhoneFor, VerifyRelease, MarkedSince, ViewPort, Owner, Approver];
 string[] options = ["--setup", "--yes", "--check", "--test", "--unblock-all", "--helper", "--use-helper", "--version", "--id", "--kits", "--manage", "--leave-hub", "--set-ai", "--set-claude", "--set-telegram", "--test-ai", "--client-port", View, "--no-browser", .. withValue];
 if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal) && !options.Contains(a) && !withValue.Any(o => a.StartsWith(o, StringComparison.Ordinal))) is { } unknown)
 {
@@ -49,7 +49,9 @@ if (args.Contains("--setup")) return await SetupCommand.RunAsync(path, ask: !arg
 
 string? Value(string option) => args.FirstOrDefault(a => a.StartsWith(option, StringComparison.Ordinal))?[option.Length..];
 if (Value(VerifyRelease) is { } package) return ReleaseSignature.Run(package);
-if (Value(JoinHub) is { } hubLine) return TrustCommand.Join(path, hubLine, args.Contains("--manage"), [.. args.Where(a => a.StartsWith(Owner, StringComparison.Ordinal)).Select(a => a[Owner.Length..])]);
+if (Value(JoinHub) is { } hubLine) return TrustCommand.Join(path, hubLine, args.Contains("--manage"), Values(Owner), Values(Approver));
+
+IReadOnlyList<string> Values(string option) => [.. args.Where(a => a.StartsWith(option, StringComparison.Ordinal)).Select(a => a[option.Length..])];
 if (Value(AddDevice) is { } added) return TrustCommand.AddDevice(path, added);
 if (Value(RemoveDevice) is { } removed) return TrustCommand.RemoveDevice(path, removed);
 if (args.Contains(View) || Value(ViewPort) is not null)

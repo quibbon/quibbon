@@ -43,3 +43,8 @@ export function health(s: Card, now = Date.now()): { kind: Kind; text: string; s
   if (s.waiting > 0) return { kind: 'warn', text: s.waiting === 1 ? '1 problem needs you' : `${s.waiting} problems need you`, short: 'Needs you' };
   return s.open > 0 ? { kind: 'quiet', text: count(s.open, 'open problem'), short: count(s.open, 'open problem') } : { kind: 'good', text: 'all fine', short: 'All fine' };
 }
+
+/** For addresses: base64url of UTF-8. */
+export const toBase64Url = (text: string) => btoa(Array.from(new TextEncoder().encode(text), b => String.fromCharCode(b)).join('')).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+/** @throws When it is something else. */
+export const fromBase64Url = (text: string) => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0)));

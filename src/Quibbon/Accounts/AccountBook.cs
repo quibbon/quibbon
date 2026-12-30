@@ -61,6 +61,12 @@ public sealed record Account(string Id, string Name, Role Role, string Stamp, Da
     /// that a version that does not know it sees somebody who only looks.
     /// </summary>
     public bool MayApprove { get; init; }
+
+    /// <summary>
+    /// Somebody of a client runs its servers with <c>fleet.access</c> <c>owner</c>: also chooses what runs by itself and what is watched. It always comes with
+    /// <see cref="MayApprove"/>. The hub only shows more buttons then, because each of these servers has its own list of whose signature counts.
+    /// </summary>
+    public bool IsOwner { get; init; }
 }
 
 /// <summary>
@@ -97,7 +103,7 @@ public sealed partial class AccountBook : IDisposable
         (_path, _clientsPath, _clock) = (path, ClientsFileOf(path), clock);
         var wasThere = (File.Exists(path), File.Exists(_clientsPath));
         // Whatever the files say, nobody of a client becomes one of the team, or gets another role.
-        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [], Email = "", MailOn = false, MayApprove = false }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = [.. (a.Passkeys ?? []).Select(p => p with { Devices = p.Devices ?? [] })], Email = IsEmail(a.Email) ? a.Email : "" })];
+        _accounts = [.. (OwnFile.Read<List<Account>>(path) ?? []).Where(a => a.Client is "").Select(a => a with { Passkeys = [], Email = "", MailOn = false, MayApprove = false, IsOwner = false }), .. (OwnFile.Read<List<Account>>(_clientsPath) ?? []).Where(a => a.Client is { Length: > 0 }).Select(a => a with { Role = RoleOfClients, Passkeys = [.. (a.Passkeys ?? []).Select(p => p with { Devices = p.Devices ?? [] })], Email = IsEmail(a.Email) ? a.Email : "", IsOwner = a.IsOwner && a.MayApprove })];
         IsLost = wasThere != (File.Exists(path), File.Exists(_clientsPath));
         _nobody = _hasher.HashPassword(null!, NewSecret());
     }
@@ -339,7 +345,7 @@ public sealed partial class AccountBook : IDisposable
 
     /// <returns>Null when there is no such account.</returns>
     /// <exception cref="RejectedException">The person is one of the team, whose role says it.</exception>
-    public Account? SetMayApprove(string id, bool may) => Change(id, a => a.Client.Length == 0 ? throw new RejectedException("This is only for the people of a client. For your team, choose a role.") : a with { MayApprove = may });
+    public Account? SetMayApprove(string id, bool may, bool isOwner = false) => Change(id, a => a.Client.Length == 0 ? throw new RejectedException("This is only for the people of a client. For your team, choose a role.") : a with { MayApprove = may, IsOwner = may && isOwner });
 
     /// <summary>What the person chose.</summary>
     /// <returns>Null when there is no address.</returns>

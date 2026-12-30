@@ -16,7 +16,7 @@ export type Tokens = Record<Span, Use> & { since: string };
 export interface OutsideSite { name: string; isUp: boolean | null; latencyMs: number; note?: string }
 
 export interface Card {
-  name: string; group?: string; online: boolean; lastSeen: string; managed: boolean; problem?: string; version?: string; machine?: string; system?: string; dryRun?: boolean;
+  name: string; group?: string; online: boolean; lastSeen: string; managed: boolean; signs?: boolean; problem?: string; version?: string; machine?: string; system?: string; dryRun?: boolean;
   cpu: number; memory: number; fullestDisk: number; os?: string; upSince?: string; diskFree?: number; networkIn?: number | null; networkOut?: number | null; trend?: number[];
   tokens?: Tokens | null; problems?: Problem[]; open: number; waiting: number; outside: OutsideSite[]; updateNotice?: string;
   /** Whose it is, for the team. Nothing: the team. */
@@ -26,7 +26,7 @@ export type UpdateStep = 'waiting' | 'installing' | 'watching' | 'done' | 'faile
 export interface UpdateRun { startedAt: string; finishedAt?: string | null; isStopping?: boolean; servers: { name: string; step: UpdateStep; text?: string }[] }
 export type Role = 'viewer' | 'operator' | 'administrator';
 /** Who is signed in. Without an account it is whoever has the token, or a phone. */
-export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null; mayApprove?: boolean }
+export interface Me { name: string; role: Role; hasAccount: boolean; isClient?: boolean; client?: string | null; ai?: MyAi | null; aiKey?: AiKey | null; access?: Access | null; mayApprove?: boolean; isOwner?: boolean; approvalPage?: string | null }
 /** Something that happened with a client. by is empty for somebody of a client when it was the team. */
 export interface LogEntry { at: string; by: string; what: string; isTeam: boolean; server: string; detail: string; isForTeam: boolean }
 /** For somebody of a client whose access has a last day. ask: whom to ask, if somebody wrote it down. */

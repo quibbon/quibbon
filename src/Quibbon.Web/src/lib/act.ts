@@ -1,5 +1,5 @@
 // What a button does on a server.
-import { app, call, go, isEntrance, isPhone, linkTo, message, noAnswer, on, refresh } from './app.svelte.ts';
+import { app, call, go, isEntrance, isPhone, linkTo, message, noAnswer, on, refresh, signs } from './app.svelte.ts';
 import DecideFix from '../dialogs/DecideFix.svelte';
 import { sign, why } from './passkey.ts';
 import { ask, open, tell } from './talk.svelte.ts';
@@ -32,8 +32,9 @@ export async function decideSigned(server: string, incident: string, p: Proposal
 
 /** Decides on a proposal. On a phone a passkey signs it, and somebody of a client reads first what exactly it is. */
 export async function decide(server: string, incident: string, title: string, p: Proposal, how: Choice) {
-  if (isEntrance) return open(DecideFix, { server, incident, title, proposal: p, how });
-  if (!isPhone) return void await act(server, `${pathOf(incident, p)}/${how}`);
+  // Where the server wants the signature itself, the approval page shows all of it.
+  if (isEntrance && !signs(server)) return open(DecideFix, { server, incident, title, proposal: p, how });
+  if (!isPhone || signs(server)) return void await act(server, `${pathOf(incident, p)}/${how}`);
   try { await decideSigned(server, incident, p, how); } catch (e) { tell(why(e, 'phone'), true); } finally { refresh(); }
 }
 type Choice = 'approve' | 'decline';
@@ -55,13 +56,13 @@ export async function askAi(server: string, text: string, client = ''): Promise<
   } catch { return noAnswer; }
 }
 
-/** Changes what is watched. When the server has doubts, the person decides. @returns What it says, and whether it worked. */
-export async function changeWatched(server: string, change: object): Promise<{ isOk: boolean; text: string }> {
+/** Changes what is watched. When the server has doubts, the person decides. known: doubts that it said already. @returns What it says, and whether it worked. */
+export async function changeWatched(server: string, change: object, known = ''): Promise<{ isOk: boolean; text: string }> {
   const send = (anyway: boolean) => call(on(server, '/watched'), { text: JSON.stringify({ ...change, anyway }) });
   try {
-    let response = await send(false);
-    if (response.status === 409) {
-      const doubts = await message(response);
+    let response = known ? null : await send(false);
+    if (!response || response.status === 409) {
+      const doubts = response ? await message(response) : known;
       if (!await ask('Save it anyway?', doubts, 'Save anyway')) return { isOk: false, text: doubts };
       response = await send(true);
     }

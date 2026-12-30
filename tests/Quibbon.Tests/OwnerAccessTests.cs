@@ -14,10 +14,12 @@ public partial class FleetTests
 
     private static Proposal Restart(string id) => new(id, "restart_service", Args.Of(("service", "nginx")), "r", NginxRestart, "");
 
-    private (FleetLink Link, FakeServices Services, LocalServer Server, Settings Settings) Owned(TestPasskey owner, params Proposal[] waiting)
+    private (FleetLink Link, FakeServices Services, LocalServer Server, Settings Settings) Owned(TestPasskey owner, params Proposal[] waiting) => Owned(owner.Line, waiting);
+
+    private (FleetLink Link, FakeServices Services, LocalServer Server, Settings Settings) Owned(string owner, params Proposal[] waiting)
     {
         var (server, services, settings) = Machine("web1", "nginx", "owner", waiting);
-        (settings.Fleet.Owners, settings.Fleet.ApprovalPage) = ([owner.Line], TestPasskey.Page);
+        (settings.Fleet.Owners, settings.Fleet.ApprovalPage) = ([owner], TestPasskey.Page);
         var desk = new OwnerDesk(settings, new AuditLog(Path.Combine(_folder.Path, "web1", "audit.jsonl"), _clock), _clock);
         return (new FleetLink(settings.Fleet, Key("web1"), server, NullLogger<FleetLink>.Instance, owners: desk), services, server, settings);
     }
@@ -133,6 +135,50 @@ public partial class FleetTests
         Assert.That((await server.CallAsync(new ServerRequest(ServerOperation.Incident, "i1"), default)).Read<Incident>().Proposals.Single().State, Is.EqualTo(ProposalState.Pending));
     }
 
+    [Test]
+    public async Task Somebody_who_may_approve_cannot_sign_for_more()
+    {
+        using var anna = new TestPasskey("anna");
+        using var ben = new TestPasskey("ben");
+        var (first, services, server, settings) = Owned(anna, Restart("p1"));
+        first.Dispose();
+        // The settings are read when the server starts.
+        FleetLink Started(params string[] approvers)
+        {
+            settings.Fleet.Approvers = [.. approvers];
+            return new FleetLink(settings.Fleet, Key("web1"), server, NullLogger<FleetLink>.Instance, owners: new OwnerDesk(settings, new AuditLog(Path.Combine(_folder.Path, "web1", "audit.jsonl"), _clock), _clock));
+        }
+
+        using var link = Started(ben.Line);
+        Assert.That(server.Summary().NeedsOwner, Is.True);
+
+        // The page offers only the passkeys that would do, and the server does not rely on that.
+        var mode = new ServerRequest(ServerOperation.ChooseMode, "restart_service") { Text = "off" };
+        var asked = await AskAsync(link, mode);
+        Assert.That(asked.Keys, Has.Count.EqualTo(1));
+        var refused = await link.HandleAsync(mode with { Number = asked.Number, Signature = ben.Sign(asked) }, default);
+        Assert.That((refused.Status, refused.Message), Is.EqualTo((403, "With this passkey, you can approve and decline fixes on this server. Everything else is for its owners.")));
+        // Another word in front of the same hash is another statement.
+        var forged = asked with { Subject = "Approve:" + asked.Subject.Split(':')[1] };
+        Assert.That((await link.HandleAsync(mode with { Number = asked.Number, Signature = ben.Sign(forged) }, default)).Status, Is.EqualTo(403));
+
+        var approve = new ServerRequest(ServerOperation.Approve, "i1") { Proposal = "p1" };
+        asked = await AskAsync(link, approve);
+        Assert.That(asked.Keys, Has.Count.EqualTo(2));
+        Assert.That((await link.HandleAsync(approve with { Number = asked.Number, Signature = ben.Sign(asked) }, default)).Status, Is.EqualTo(200));
+        Assert.That(services.Restarted, Is.EqualTo(new[] { "nginx" }));
+
+        // Taken off the list of the server.
+        using var later = Started();
+        asked = await AskAsync(later, mode);
+        Assert.That((await later.HandleAsync(mode with { Number = asked.Number, Signature = ben.Sign(asked) }, default)).Message, Does.Contain("does not know the passkey"));
+    }
+
+    /// <summary>The server's list and the roles of the hub are two lists, which must say the same.</summary>
+    [Test]
+    public void Whoever_may_approve_may_sign_what_an_operator_may_do() =>
+        Assert.That(OwnerKey.ForApprovers, Is.EquivalentTo(Enum.GetValues<ServerOperation>().Where(o => OwnerRequests.Of(new ServerRequest(o)) == Need.Owner && Quibbon.Accounts.Rights.For(o) <= Quibbon.Accounts.Role.Operator).Select(o => o.ToString())));
+
     /// <summary>Whoever adds an operation has to decide what it needs, and write it down here too.</summary>
     [Test]
     public void Every_operation_is_sorted()
@@ -212,7 +258,14 @@ public partial class FleetTests
         var hub = Key("hub").Id;
         Assert.That((TrustCommand.Join(path, hub, manage: true, [anna.Line]), TrustCommand.Join(path, hub, manage: false, ["anna"]), TrustCommand.Join(path, hub, manage: false, [anna.Line, anna.Line]), TrustCommand.Join(path, "x", manage: false, [anna.Line])), Is.EqualTo((2, 2, 2, 2)));
         Assert.That(TrustCommand.HasHub(path), Is.False);
+        Assert.That((TrustCommand.Join(path, hub, manage: false, [], [ben.Line]), TrustCommand.Join(path, hub, manage: false, [anna.Line], [anna.Line]), TrustCommand.Join(path, hub, manage: false, [anna.Line], ["ben"])), Is.EqualTo((2, 2, 2)));
+        Assert.That(TrustCommand.Join(path, hub, manage: false, [anna.Line], [ben.Line]), Is.Zero);
+        List<string?> Written(string list) => JsonDocument.Parse(File.ReadAllText(TrustCommand.FileFor(path))).RootElement.GetProperty("fleet").TryGetProperty(list, out var lines) ? [.. lines.EnumerateArray().Select(o => o.GetString())] : [];
+        Assert.That((Written("owners").Single(), Written("approvers").Single()), Is.EqualTo((anna.Line, ben.Line)));
         Assert.That(TrustCommand.Join(path, hub, manage: false, [anna.Line, ben.Line]), Is.Zero);
+        Assert.That(Written("approvers"), Is.Empty);
+        List<string> With(string owner, params string[] approvers) => [.. SettingsCheck.Problems(new Settings { Fleet = { Hub = hub, Access = "owner", Owners = [owner], Approvers = [.. approvers] } }).Where(p => p.StartsWith("fleet", StringComparison.Ordinal))];
+        Assert.That((With(anna.Line, ben.Line).Count, With(anna.Line, anna.Line).Count, With(anna.Line, "ben").Count), Is.EqualTo((0, 1, 1)));
         var fleet = JsonDocument.Parse(File.ReadAllText(TrustCommand.FileFor(path))).RootElement.GetProperty("fleet");
         Assert.That((fleet.GetProperty("access").GetString(), fleet.GetProperty("owners").EnumerateArray().Select(o => o.GetString()).ToList()), Is.EqualTo(("owner", new List<string?> { anna.Line, ben.Line })));
         // Joining again in the old way takes the owners away again.

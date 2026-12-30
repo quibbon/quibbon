@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deviceName } from './passkey.ts';
 import { guidePage } from './guide.ts';
-import { codeIn, deviceCodeIn } from './roles.ts';
+import { clientRoleOf, clientRoles, codeIn, deviceCodeIn, rightsOf, type ClientRole } from './roles.ts';
 import { blocks, pieces } from './prose.ts';
-import { about, canIgnore, forClients, health, percent, since, size, stateOf, times, waits } from './text.ts';
+import { about, canIgnore, forClients, fromBase64Url, health, percent, since, size, stateOf, times, toBase64Url, waits } from './text.ts';
 import { longTime } from './trends.ts';
 import type { Card, Found, Hour, Problem, State } from './types.ts';
 import { changeOf, watchList } from './watched.ts';
@@ -81,4 +81,16 @@ test('the changes of the watch list say what is new, back, and gone', () => {
   assert.deepEqual([change.services, change.restore, change.remove], [['redis'], ['service:cron'], ['service:nginx']]);
   assert.deepEqual(change.websites.map(w => [w.name, w.service]), [['a.example', 'redis'], ['b.example', '']]);
   assert.deepEqual(change.disks.map(d => [d.path, d.enabled, d.percent]), [['/', false, 90]]);
+});
+
+test('what goes to the approval page comes back as it was', () => {
+  const text = JSON.stringify({ text: 'Neustart: März 🟢 >>> ???', n: 1 }), sent = toBase64Url(text);
+  assert.match(sent, /^[A-Za-z0-9_-]+$/);
+  assert.equal(fromBase64Url(sent), text);
+  assert.throws(() => fromBase64Url('%%%'));
+});
+
+test('an owner may also approve, and an account from before keeps what it had', () => {
+  for (const role of Object.keys(clientRoles) as ClientRole[]) { const { may, isOwner } = rightsOf(role); assert.equal(clientRoleOf({ mayApprove: may, isOwner }), role); }
+  assert.deepEqual([clientRoleOf({}), clientRoleOf({ mayApprove: true })], ['look', 'approve']);
 });

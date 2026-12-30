@@ -165,44 +165,58 @@ public static class Dashboard
         api.MapGet("/servers", (HttpContext context, IServiceProvider services) => ServersOf(services, phone: "", context)).ForClients();
         var server = api.MapGroup("/servers/{server}");
         MapReading(server);
-        MapCall(server.MapPost, "/incidents/{id}/proposals/{proposal}/approve", (route, _) => new(ServerOperation.Approve, route("id")) { Proposal = route("proposal") });
-        MapCall(server.MapPost, "/incidents/{id}/proposals/{proposal}/decline", (route, _) => new(ServerOperation.Decline, route("id")) { Proposal = route("proposal") });
-        MapCall(server.MapPost, "/incidents/ignore", (_, text) => new(ServerOperation.Ignore) { Text = text });
-        MapCall(server.MapPost, "/incidents/hide", (_, text) => new(ServerOperation.Hide) { Text = text });
-        MapCall(server.MapPost, "/incidents/{id}/block-range", (route, _) => new(ServerOperation.BlockRange, route("id")));
-        MapCall(server.MapPost, "/incidents/{id}/block", (route, _) => new(ServerOperation.BlockAttacker, route("id")));
-        MapCall(server.MapPost, "/automations/{name}/run", (route, _) => new(ServerOperation.RunAutomation, route("name")));
-        MapCall(server.MapPost, "/automations", (_, text) => new(ServerOperation.SaveAutomation) { Text = text });
-        MapCall(server.MapPost, "/automations/{name}", (route, text) => new(ServerOperation.SaveAutomation, route("name")) { Text = text });
-        MapCall(server.MapPost, "/automations/{name}/delete", (route, _) => new(ServerOperation.DeleteAutomation, route("name")));
-        MapCall(server.MapPost, "/automations/{name}/pause", (route, text) => new(ServerOperation.PauseAutomation, route("name")) { Text = text });
-        MapCall(server.MapPost, "/auto-block", (_, text) => new(ServerOperation.SwitchAutoBlock) { Text = text });
-        MapCall(server.MapPost, "/actions/{name}/mode", (route, text) => new(ServerOperation.ChooseMode, route("name")) { Text = text });
-        MapCall(server.MapPost, "/alerts/{name}", (route, text) => new(ServerOperation.SwitchAlerts, route("name")) { Text = text });
-        MapCall(server.MapPost, "/look", (_, _) => new(ServerOperation.LookAround));
-        MapCall(server.MapPost, "/new/{key}/leave", (route, _) => new(ServerOperation.LeaveNew, route("key")));
-        MapCall(server.MapPost, "/jobs", (_, text) => new(ServerOperation.SaveJob) { Text = text });
-        MapCall(server.MapPost, "/jobs/{id}/show", (route, _) => new(ServerOperation.ShowJob, route("id")));
-        MapCall(server.MapPost, "/jobs/{id}/remove", (route, _) => new(ServerOperation.RemoveJob, route("id")));
-        MapCall(server.MapPost, "/backups/{id}/test", (route, _) => new(ServerOperation.TestBackup, route("id")));
-        MapCall(server.MapPost, "/watched", (_, text) => new(ServerOperation.ChangeWatched) { Text = text });
-        MapCall(server.MapPost, "/notes", (_, text) => new(ServerOperation.AddNote) { Text = text });
-        MapCall(server.MapPost, "/incidents/{id}/notes", (route, text) => new(ServerOperation.AddNote, route("id")) { Text = text });
-        MapCall(server.MapPost, "/memory/search", (_, text) => new(ServerOperation.SearchMemory) { Text = text });
-        MapCall(server.MapPost, "/memory/count", (_, text) => new(ServerOperation.CleanMemory, "trial") { Text = text });
-        MapCall(server.MapPost, "/memory/clean", (_, text) => new(ServerOperation.CleanMemory) { Text = text });
-        MapCall(server.MapPost, "/memory/export", (_, _) => new(ServerOperation.ExportMemory));
-        MapCall(server.MapPost, "/memory/import", (_, text) => new(ServerOperation.ImportMemory) { Text = text });
-        MapCall(server.MapPost, "/memory/import/replace", (_, text) => new(ServerOperation.ImportMemory, "replace") { Text = text });
-        MapCall(server.MapPost, "/memory/ai", (_, text) => new(ServerOperation.SwitchMemory) { Text = text });
-        MapCall(server.MapPost, "/memory/{id}/forget", (route, _) => new(ServerOperation.Forget, route("id")));
-        MapCall(server.MapPost, "/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
-        MapCall(server.MapPost, "/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));
+        MapOrders((pattern, read) => MapCall(server.MapPost, pattern, read), withTalk: false);
 
         if (app.Services.GetService<Settings>()?.Terminal is { Enabled: true } terminal) TerminalPage.Map(app, api, terminal);
         if (pages is not null) MapStatus(api, pages, app.Services.GetRequiredService<Settings>());
         if (app.Services.GetService<Weekly>() is { } weekly) MapWeekly(api, weekly);
         if (app.Services.GetService<Hub>() is { } known) MapHub(api, known, app.Services.GetRequiredService<Rollout>());
+    }
+
+    /// <summary>Everything that changes something on a server, or could.</summary>
+    /// <param name="withTalk">Also what <see cref="MapReading"/> has: asking the AI.</param>
+    internal static void MapOrders(Action<string, Func<Func<string, string>, string, ServerRequest>> post, bool withTalk = true)
+    {
+        if (withTalk) MapTalk(post);
+        post("/incidents/{id}/proposals/{proposal}/approve", (route, _) => new(ServerOperation.Approve, route("id")) { Proposal = route("proposal") });
+        post("/incidents/{id}/proposals/{proposal}/decline", (route, _) => new(ServerOperation.Decline, route("id")) { Proposal = route("proposal") });
+        post("/incidents/ignore", (_, text) => new(ServerOperation.Ignore) { Text = text });
+        post("/incidents/hide", (_, text) => new(ServerOperation.Hide) { Text = text });
+        post("/incidents/{id}/block-range", (route, _) => new(ServerOperation.BlockRange, route("id")));
+        post("/incidents/{id}/block", (route, _) => new(ServerOperation.BlockAttacker, route("id")));
+        post("/automations/{name}/run", (route, _) => new(ServerOperation.RunAutomation, route("name")));
+        post("/automations", (_, text) => new(ServerOperation.SaveAutomation) { Text = text });
+        post("/automations/{name}", (route, text) => new(ServerOperation.SaveAutomation, route("name")) { Text = text });
+        post("/automations/{name}/delete", (route, _) => new(ServerOperation.DeleteAutomation, route("name")));
+        post("/automations/{name}/pause", (route, text) => new(ServerOperation.PauseAutomation, route("name")) { Text = text });
+        post("/auto-block", (_, text) => new(ServerOperation.SwitchAutoBlock) { Text = text });
+        post("/actions/{name}/mode", (route, text) => new(ServerOperation.ChooseMode, route("name")) { Text = text });
+        post("/alerts/{name}", (route, text) => new(ServerOperation.SwitchAlerts, route("name")) { Text = text });
+        post("/look", (_, _) => new(ServerOperation.LookAround));
+        post("/new/{key}/leave", (route, _) => new(ServerOperation.LeaveNew, route("key")));
+        post("/jobs", (_, text) => new(ServerOperation.SaveJob) { Text = text });
+        post("/jobs/{id}/show", (route, _) => new(ServerOperation.ShowJob, route("id")));
+        post("/jobs/{id}/remove", (route, _) => new(ServerOperation.RemoveJob, route("id")));
+        post("/backups/{id}/test", (route, _) => new(ServerOperation.TestBackup, route("id")));
+        post("/watched", (_, text) => new(ServerOperation.ChangeWatched) { Text = text });
+        post("/notes", (_, text) => new(ServerOperation.AddNote) { Text = text });
+        post("/incidents/{id}/notes", (route, text) => new(ServerOperation.AddNote, route("id")) { Text = text });
+        post("/memory/search", (_, text) => new(ServerOperation.SearchMemory) { Text = text });
+        post("/memory/count", (_, text) => new(ServerOperation.CleanMemory, "trial") { Text = text });
+        post("/memory/clean", (_, text) => new(ServerOperation.CleanMemory) { Text = text });
+        post("/memory/export", (_, _) => new(ServerOperation.ExportMemory));
+        post("/memory/import", (_, text) => new(ServerOperation.ImportMemory) { Text = text });
+        post("/memory/import/replace", (_, text) => new(ServerOperation.ImportMemory, "replace") { Text = text });
+        post("/memory/ai", (_, text) => new(ServerOperation.SwitchMemory) { Text = text });
+        post("/memory/{id}/forget", (route, _) => new(ServerOperation.Forget, route("id")));
+        post("/blocks/{address}/remove", (route, _) => new(ServerOperation.Unblock, route("address")));
+        post("/changes/{id}/undo", (route, _) => new(ServerOperation.Undo, route("id")));
+    }
+
+    private static void MapTalk(Action<string, Func<Func<string, string>, string, ServerRequest>> post)
+    {
+        post("/incidents", (_, text) => new(ServerOperation.Ask) { Text = text });
+        post("/incidents/{id}/messages", (route, text) => new(ServerOperation.Say, route("id")) { Text = text });
     }
 
     /// <summary>What the page of a computer and the app on a phone have in common: looking, and asking the AI.</summary>
@@ -212,8 +226,7 @@ public static class Dashboard
         MapCall(server.MapGet, "/trends", (_, _) => new(ServerOperation.Trends));
         MapCall(server.MapGet, "/timeline", (_, _) => new(ServerOperation.Timeline));
         MapCall(server.MapGet, "/incidents/{id}", (route, _) => new(ServerOperation.Incident, route("id")));
-        MapCall(server.MapPost, "/incidents", (_, text) => new(ServerOperation.Ask) { Text = text });
-        MapCall(server.MapPost, "/incidents/{id}/messages", (route, text) => new(ServerOperation.Say, route("id")) { Text = text });
+        MapTalk((pattern, read) => MapCall(server.MapPost, pattern, read));
     }
 
     /// <param name="phone">The name of the phone that asks, or empty.</param>
@@ -299,6 +312,9 @@ public static class Dashboard
         api.MapPost("/hub/updates/stop", IResult () => updates.Stop() ? TypedResults.NoContent() : TypedResults.Conflict());
     }
 
+    /// <summary>A slash is the only character that stays encoded in a route.</summary>
+    internal static string FromRoute(HttpContext context, string name) => ((string)context.Request.RouteValues[name]!).Replace("%2F", "/", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Forwards one kind of request to the server in the route, if the person reaches it.</summary>
     /// <param name="read">Makes the request from the values in the route and the text in the body.</param>
     private static void MapCall(Func<string, Delegate, RouteHandlerBuilder> map, string pattern, Func<Func<string, string>, string, ServerRequest> read) =>
@@ -306,10 +322,9 @@ public static class Dashboard
         {
             if (Reach.Find(services, context.User, server) is not { } target) return TypedResults.NotFound();
 
-            // A slash is the only character that stays encoded in a route.
             // Reading it as JSON also makes sure that another website cannot send it with a plain form.
             var message = HttpMethods.IsPost(context.Request.Method) ? await context.Request.ReadFromJsonAsync<Message>(context.RequestAborted) : null;
-            var request = read(name => ((string)context.Request.RouteValues[name]!).Replace("%2F", "/", StringComparison.OrdinalIgnoreCase), message?.Text ?? "") with { By = context.User.Identity!.Name! };
+            var request = read(name => FromRoute(context, name), message?.Text ?? "") with { By = context.User.Identity!.Name! };
             if (server == Hub.All && request.Operation == ServerOperation.Ask) request = request with { Name = message?.Client ?? "" };
             if (request.Operation == ServerOperation.Approve && !Rights.May(context.User, Role.Administrator))
             {
@@ -324,7 +339,7 @@ public static class Dashboard
         }).Needs(Rights.For(read(_ => "", "").Operation)).ForClients();
 
     /// <summary>Clients see which share of their AI is used, and not how much that is.</summary>
-    private static ServerResponse WithoutTokens(ServerResponse response)
+    internal static ServerResponse WithoutTokens(ServerResponse response)
     {
         if (!response.Json.Contains("\"tokens\"", StringComparison.Ordinal)) return response;
         try
@@ -359,6 +374,8 @@ public static class Dashboard
         Outside = outside ?? [],
         UpdateNotice = summary?.UpdateNotice ?? "",
         name, group, online, lastSeen, managed, problem,
+        // Whether it wants a signature for each change.
+        Signs = summary?.NeedsOwner == true && name != Hub.Local,
         Client = client is null ? null : new { client.Id, client.Name },
         summary?.Version, summary?.Machine, summary?.System, summary?.DryRun, summary?.Cpu, summary?.Memory, summary?.FullestDisk,
         summary?.Os, summary?.UpSince, summary?.DiskFree, summary?.NetworkIn, summary?.NetworkOut, summary?.Trend, summary?.Tokens,

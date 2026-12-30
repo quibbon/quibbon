@@ -260,7 +260,7 @@ Good to know:
 
 ### Let somebody of a client approve fixes
 
-This needs the [address for clients](#open-an-address-for-clients). Under "People", choose "Let them approve" beside the person, or "Let them approve fixes" in "Add a person". Nobody has this right at first, and "Take this away"
+This needs the [address for clients](#open-an-address-for-clients). Under "People", choose "Can approve" beside the person, or in "Add a person". Nobody has this right at first, and "Can look"
 ends it at once. Then:
 
 - **They decide on three kinds of fixes,** when Quibbon proposes one for a problem on a server of their client: start a service or container, restart one, or have a web server reload its configuration. It must

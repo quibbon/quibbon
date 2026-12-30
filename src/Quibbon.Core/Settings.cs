@@ -127,6 +127,9 @@ public sealed class ClientAccess : EntranceAccess
     /// <summary>Whom the people of a client ask when their access has ended, such as an e-mail address. Empty: the page names nobody.</summary>
     public string Contact { get; set; } = "";
 
+    /// <summary>Where the owners of servers with <c>fleet.access</c> <c>owner</c> sign. It is a page apart from this hub, and the settings of these servers name the same one.</summary>
+    public string ApprovalPage { get; set; } = "https://approve.quibbon.com";
+
     public override int? LocalPort => BehindPort == 0 ? null : BehindPort;
 }
 
@@ -209,6 +212,9 @@ public sealed class FleetSettings
 
     /// <summary>With <c>owner</c>: whose signature counts, each as the line that the approval page shows (<c>name=id.key</c>).</summary>
     public List<string> Owners { get; set; } = [];
+
+    /// <summary>The same for people who may only approve and decline fixes, block or unblock an address, and take changes back.</summary>
+    public List<string> Approvers { get; set; } = [];
 
     /// <summary>The only page where a signature for this server may be made. Its host must not be the one of the hub. The passkeys are those of the domain above it.</summary>
     public string ApprovalPage { get; set; } = "https://approve.quibbon.com";

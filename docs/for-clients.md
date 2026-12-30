@@ -48,3 +48,14 @@ When something is wrong, a fix may be proposed. The page shows "Approve" and "De
 - **You decide on small things only:** starting, restarting or reloading one service. Everything else is for the people who look after your servers.
 - **Read it first.** The page says what will be done, and what visitors notice of it. Then you confirm with your passkey.
 - **You need not decide.** The people who look after your servers see the same problem and can do it for you.
+
+## Servers that are yours alone
+
+On some servers, nobody but you can approve anything. The page of such a server says so. What you may do there depends on your account:
+
+- **Can look:** you see everything, and change nothing.
+- **Can approve:** you also ask the AI, and approve or decline every fix that is proposed.
+- **Owner:** you also choose what runs without asking, and what is watched.
+
+For each change, you come to a second page, the approval page. It shows what the server is going to do, in the server's own words. Read it, then confirm with your passkey, and you are back where you were. "Go back" changes nothing. The server checks the passkey itself. It knows only those that were entered on the server.
+

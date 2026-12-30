@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fileName } from '../lib/act.ts';
-  import { call, message, noAnswer, on, product, refresh } from '../lib/app.svelte.ts';
+  import { call, message, noAnswer, on, product, refresh, signs } from '../lib/app.svelte.ts';
   import { ask } from '../lib/talk.svelte.ts';
   import { count } from '../lib/text.ts';
   import type { Card } from '../lib/types.ts';
@@ -51,9 +51,10 @@
 </script>
 <Dialog title="What {product} remembers" {close} cancelText="Close" {problem}>
   <fieldset><legend>Export</legend><p class="quiet">Saves the notes and what helped as a JSON file, as a copy or for another server. It may contain names and paths of this server.</p><Act kind="" run={save}>Export</Act></fieldset>
-  <fieldset><legend>Import</legend><input type="file" accept=".json,application/json" aria-label="File" bind:files>
+  <!-- Nobody can read a whole file before signing it. -->
+  {#if !signs(card.name)}<fieldset><legend>Import</legend><input type="file" accept=".json,application/json" aria-label="File" bind:files>
     <label class="choice"><input type="checkbox" bind:checked={replace}><span>Delete what is remembered now first</span></label>
-    <p class="quiet">Import only files that you trust: the AI reads them. An action from a file always asks you.</p><Act kind="" run={load}>Import</Act></fieldset>
+    <p class="quiet">Import only files that you trust: the AI reads them. An action from a file always asks you.</p><Act kind="" run={load}>Import</Act></fieldset>{/if}
   <fieldset><legend>Clean up</legend><select aria-label="What" bind:value={kind}><option value="lessons">What helped against problems</option><option value="notes">Notes</option><option value="">Both</option></select>
     <label for="memory-days">Not seen for so many days (optional)</label><input id="memory-days" type="number" min="0" max="36500" bind:value={days}>
     <label for="memory-text">With these words (optional)</label><input id="memory-text" maxlength="200" autocomplete="off" bind:value={words}>

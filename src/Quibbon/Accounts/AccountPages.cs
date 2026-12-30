@@ -11,12 +11,12 @@ internal static class AccountPages
     private sealed record Joining(string? Code, string? Password);
     private const string NoAddress = "The people of clients approve fixes with a passkey, at an address of their own. Set \"clientAccess\" in the settings of this hub first.";
 
-    private sealed record NewAccount(string? Name, Role Role, string? Client, string? Email, bool Mail, bool MayApprove);
+    private sealed record NewAccount(string? Name, Role Role, string? Client, string? Email, bool Mail, bool MayApprove, bool IsOwner);
 
     /// <param name="Mail">Sends it to the person, instead of showing it here.</param>
     private sealed record NewCode(bool Mail);
     private sealed record NewEmail(string? Email);
-    private sealed record NewRight(bool May);
+    private sealed record NewRight(bool May, bool IsOwner);
     private sealed record Named(string? Name);
     private sealed record NewOwner(string? Client);
     private sealed record NewLimits(int? MostServers, long? MonthlyAi, DateOnly? LastDay);
@@ -72,8 +72,11 @@ internal static class AccountPages
         }));
     }
 
+    private static string Allowed(Account account) => account.IsOwner ? $"made {account.Name} an owner of the servers of this client" : $"let {account.Name} approve fixes";
+
     /// <summary>Who is signed in, for the page.</summary>
-    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null, Access = AccessFor(context), MayApprove = context.RequestServices.GetService<ClientDecisions>()?.May(context) == true };
+    public static object Me(HttpContext context) => new { context.User.Identity!.Name, Role = Rights.RoleOf(context.User), HasAccount = DashboardAuth.AccountOf(context) is not null, IsClient = Reach.IsClient(context.User), Client = ClientOf(context)?.Name, Ai = AiFor(context), AiKey = ClientOf(context) is { } client ? context.RequestServices.GetService<AiKeys>()?.Of(client.Id) : null, Access = AccessFor(context), MayApprove = context.RequestServices.GetService<ClientDecisions>()?.May(context) == true,
+        IsOwner = context.RequestServices.GetService<ClientOrders>()?.IsOwner(context) == true, ApprovalPage = Reach.IsClient(context.User) ? context.RequestServices.GetService<Settings>()?.ClientAccess.ApprovalPage.TrimEnd('/') : null };
 
     private static Client? ClientOf(HttpContext context) => Reach.ClientOf(context.User) is { } id ? context.RequestServices.GetService<ClientBook>()?.Find(id) : null;
 
@@ -113,7 +116,7 @@ internal static class AccountPages
         accounts.MapGet("", (HttpContext context, Settings settings) => Json(new
         {
             Accounts = book.All.Select(a => new { a.Id, a.Name, a.Role, a.Client, a.AddedAt, a.LastSignIn, HasPassword = a.Password.Length > 0, Passkeys = a.Passkeys.Count, CodeUntil = a.Code.Length > 0 ? a.CodeUntil : (DateTimeOffset?)null, IsMe = a.Id == DashboardAuth.AccountOf(context)?.Id,
-                a.Email, a.MailOn, Browsers = a.Passkeys.Sum(p => p.Devices.Count), a.MayApprove, MailProblem = alerts?.ProblemOf(a.Id) ?? "" }),
+                a.Email, a.MailOn, Browsers = a.Passkeys.Sum(p => p.Devices.Count), a.MayApprove, a.IsOwner, MailProblem = alerts?.ProblemOf(a.Id) ?? "" }),
             // Null when this is no hub.
             Clients = clients?.All.Select(c => Describe(c, hub!, services.GetService<ClientUse>(), services.GetService<AiKeys>())),
             // Where the people of clients sign in. Empty: on this dashboard.
@@ -133,7 +136,7 @@ internal static class AccountPages
             if (wanted.MayApprove && !context.RequestServices.GetRequiredService<Settings>().ClientAccess.Enabled) throw new RejectedException(NoAddress);
             var (account, code) = book.Add(wanted.Name ?? "", wanted.Role, client?.Id ?? "", wanted.Email ?? "");
             Changed(context, "account_added", account, $"added the account {account.Name}, as {Describe(account.Role)}{(client is null ? "" : $" of the client {client.Name}")}");
-            if (wanted.MayApprove && book.SetMayApprove(account.Id, true) is { } allowed) Changed(context, "account_approve", allowed, $"let {allowed.Name} approve fixes");
+            if (wanted.MayApprove && book.SetMayApprove(account.Id, true, wanted.IsOwner) is { } allowed) Changed(context, "account_approve", allowed, Allowed(allowed));
             return await HandOutAsync(account, code, wanted.Mail, true, context);
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/role", IResult (string id, NewRole wanted, HttpContext context) => Try(() =>
@@ -152,8 +155,8 @@ internal static class AccountPages
         accounts.MapPost("/{id}/approve", IResult (string id, NewRight wanted, HttpContext context, Settings settings) => Try(() =>
         {
             if (wanted.May && !settings.ClientAccess.Enabled) return Problem(NoAddress, 409);
-            if (book.SetMayApprove(id, wanted.May) is not { } account) return TypedResults.NotFound();
-            Changed(context, "account_approve", account, wanted.May ? $"let {account.Name} approve fixes" : $"does not let {account.Name} approve fixes any more");
+            if (book.SetMayApprove(id, wanted.May, wanted.IsOwner) is not { } account) return TypedResults.NotFound();
+            Changed(context, "account_approve", account, wanted.May ? Allowed(account) : $"does not let {account.Name} approve fixes any more");
             return TypedResults.NoContent();
         })).Needs(Role.Administrator);
         accounts.MapPost("/{id}/code", async Task<IResult> (string id, NewCode wanted, HttpContext context) => await TryAsync(async () =>

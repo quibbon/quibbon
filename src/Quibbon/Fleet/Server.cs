@@ -211,6 +211,9 @@ public sealed record ServerSummary(string Machine, string System, bool DryRun, d
     /// <summary>The CPU usage of the last hour, or as long as Quibbon runs, in a few steps.</summary>
     public IReadOnlyList<double> Trend { get; init; } = [];
 
+    /// <summary>It does what the hub passes on only with the signature of one of its owners.</summary>
+    public bool NeedsOwner { get; init; }
+
     /// <summary>It has questions for the LLM of the hub.</summary>
     public bool UsesHubLlm { get; init; }
 
@@ -728,7 +731,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
             probes.All.Select(p => new Offer(p.Name, p.Description, p.Parameters)).ToList(),
             harness.Available.Where(a => !IsClosedToHub(a.Name)).Select(a => new Offer(a.Name, a.Description, a.Parameters)).ToList())
         {
-            Os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, UpSince = _upSince,
+            Os = System.Runtime.InteropServices.RuntimeInformation.OSDescription, UpSince = _upSince, NeedsOwner = settings.Fleet.NeedsOwner,
             DiskFree = machine?.Disks.MaxBy(d => d.UsedPercent)?.FreeBytes ?? 0, NetworkIn = machine?.NetworkInBytesPerSecond, NetworkOut = machine?.NetworkOutBytesPerSecond,
             Trend = latest.CpuTrend(TrendSteps),
             Tokens = tokens?.Totals, Version = Version, UsesHubLlm = hubModel is not null, UpdateNotice = latest.UpdateNotice,

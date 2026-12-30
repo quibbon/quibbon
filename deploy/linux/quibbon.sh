@@ -20,9 +20,10 @@ quibbon status               shows whether Quibbon runs
 quibbon logs                 follows the log
 quibbon token                shows the token for the dashboard
 quibbon id                   shows the line for the dashboard of a hub or for the viewer
-quibbon join-hub ID [--manage | --owner LINE...]
+quibbon join-hub ID [--manage | --owner LINE... [--approver LINE...]]
                          trusts the hub with this ID, which may then look; with --manage it may also approve actions;
-                         with --owner it may pass on what the person with this passkey signed, and LINE is what the approval page shows
+                         with --owner it may pass on what the person with this passkey signed, and LINE is what the approval page shows;
+                         somebody with --approver may only approve and decline fixes
 quibbon leave-hub            trusts no hub any more
 quibbon add-device NAME ID   lets the viewer on the PC with this ID open the dashboard
 quibbon add-phone NAME [--for ACCOUNT]
@@ -146,7 +147,7 @@ case $command in
         while [ "$left" -gt 0 ]; do
             case $1 in
                 --manage) set -- "$@" --manage; shift; left=$((left - 1)) ;;
-                --owner) [ "$left" -ge 2 ] || { usage >&2; exit 2; }; set -- "$@" "--owner=$2"; shift 2; left=$((left - 2)) ;;
+                --owner|--approver) [ "$left" -ge 2 ] || { usage >&2; exit 2; }; set -- "$@" "$1=$2"; shift 2; left=$((left - 2)) ;;
                 *) usage >&2; exit 2 ;;
             esac
         done

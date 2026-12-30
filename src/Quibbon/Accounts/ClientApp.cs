@@ -57,6 +57,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     private readonly ClientKeys _keys = new(book, new ClientPeople(book, clients), new Uri(settings.ClientAccess.Url), clock);
 
     private ClientDecisions Decisions => field ??= new ClientDecisions(clients, _keys, Main.GetService<Hub>(), Now, Main.GetService<AuditLog>(), Tell);
+    private ClientOrders Orders => field ??= new ClientOrders(clients, Main.GetService<Hub>(), Now, Main.GetService<AuditLog>());
 
     public override async ValueTask DisposeAsync()
     {
@@ -69,7 +70,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
     protected override string MorePolicy => InstallablePolicy;
 
     /// <summary>For <see cref="AccountPages.Me"/>.</summary>
-    protected override void AddTo(IServiceCollection services) => services.AddSingleton(book).AddSingleton(aiKeys).AddSingleton(Decisions);
+    protected override void AddTo(IServiceCollection services) => services.AddSingleton(book).AddSingleton(aiKeys).AddSingleton(Decisions).AddSingleton(Orders);
 
     /// <summary>A sign-in ends with its account, with its client, with a new code, and with the passkey it began with.</summary>
     protected override ClaimsPrincipal? Current(ClaimsPrincipal user) => Look(user) is var (account, passkey) ? PrincipalOf(account, passkey) : null;
@@ -101,6 +102,7 @@ public sealed class ClientApp(Settings settings, AccountBook book, ClientBook cl
         var server = api.MapGroup("/servers/{server}");
         Dashboard.MapReading(server);
         Decisions.Map(server, r => r.Needs(Role.Viewer).ForClients());
+        Orders.Map(server, r => r.Needs(Role.Viewer).ForClients());
         MapPasskeys(api.MapGroup("/me/passkeys").ForClients());
         MapAlerts(api.MapGroup("/me/alerts").ForClients());
         MapAiKey(api.MapGroup("/me/ai-key").ForClients());

@@ -33,7 +33,10 @@ public sealed class Member(string name, IServer server, Peer? peer = null) : IDi
     public bool IsOnline => server is not RemoteServer { IsConnected: false } && Summary is not null;
 
     /// <summary>Whether the hub may do more than look.</summary>
-    public bool IsManaged => server is not RemoteServer || Summary is { HubMayManage: true };
+    public bool IsManaged => !NeedsOwner && (server is not RemoteServer || Summary is { HubMayManage: true });
+
+    /// <summary>Whether it wants the signature of one of its owners for whatever changes something, which the hub can only pass on.</summary>
+    public bool NeedsOwner => server is not LocalServer && Summary is { NeedsOwner: true };
 
     /// <summary>Ends its connection for good.</summary>
     public void Dispose()

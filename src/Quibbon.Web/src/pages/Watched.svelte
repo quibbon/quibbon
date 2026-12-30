@@ -6,7 +6,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { act, changeWatched } from '../lib/act.ts';
-  import { app, call, isPhone, mayChange, mayManage, message, noAnswer, on, product, refresh } from '../lib/app.svelte.ts';
+  import { app, call, isPhone, mayChange, mayManage, message, noAnswer, on, product, refresh, signs } from '../lib/app.svelte.ts';
   import { open } from '../lib/talk.svelte.ts';
   import { count } from '../lib/text.ts';
   import type { Card, State } from '../lib/types.ts';
@@ -76,7 +76,7 @@
   <NewThings {card} state={now} />
   <section class="card" aria-labelledby="watched-title"><header><h2 id="watched-title">What is watched here</h2>{#if may}<div class="row"><button type="button" class="small" disabled={isLooking} onclick={lookAround}><Icon name="search" size={14} />{isLooking ? 'Looking…' : 'Look for more'}</button><button type="button" class="small" onclick={() => open(AddWatch, { server: name, watched: w })}><Icon name="plus" size={14} />Add by name</button></div>{/if}</header>
     <div class="body">
-      <p class="quiet">{!w.mayChange ? 'The settings file of this server says that this can only be changed there.' : isPhone ? 'You can change this on a computer.' : !app.isAdmin ? 'Only an administrator can change this.' : !may ? 'Only a hub that may manage this server can change this here.' : `Tick what ${product} should watch, then save. Everything is tried first. If something you added here stops, ${product} may offer to restart it, but always asks you.`}</p>
+      <p class="quiet">{!w.mayChange ? 'The settings file of this server says that this can only be changed there.' : isPhone ? 'You can change this on a computer.' : !may && signs(name) ? 'Only an owner of this server can change this.' : !app.isAdmin && !signs(name) ? 'Only an administrator can change this.' : !may ? 'Only a hub that may manage this server can change this here.' : `Tick what ${product} should watch, then save. Everything is tried first. If something you added here stops, ${product} may offer to restart it, but always asks you.`}</p>
       {#if look && !isLooking && !told}<p role="status">{found.length > 0 ? `Found ${count(found.length, 'thing')} that ${found.length === 1 ? 'is' : 'are'} not watched yet.` : 'Everything that was found is in the list already.'}</p>{/if}
       {#each look?.notes ?? [] as n, i (i)}<p class="warn">{n}</p>{/each}
       {#if told}<p class={told.isBad ? 'bad' : 'good'} role="status">{told.text}</p>{/if}

@@ -24,7 +24,7 @@ public sealed class OwnerDesk : IOwners
 
     public OwnerDesk(Settings settings, AuditLog audit, TimeProvider clock)
     {
-        var owners = settings.Fleet.NeedsOwner ? settings.Fleet.Owners.Select(OwnerKey.Parse).OfType<OwnerKey>().ToList() : [];
+        var owners = OwnerKey.AllOf(settings.Fleet);
         var page = new Uri(settings.Fleet.ApprovalPage);
         (_check, _audit) = (new OwnerCheck(page, DomainOf(page), () => owners, clock), audit);
     }

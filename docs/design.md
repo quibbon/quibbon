@@ -229,6 +229,13 @@ requests (`ServerOperation`), and the dashboard of a single server uses the same
   The helper checks it, with its own copy of the owners from `quibbon.fleet.json`, and writes the signed text to the audit log. Any command at all
   and the import of a memory stay on the server's own dashboard. A hub can still show false things, hold messages back, and give false answers as
   the LLM, which can start actions whose mode is `auto`, within the hourly limit.
+- **Who may sign what is on the server too.** A passkey in `fleet.approvers` counts only for the operations in `OwnerKey.ForApprovers`, which are what an operator may do.
+  The helper decides it from the signed text itself. A test keeps this list and the roles of the hub the same.
+- **The hub has roles for the same people** (`ClientOrders`): looking, approving, owner. They only decide which buttons somebody sees and which orders the hub passes on. A
+  hub that somebody took over can give everybody the role of an owner, and the server still asks for a passkey that it knows. These orders have a path of their own
+  (`/api/servers/{server}/signed/…`), so nothing of the team's dashboard is open to clients by accident, and they work only for servers with `owner`.
+- **The order waits in the browser tab** while the person is on the approval page (`signed.ts`), and is sent again with the signature. A link with a signature does nothing by itself:
+  the tab must have made the order, and the number must be the one that it got. The address of the approval page is a setting of the hub (`clientAccess.approvalPage`), never what a server says.
 - **The approval page** (`approve/`) is four static files without outside code, and it has no connection to any server. The question for the passkey is made
   from the text that it shows. It numbers the lines, keeps right-to-left letters in their stored order, and shows invisible characters, stacked marks and
   long gaps as ⟦…⟧ with a warning. The server adds the action and all its values to each text. The page has a machine of its own, to which the hub has no

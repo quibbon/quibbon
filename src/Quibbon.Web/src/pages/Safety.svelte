@@ -1,6 +1,6 @@
 <script lang="ts">
   import { act, removeServer } from '../lib/act.ts';
-  import { app, isPhone, link, mayChange, mayManage, product } from '../lib/app.svelte.ts';
+  import { app, isPhone, link, mayChange, mayManage, product, signs } from '../lib/app.svelte.ts';
   import { ask } from '../lib/talk.svelte.ts';
   import { labelOf, time } from '../lib/text.ts';
   import type { Card, Choice, State } from '../lib/types.ts';
@@ -28,7 +28,7 @@
   {#if state.blocks.length === 0}<p class="quiet">{product} blocks no address at the moment.</p>{:else}<ul class="items">{#each state.blocks as b (b.address)}<li><span><b>{b.address}</b> <span class="quiet">until {time(b.until)}</span></span>{#if may}<Act run={() => act(card.name, `/blocks/${encodeURIComponent(b.address)}/remove`)}>Unblock</Act>{/if}</li>{/each}</ul>{/if}
 </div></section>
 {#if changes.length > 0}<section class="card"><header><h2>What you can take back</h2></header><div class="body"><ul class="items">{#each changes as c (c.id)}<li><span>{c.title} <span class="quiet">since {time(c.at)}</span></span>{#if may}<Act run={() => act(card.name, `/changes/${encodeURIComponent(c.id)}/undo`)}>Undo</Act>{/if}</li>{/each}</ul></div></section>{/if}
-<section class="card"><header><h2>What {product} may do here</h2></header><div class="body"><p class="quiet">The AI can only propose these actions. {!state.choices ? 'The settings file decides which of them run without asking.' : mayManage(card) ? 'Choose which of them wait for your approval.' : 'An administrator chooses which of them wait for approval.'}</p>
+<section class="card"><header><h2>What {product} may do here</h2></header><div class="body"><p class="quiet">The AI can only propose these actions. {!state.choices ? 'The settings file decides which of them run without asking.' : mayManage(card) ? 'Choose which of them wait for your approval.' : signs(card.name) ? 'An owner of this server chooses which of them wait for approval.' : 'An administrator chooses which of them wait for approval.'}</p>
   <ul class="items">{#each actions as a (a.name)}<li><div><code>{a.name}</code><p class="quiet">{a.description}</p></div>
     {#if state.choices && mayManage(card) && !a.isFixed}<select class="mode" aria-label="What {a.name} may do" value={a.mode} onchange={e => { const mode = e.currentTarget.value; e.currentTarget.value = a.mode; choose(a, mode); }}><option value="ask">{words('ask', a.alwaysAsks)}</option>{#if !a.alwaysAsks}<option value="auto">{words('auto')}</option>{/if}<option value="off">{words('off')}</option></select>
     {:else}<Chip kind={a.mode === 'auto' ? 'warn' : 'quiet'} text={words(a.mode, a.alwaysAsks)} />{/if}

@@ -14,6 +14,7 @@ public class OwnerTests
     {
         var folder = Directory.CreateTempSubdirectory("quibbon-hub-").FullName;
         using var anna = new TestPasskey("anna");
+        using var ben = new TestPasskey("ben");
         using var eve = new TestPasskey("eve");
         using var hub = Identity.LoadOrCreate(Path.Combine(folder, "hub.pem"));
         const string Fleet = "/etc/quibbon/quibbon.fleet.json", Runs = "systemctl show -p MainPID --value nginx";
@@ -21,7 +22,8 @@ public class OwnerTests
         try
         {
             Assert.That(await ShellAsync($"quibbon join-hub {hub.Id} --owner '{anna.Line}' --manage 2>&1 || echo refused"), Does.Contain("either --manage or --owner").And.EndsWith("refused"));
-            Assert.That(await ShellAsync($"quibbon join-hub {hub.Id} --owner '{anna.Line}'"), Does.Contain("only with the passkey of: anna"));
+            Assert.That(await ShellAsync($"quibbon join-hub {hub.Id} --approver '{ben.Line}' 2>&1 || echo refused"), Does.Contain("at least one --owner").And.EndsWith("refused"));
+            Assert.That(await ShellAsync($"quibbon join-hub {hub.Id} --owner '{anna.Line}' --approver '{ben.Line}'"), Does.Contain("only with the passkey of: anna").And.Contain("may only approve and decline fixes: ben"));
             // The page of the trial has another address than the usual one.
             await ShellAsync($"sed -i 's|\"access\": \"owner\"|\"access\": \"owner\", \"approvalPage\": \"{TestPasskey.Page}\"|' {Fleet} && quibbon restart");
             Assert.That(await ShellAsync($"stat -c '%U %G %a' {Fleet}; runuser -u quibbon -- sh -c 'echo x >>{Fleet}' 2>/dev/null || echo closed"), Is.EqualTo("root quibbon 640\nclosed"));
@@ -56,6 +58,18 @@ public class OwnerTests
             Assert.That(done.Json, Does.Contain("\"succeeded\":true"));
             Assert.That(await ShellAsync(Runs), Is.Not.EqualTo(before));
             Assert.That((await AskAsync(signed)).Message, Does.Contain("used already"));
+
+            // What only an owner may choose. The helper refuses the other one, whatever the hub thinks.
+            var mode = new ServerRequest(ServerOperation.ChooseMode, "restart_service") { Text = "off" };
+            asked = (await AskAsync(mode)).Read<ToSign>();
+            Assert.That((await AskAsync(mode with { Number = asked.Number, Signature = ben.Sign(asked) })).Message, Does.Contain("Everything else is for its owners"));
+            foreach (var wanted in new[] { "off", "ask" })
+            {
+                asked = (await AskAsync(mode with { Text = wanted })).Read<ToSign>();
+                Assert.That((await AskAsync(mode with { Text = wanted, Number = asked.Number, Signature = anna.Sign(asked) })).IsOk, Is.True, wanted);
+                Assert.That(await ShellAsync("cat /var/lib/quibbon/action-modes.json"), wanted == "off" ? Does.Contain("off") : Does.Not.Contain("off"));
+            }
+
             Assert.That(await ShellAsync("grep owner_signed /var/lib/quibbon-helper/audit*.jsonl"), Does.Contain("\"anna\"").And.Contain("nginx").And.Not.Contain("eve"));
         }
         finally

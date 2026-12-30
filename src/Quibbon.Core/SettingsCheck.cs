@@ -137,13 +137,17 @@ public static class SettingsCheck
 
     private static void CheckOwners(FleetSettings fleet, Action<bool, string> require)
     {
-        require(Uri.TryCreate(fleet.ApprovalPage, UriKind.Absolute, out var page) && (page.Scheme == Uri.UriSchemeHttps || (page.Scheme == Uri.UriSchemeHttp && page.Host == "localhost")), "fleet.approvalPage must be an https address.");
+        require(IsPage(fleet.ApprovalPage), "fleet.approvalPage must be an https address.");
         if (!fleet.NeedsOwner) return;
         var owners = fleet.Owners.Select(o => OwnerKey.Parse(o ?? "")).ToList();
+        var approvers = fleet.Approvers.Select(o => OwnerKey.Parse(o ?? "")).ToList();
+        require(!approvers.Contains(null), "fleet.approvers must only have lines of the approval page, such as max=ID.KEY.");
+        var all = owners.Concat(approvers).OfType<OwnerKey>().ToList();
         require(owners.Count > 0 && !owners.Contains(null), "fleet.owners must have at least one line of the approval page, such as anna=ID.KEY, when fleet.access is owner.");
-        require(owners.OfType<OwnerKey>().DistinctBy(o => o.Id).Count() == owners.OfType<OwnerKey>().Count() && owners.OfType<OwnerKey>().DistinctBy(o => o.Name).Count() == owners.OfType<OwnerKey>().Count(),
-            "fleet.owners: every passkey needs its own name, and can be there once.");
+        require(all.DistinctBy(o => o.Id).Count() == all.Count && all.DistinctBy(o => o.Name).Count() == all.Count, "fleet.owners and fleet.approvers: every passkey needs its own name, and can be there once.");
     }
+
+    private static bool IsPage(string address) => Uri.TryCreate(address, UriKind.Absolute, out var page) && (page.Scheme == Uri.UriSchemeHttps || (page.Scheme == Uri.UriSchemeHttp && page.Host == "localhost"));
 
     private static void CheckAlerts(Settings settings, Action<bool, string> require)
     {
@@ -222,6 +226,7 @@ public static class SettingsCheck
         require(clients.Enabled || clients is { Certificate: "", Key: "", BehindPort: 0 }, "clientAccess has a certificate, a key or behindPort, but no url.");
         if (!clients.Enabled) return;
         CheckEntrance(settings, "clientAccess", clients, require);
+        require(IsPage(clients.ApprovalPage), "clientAccess.approvalPage must be an https address.");
         require(settings.Hub.Enabled, "clientAccess is only for a hub. Set hub.enabled, or remove clientAccess.");
         require(PortOf(clients.Url) is not { } port || PortOf(settings.Phone.Url) != port, "clientAccess.url needs another port than phone.url.");
         if (clients.LocalPort is not { } local) return;

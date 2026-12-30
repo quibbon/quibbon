@@ -68,7 +68,7 @@ public partial class FleetTests
         var services = new FakeServices();
         Directory.CreateDirectory(Path.Combine(_folder.Path, name));
         var audit = new AuditLog(Path.Combine(_folder.Path, name, "audit.jsonl"), _clock);
-        var harness = new Harness([new RestartServiceAction(settings, services), new AnyCommandAction(settings.Harness.AnyCommand, new FreeRunner(new FakeRunner()))], settings.Harness, audit, _clock);
+        var harness = new Harness([new RestartServiceAction(settings, services), new AnyCommandAction(settings.Harness.AnyCommand, new FreeRunner(new FakeRunner()))], settings.Harness, audit, _clock, new ActionModes(Path.Combine(_folder.Path, name, "modes.json")));
         var probes = new ProbeCatalog([new ServiceProbe(settings, services, new FakeRunner())]);
         var store = new IncidentStore(Path.Combine(_folder.Path, name, "incidents.json"));
         if (waiting.Length > 0) store.Add(new Incident("i1", null, "A question", _clock.Now, "x") { State = IncidentState.WaitingForApproval, Proposals = [.. waiting] });
@@ -76,8 +76,12 @@ public partial class FleetTests
         var latest = new LatestSnapshot();
         latest.Set(new Snapshot(_clock.Now, new MachineMetrics(12, 100, 50, [new DiskUsage("/", 100, 25)], 0, 0), [], []));
         var blocks = new BlockList(new FakeFirewall(), Path.Combine(_folder.Path, name, "blocks.json"), audit, _clock);
-        return (new LocalServer(settings, latest, store, desk, probes, harness, blocks, new AutomationSchedule([], _ => null, _clock)), services, settings);
+        var watched = _canWatch ? new WatchedKeeper(settings, new WatchedList(settings, Path.Combine(_folder.Path, name, "watched.json")), services, _ => Task.FromResult(new FoundHere([service], [], service, [])), (_, _) => { }, (_, _) => Task.FromResult<string?>(null)) : null;
+        return (new LocalServer(settings, latest, store, desk, probes, harness, blocks, new AutomationSchedule([], _ => null, _clock), watched: watched, websites: _canWatch ? new WebsiteChecker(new HttpClient()) : null), services, settings);
     }
+
+    /// <summary>Whether what a <see cref="Machine"/> watches can be changed.</summary>
+    private bool _canWatch;
 
     private Hub NewHub(LocalServer? local = null) => new(Path.Combine(_folder.Path, "servers.json"), local, _clock);
 

@@ -57,6 +57,11 @@ internal sealed class ClientDecisions(ClientBook clients, ClientKeys keys, Hub? 
         : !clients.HasAccess(me.Client) ? "Your access has ended."
         : !isManaged ? "This server cannot be changed from here. The people who look after your servers decide on it there." : null;
 
+    /// <summary>For a server that belongs to these people alone. It has its own list of whose signature counts.</summary>
+    private string? WhyNotSigned(Proposal proposal, Account me) =>
+        proposal.Action == AnyCommandAction.ActionName ? "The AI wrote this command, so it can only be approved on the server's own dashboard."
+        : !me.MayApprove ? "Your account may only look." : !clients.HasAccess(me.Client) ? "Your access has ended." : null;
+
     private static string ResultOf(ServerResponse response, bool isApproval)
     {
         if (response.Status == ServerResponse.Lost) return "The server did not answer, so nobody knows yet whether it happened.";
@@ -79,8 +84,10 @@ internal sealed class ClientDecisions(ClientBook clients, ClientKeys keys, Hub? 
         if (response.Status != StatusCodes.Status200OK || find(context) is not { } me) return response;
         try
         {
-            var isManaged = MemberOf(context, server) is { IsManaged: true };
-            var open = response.Read<Incident>().Proposals.Where(p => p.State == ProposalState.Pending).ToDictionary(p => p.Id, p => (Effect: ClientFixes.EffectOf(p), WhyNot: WhyNot(p, me, isManaged)));
+            var member = MemberOf(context, server);
+            var open = response.Read<Incident>().Proposals.Where(p => p.State == ProposalState.Pending).ToDictionary(p => p.Id, p => member is { NeedsOwner: true }
+                ? (Effect: ClientFixes.EffectOf(p) ?? "Read all of it on the next page, where you sign it.", WhyNot: WhyNotSigned(p, me))
+                : (Effect: ClientFixes.EffectOf(p), WhyNot: WhyNot(p, me, member is { IsManaged: true })));
             if (open.Count == 0 || JsonNode.Parse(response.Json) is not JsonObject incident) return response;
             foreach (var proposal in incident["proposals"]!.AsArray())
                 if (open.TryGetValue((string)proposal!["id"]!, out var it)) proposal[it.WhyNot is null ? "effect" : "whyNot"] = it.WhyNot ?? it.Effect;

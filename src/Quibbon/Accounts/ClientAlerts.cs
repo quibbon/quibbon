@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Quibbon.Actions;
 using Quibbon.Alerts;
 using Quibbon.Fleet;
 using Quibbon.Incidents;
@@ -280,13 +281,13 @@ public sealed class ClientAlerts(Settings settings, Hub hub, ClientBook clients,
     /// <summary>Whether a fix waits that this person may approve. When the server does not say, nobody is asked for anything.</summary>
     private async Task<bool> IsForAsync(string id, ClientMessage message, CancellationToken cancellation)
     {
-        if (message.News != ClientNews.WaitsForApproval || Receiver(id, message) is not { MayApprove: true } account || hub.FindOf(account.Client, message.Server) is not { IsManaged: true } member) return false;
+        if (message.News != ClientNews.WaitsForApproval || Receiver(id, message) is not { MayApprove: true } account || hub.FindOf(account.Client, message.Server) is not { } member || !(member.IsManaged || member.NeedsOwner)) return false;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(Patience);
         try
         {
             var response = await member.Server.CallAsync(new ServerRequest(ServerOperation.Incident, message.Incident), limit.Token);
-            return response.Status == StatusCodes.Status200OK && response.Read<Incident>().Proposals.Any(p => p.State == ProposalState.Pending && ClientFixes.EffectOf(p) is not null);
+            return response.Status == StatusCodes.Status200OK && response.Read<Incident>().Proposals.Any(p => p.State == ProposalState.Pending && (member.NeedsOwner ? p.Action != AnyCommandAction.ActionName : ClientFixes.EffectOf(p) is not null));
         }
         catch (Exception e) when (e is JsonException || e is OperationCanceledException && !cancellation.IsCancellationRequested)
         {

@@ -107,7 +107,7 @@ public sealed class FleetLink(FleetSettings settings, Identity me, LocalServer s
 
             var statement = new Statement(me.Id, Environment.MachineName, request.Number, OwnerRequests.SubjectOf(request), request.Operation == ServerOperation.Decline ? "decline" : "approve", text);
             if (request.Signature is not { } signature)
-                return ServerResponse.Of(new ToSign(statement.Server, statement.Machine, await owners.AskAsync(cancellation), statement.Subject, statement.Choice, text, [.. settings.Owners.Select(OwnerKey.Parse).OfType<OwnerKey>().Select(o => o.Id)]))
+                return ServerResponse.Of(new ToSign(statement.Server, statement.Machine, await owners.AskAsync(cancellation), statement.Subject, statement.Choice, text, [.. OwnerKey.AllOf(settings).Where(o => o.MaySign(statement.Subject)).Select(o => o.Id)]))
                     with { Status = ServerResponse.NeedsSignature, Message = "An owner of this server has to sign this." };
             string owner;
             try
