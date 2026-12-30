@@ -70,6 +70,7 @@ const [, , care, approve, mia, eva, max] = process.argv, out = process.env.PICTU
     await picture(owner, 'owner-done');
     expect('nothing is kept', await owner.evaluate(() => sessionStorage.length), /^0$/);
     await owner.getByRole('button', { name: 'Decline' }).first().click();
+    await owner.locator('#sign').waitFor();
     expect('declining is signed as declining', await owner.locator('#question').innerText(), /[Dd]ecline/);
     await owner.click('#sign');
     await owner.getByText('Declined. Nothing was done').first().waitFor();
