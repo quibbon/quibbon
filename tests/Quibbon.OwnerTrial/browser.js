@@ -3,13 +3,14 @@
 //   node tests/Quibbon.OwnerTrial/browser.js [folder for pictures]     (after dotnet build tests/Quibbon.OwnerTrial)
 const path = require('path'), { spawn, execSync } = require('child_process');
 const { chromium } = require(path.join(execSync('npm root -g').toString().trim(), 'playwright'));
-const hub = 'http://localhost:5611', approve = 'http://localhost:5612', out = process.argv[2];
+// With HUB and PAGE it tries one that runs already, and with AT (such as 127.0.0.1:8443) it finds both names there, whatever their certificate.
+const { HUB, PAGE, AT } = process.env, hub = HUB ?? 'http://localhost:5611', approve = PAGE ?? 'http://localhost:5612', out = process.argv[2];
 const dll = path.join(__dirname, 'bin/Debug/net10.0/Quibbon.OwnerTrial.dll');
 
 (async () => {
-  const server = spawn('dotnet', [dll, '5611', '5612'], { stdio: ['ignore', 'pipe', 'inherit'] }), wrong = [];
-  await Promise.race([new Promise(r => server.stdout.once('data', r)), new Promise((_, no) => setTimeout(() => no(new Error('The trial did not start')), 20000))]);
-  const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined });
+  const server = HUB ? null : spawn('dotnet', [dll, '5611', '5612'], { stdio: ['ignore', 'pipe', 'inherit'] }), wrong = [];
+  if (server) await Promise.race([new Promise(r => server.stdout.once('data', r)), new Promise((_, no) => setTimeout(() => no(new Error('The trial did not start')), 20000))]);
+  const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined, args: AT ? [`--host-resolver-rules=MAP *.quibbon.com ${AT}`, '--ignore-certificate-errors'] : [] });
   const expect = (name, got, want) => { const ok = want.test(got); console.log(`${ok ? 'ok   ' : 'WRONG'} ${name}: ${got.replaceAll('\n', ' | ')}`); if (!ok) wrong.push(name); };
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -51,6 +52,7 @@ const dll = path.join(__dirname, 'bin/Debug/net10.0/Quibbon.OwnerTrial.dll');
     expect('another text', await decide('text', 'approve'), /^Refused: Something else/);
     expect('another server', await decide('machine', 'approve'), /^Refused: Something else/);
     expect('decline into approve', await decide('choice', 'decline'), /^Refused: Something else/);
+    expect('approve into decline', await decide('choice', 'approve'), /^Refused: Something else/);
     expect('made up number', await decide('number', 'approve'), /^Refused: It took too long/);
     expect("the hub's own page", await decide('page', 'approve'), /^Refused: It was signed on another page/);
     expect('twice', await decide('twice', 'approve'), /^Accepted: .*\nRefused: This signature was used already/);
@@ -80,7 +82,7 @@ const dll = path.join(__dirname, 'bin/Debug/net10.0/Quibbon.OwnerTrial.dll');
     expect('without face or finger', await page.locator('#problem').innerText(), /Nothing was approved|did not work/);
   } finally {
     await browser.close();
-    server.kill();
+    server?.kill();
   }
   if (wrong.length) { console.error(`\nWRONG: ${wrong.join('; ')}`); process.exit(1); }
   console.log('\nAll as expected.');

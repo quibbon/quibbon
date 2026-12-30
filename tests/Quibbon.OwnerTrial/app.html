@@ -11,7 +11,7 @@
   output { display: block; margin: 1rem 0; font-weight: 600; white-space: pre-line; }
 </style>
 <h1>Trial of the approval page</h1>
-<p>This page plays the hub and a customer's server called "shop". Nothing on this computer is changed.</p>
+<p>This page plays the hub and a customer's server called "shop". Nothing is changed anywhere.</p>
 <h2>1. Trust a passkey</h2>
 <p><a id="new" target="_blank">Create a passkey</a> on the approval page, and paste its line here. On a real server, this is a command.</p>
 <input id="line" aria-label="Line of the passkey"> <button id="trust">Trust it</button>
@@ -21,7 +21,7 @@
   <option value="">It works as it should</option>
   <option value="text">Hacked: it shows another text</option>
   <option value="machine">Hacked: it shows the name of another server</option>
-  <option value="choice">Hacked: it turns "decline" into "approve"</option>
+  <option value="choice">Hacked: it turns your choice around</option>
   <option value="number">Hacked: it makes up the number</option>
   <option value="page">Hacked: it asks for the passkey on its own page</option>
   <option value="twice">Hacked: it sends the same signature twice</option>
@@ -33,7 +33,7 @@
   const to64 = b => btoa(Array.from(new Uint8Array(b), c => String.fromCharCode(c)).join('')).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
   const from64 = t => Uint8Array.from(atob(t.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
   const say = text => { $('result').textContent = text; };
-  const page = await (await fetch('/page')).text();
+  const { page, domain } = await (await fetch('/page')).json();
   $('new').href = `${page}/#new`;
   $('trust').onclick = async () => say((await post('/trust', { value: $('line').value })).ok ? 'The server trusts this passkey now.' : 'That is not the line of a passkey.');
   const send = async answer => (await post('/check', answer)).text();
@@ -45,7 +45,7 @@
     if (kind === 'machine') fix.machine = 'test-server';
     if (kind === 'number') fix.number = fix.number.replace(/^.{8}/, 'AAAAAAAA');
     if (kind === 'page') {
-      const key = await navigator.credentials.get({ publicKey: { challenge: from64(fix.challenge), rpId: 'localhost', userVerification: 'required', allowCredentials: fix.keys.map(k => ({ type: 'public-key', id: from64(k) })) } });
+      const key = await navigator.credentials.get({ publicKey: { challenge: from64(fix.challenge), rpId: domain, userVerification: 'required', allowCredentials: fix.keys.map(k => ({ type: 'public-key', id: from64(k) })) } });
       say(await send({ number: fix.number, choice, id: to64(key.rawId), clientData: to64(key.response.clientDataJSON), authenticatorData: to64(key.response.authenticatorData), signature: to64(key.response.signature) }));
       return;
     }
@@ -57,7 +57,7 @@
   if (location.hash.startsWith('#signed/')) {
     const answer = JSON.parse(new TextDecoder().decode(from64(location.hash.slice(8)))), kind = sessionStorage.getItem('hub');
     history.replaceState(null, '', '/');
-    if (kind === 'choice') answer.choice = 'approve';
+    if (kind === 'choice') answer.choice = answer.choice === 'approve' ? 'decline' : 'approve';
     const first = await send(answer);
     say(kind === 'twice' ? `${first}\n${await send(answer)}` : first);
   }
