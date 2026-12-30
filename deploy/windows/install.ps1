@@ -40,10 +40,25 @@ elseif ($Yes) { & $new $settings --setup --yes }
 else { & $new $settings --setup }
 if ($LASTEXITCODE -ne 0) { throw "Nothing was installed. Correct $settings, then run this script again." }
 
-foreach ($name in 'quibbon', 'quibbon-helper') { if (Get-Service $name -ErrorAction SilentlyContinue) { Stop-Service $name -Force } }
-Copy-Item (Join-Path $Source '*') $program -Recurse -Force
-
 $exe = Join-Path $program 'quibbon.exe'
+
+# A service counts as stopped a moment before its process ends, and until then Windows lets nobody replace or remove the program.
+function Test-Free([string] $file, [int] $seconds = 30) {
+    $end = [DateTime]::UtcNow.AddSeconds($seconds)
+    while (Test-Path -LiteralPath $file) {
+        try { [IO.File]::Open($file, 'Open', 'ReadWrite', 'None').Dispose(); return $true }
+        catch { if ([DateTime]::UtcNow -ge $end) { return $false } }
+        Start-Sleep -Milliseconds 250
+    }
+    return $true
+}
+
+foreach ($name in 'quibbon', 'quibbon-helper') { if (Get-Service $name -ErrorAction SilentlyContinue) { Stop-Service $name -Force } }
+if (-not (Test-Free $exe)) {
+    foreach ($name in 'quibbon-helper', 'quibbon') { if (Get-Service $name -ErrorAction SilentlyContinue) { Start-Service $name } }
+    throw "$exe is still in use, so the version that was there runs again. Close other windows that use it, then run this again."
+}
+Copy-Item (Join-Path $Source '*') $program -Recurse -Force
 
 function Invoke-Checked([string] $what, [scriptblock] $command) {
     & $command | Out-Null
