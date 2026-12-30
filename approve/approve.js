@@ -125,25 +125,31 @@ function pairOf(der) {
   return pair;
 }
 
-const seenKey = 'quibbon-codes';
+/** With the name and the role, because a known passkey under the name of somebody else, or as an owner, is something new. */
+const asSeen = (key, code) => `${key.role} ${key.name} ${code}`;
+const seenKey = 'quibbon-people';
 const seen = () => { try { const kept = JSON.parse(localStorage.getItem(seenKey) ?? '[]'); return Array.isArray(kept) ? kept : []; } catch { return []; } };
 const remember = codes => { try { localStorage.setItem(seenKey, JSON.stringify([...new Set([...seen(), ...codes])].slice(-1000))); } catch { /* Then everybody is new here the next time. */ } };
+
+/** So many lists are never signed. With a higher number, a hub that was broken into could leave no room for later ones. For a new server it is lower, because that one takes it as its first. */
+const highest = { people: 1000000, add: 100000 };
 
 /** @param what people: a new list. add: the same, and then the command for one more server. */
 async function signPeople(what, asked) {
   const keys = readList(asked.text);
   if (!keys) { fail('This list cannot be read, so it cannot be signed. Go back and try again.'); return; }
+  if (asked.version > highest[what]) { fail('The number of this list is far too high, so something is wrong with the page you came from. Nothing was signed.'); return; }
   if (what === 'add' && !/^[a-z0-9.-]+:\d{1,5}\/[0-9a-f]{64}$/.test(settings.hub)) { fail('This page does not know yet which hub your servers belong to, so it cannot make the command.'); return; }
   const known = seen(), codes = new Map(await Promise.all(keys.map(async k => [k, await codeOf(k)])));
   // A single passkey can only be the one that signs, and that is checked.
-  const strange = keys.length > 1 ? keys.filter(k => !known.includes(codes.get(k))) : [], mustCompare = strange.length > 0;
+  const strange = keys.length > 1 ? keys.filter(k => !known.includes(asSeen(k, codes.get(k))) && !known.includes(asSeen({ ...k, role: 'owner' }, codes.get(k)))) : [], mustCompare = strange.length > 0;
   $('people-question').textContent = what === 'add' ? 'Who has a say on the new server?' : 'Is this list right?';
   $('people-what').textContent = what === 'add' ? 'Your server will trust these people, and nobody else. You sign that with your passkey, and then get the command.' : 'All your servers will trust these people, and nobody else. Whoever is not here can approve nothing any more.';
   const element = (tag, text, name = '') => { const made = document.createElement(tag); made.textContent = text; made.className = name; return made; };
   $('list').replaceChildren(...[...new Set(keys.map(k => k.name))].map(name => {
     const line = document.createElement('li'), own = keys.filter(k => k.name === name), unknown = own.filter(k => strange.includes(k));
     line.append(element('strong', name), ` ${own[0].role === 'owner' ? 'decides everything, also who is on this list' : 'approves and declines fixes'}, with ${own.length === 1 ? 'one passkey' : `${own.length} passkeys`}`);
-    if (unknown.length) line.append(element('p', unknown.length === 1 ? 'New on this device. The code of the passkey:' : 'New on this device. The codes of the passkeys:', 'warning'), ...unknown.map(k => element('code', codes.get(k))));
+    if (unknown.length) line.append(element('p', unknown.length === 1 ? 'New on this device, or in this role. The code of the passkey:' : 'New on this device, or in this role. The codes of the passkeys:', 'warning'), ...unknown.map(k => element('code', codes.get(k))));
     return line;
   }));
   show('compared-line', mustCompare);
@@ -163,7 +169,7 @@ async function signPeople(what, asked) {
       const mine = keys.find(k => k.id === toBase64(answered.rawId));
       if (mine?.role !== 'owner' || !await isBy(mine, answered)) fail('This passkey is not one of an owner on this list. Nothing was signed.');
       else {
-        remember(codes.values());
+        remember(keys.map(k => asSeen(k, codes.get(k))));
         const result = { ...partsOf(answered), number, version: asked.version };
         if (what === 'people') answer(result, 'people'); else showCommand(asked, mine, result);
       }

@@ -294,7 +294,7 @@ public partial class FleetTests
 
         async Task<(HttpStatusCode, string)> UseAsync(string code, string id)
         {
-            using var response = await server.PostAsync("/api/client/server", new { code, id });
+            using var response = await server.PostAsync("/api/client/server", new { code, id, owners = new[] { care.Miller, care.Jones }.SelectMany(c => Accounts.Of(c.Id)).SelectMany(PeopleBook.LinesOf).Select(k => k.Id) });
             return (response.StatusCode, await response.Content.ReadAsStringAsync());
         }
 
@@ -361,13 +361,13 @@ public partial class FleetTests
         async Task<(int Code, string Said)> RunAsync(string link)
         {
             using var said = new StringWriter();
-            return (await LinkCommand.RunAsync(link, "id1", http, said, said, default), said.ToString());
+            return (await LinkCommand.RunAsync(link, "id1", ["key1"], http, said, said, default), said.ToString());
         }
 
         foreach (var bad in new[] { "", $"http://app.example.com/#server/{code}", $"https://app.example.com/#join/{code}", $"https://app.example.com/#server/{code}x" }) Assert.That((await RunAsync(bad)).Code, Is.EqualTo(2), bad);
         Assert.That(sent, Is.Empty);
         var (exit, text) = await RunAsync($"https://app.example.com/#server/{code}");
-        Assert.That((exit, sent.Single()), Is.EqualTo((0, $$"""POST https://app.example.com/api/client/server https://app.example.com {"code":"{{code}}","id":"id1"}""")));
+        Assert.That((exit, sent.Single()), Is.EqualTo((0, $$"""POST https://app.example.com/api/client/server https://app.example.com {"code":"{{code}}","id":"id1","owners":["key1"]}""")));
         Assert.That(text, Does.Contain("added as web1"));
         (status, body) = (HttpStatusCode.NotFound, "{\"message\":\"Not good any more.\\u001b[2J\"}");
         (exit, text) = await RunAsync($"https://app.example.com/#server/{code}");

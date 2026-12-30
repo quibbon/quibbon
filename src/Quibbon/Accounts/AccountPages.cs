@@ -173,6 +173,8 @@ internal static class AccountPages
         accounts.MapPost("/{id}/code", async Task<IResult> (string id, NewCode wanted, HttpContext context) => await TryAsync(async () =>
         {
             if (IsMe(context, id)) return Problem("Change your own password instead.", 409);
+            // Whoever has the code can sign in as this person.
+            if (!wanted.Mail && IsOwned(book.Find(id)?.Client ?? "")) throw new RejectedException("This client has an owner, so only the person gets the link, by e-mail. Without an e-mail address, another owner of the client makes a new link. If there is no other one, remove the client and its servers and begin anew.");
             // Before the old passkeys end.
             if (wanted.Mail && book.Find(id) is { } person) CheckMail(person.Client, person.Email);
             var isNew = book.Find(id) is { Passkeys.Count: 0, LastSignIn: null };
@@ -183,6 +185,7 @@ internal static class AccountPages
         accounts.MapPost("/{id}/remove", IResult (string id, Nothing _, HttpContext context) => Try(() =>
         {
             if (IsMe(context, id)) return Problem("You cannot remove your own account. Another administrator can, or whoever signs in with the token.", 409);
+            IsOwned(book.Find(id)?.Client ?? "");
             if (book.Remove(id) is not { } account) return TypedResults.NotFound();
             Changed(context, "account_removed", account, $"removed the account {account.Name}");
             return TypedResults.NoContent();
@@ -191,7 +194,17 @@ internal static class AccountPages
         // Otherwise somebody of the team could let themselves in there. The first owner is invited from here, and one who lost every passkey gets a new code, which ends the old ones.
         void OwnersDecide(string client)
         {
-            if (hub is { IsForCustomers: true } && client.Length > 0 && book.Of(client).Any(a => a is { IsOwner: true, Passkeys.Count: > 0 })) throw new RejectedException("This client has an owner, who decides about its people. You can remove somebody, or make a new code for somebody who lost every passkey.");
+            if (IsOwned(client)) throw new RejectedException("This client has an owner, who decides about its people. You can remove somebody, or send a new link to somebody who lost every passkey.");
+        }
+
+        // Kept, because the team could remove the owner first.
+        bool IsOwned(string client)
+        {
+            if (hub is not { IsForCustomers: true } || clients?.Find(client) is not { } its) return false;
+            if (its.IsOwned) return true;
+            if (!book.Of(client).Any(a => a is { IsOwner: true, Passkeys.Count: > 0 }) && services.GetService<PeopleBook>()?.Latest(client) is null) return false;
+            clients.Own(client);
+            return true;
         }
 
         void CheckMail(string client, string email)
@@ -218,6 +231,7 @@ internal static class AccountPages
                 catch (IOException e)
                 {
                     problem = e.Message;
+                    if (IsOwned(account.Client)) return Problem($"The link was not sent, and the old passkeys do not work any more. Try again. {problem}", 502);
                 }
             }
 
@@ -231,12 +245,15 @@ internal static class AccountPages
         var amount = use is null ? null : client.AmountIn(use.Month);
         return new
         {
-            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi, client.LastDay, TeamLooksUntil = hub.LetsTeamLook?.Invoke(client.Id) == true ? client.TeamLooksUntil : null, AiKey = keys?.Of(client.Id),
+            client.Id, client.Name, Servers = hub.MembersOf(client.Id).Select(m => m.Name), client.MostServers, client.MonthlyAi, client.LastDay, client.IsOwned, TeamLooksUntil = hub.LetsTeamLook?.Invoke(client.Id) == true ? client.TeamLooksUntil : null, AiKey = keys?.Of(client.Id),
             Ai = use is null ? null : new { use.Counted, use.Answers, use.IsEstimated, use.ResetsOn, Amount = amount, Granted = amount - client.MonthlyAi, Percent = amount is { } most ? use.PercentOf(most) : (int?)null },
         };
     }
 
     /// <summary>For administrators of the team: the clients, and which servers each of them sees.</summary>
+    /// <summary>With a key, all questions about the servers go to the account that it belongs to, with pieces of their logs.</summary>
+    private const string OwnKey = "On this hub, only the people of the client choose its AI key.";
+
     private static void MapClients(RouteGroupBuilder api, ClientBook clients, Hub hub, AccountBook book)
     {
         api.MapPost("/clients", IResult (Named wanted, HttpContext context) => Try(() =>
@@ -289,6 +306,7 @@ internal static class AccountPages
         })).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/ai-key", async Task<IResult> (string id, NewKey wanted, HttpContext context) => await TryAsync(async () =>
         {
+            if (hub.IsForCustomers) return Problem(OwnKey, 403);
             if (context.RequestServices.GetService<AiKeys>() is not { } keys || clients.Find(id) is not { } client) return TypedResults.NotFound();
             var key = await keys.SetAsync(id, wanted.Key ?? "", () => clients.Find(id) is not null, context.RequestAborted);
             var by = context.User.Identity!.Name!;
@@ -299,6 +317,7 @@ internal static class AccountPages
         })).Needs(Role.Administrator);
         api.MapPost("/clients/{id}/ai-key/remove", IResult (string id, Nothing _, HttpContext context) => Try(() =>
         {
+            if (hub.IsForCustomers) return Problem(OwnKey, 403);
             if (clients.Find(id) is not { } client || context.RequestServices.GetService<AiKeys>()?.Remove(id) != true) return TypedResults.NotFound();
             var by = context.User.Identity!.Name!;
             Record(context.RequestServices, "client_ai_key_removed", new { client.Id, client.Name, by });

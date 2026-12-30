@@ -184,7 +184,7 @@ if (args.Contains("--id"))
     if (Value(LinkOf) is { } link)
     {
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
-        return await LinkCommand.RunAsync(link, identity.Id, http, Console.Out, Console.Error, CancellationToken.None);
+        return await LinkCommand.RunAsync(link, identity.Id, [.. OwnerKey.AllOf(settings.Fleet).Where(o => !o.OnlyApproves).Select(o => o.Id)], http, Console.Out, Console.Error, CancellationToken.None);
     }
 
     TrustCommand.ShowId(settings, identity.Id);

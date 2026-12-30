@@ -156,7 +156,8 @@ public sealed class OwnerCheck(Uri page, string domain, Func<IReadOnlyList<Owner
 
             string? Value(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         }
-        catch (JsonException)
+        // The second one: a text in it is no valid UTF-8.
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
             return false;
         }

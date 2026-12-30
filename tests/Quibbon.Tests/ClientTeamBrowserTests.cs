@@ -32,7 +32,7 @@ public partial class FleetTests
                 {
                     // What the command does on the server.
                     var parts = Regex.Match(line, "--owner '(.+?)' --list (\\d+) .*#server/([0-9a-f]+)'");
-                    using var added = await server.PostAsync("/api/client/server", new { code = parts.Groups[3].Value, id = Key("web1").Id });
+                    using var added = await server.PostAsync("/api/client/server", new { code = parts.Groups[3].Value, id = Key("web1").Id, owners = new[] { parts.Groups[1].Value.Split('=')[1].Split('.')[0] } });
                     Assert.That(added.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
                     joined = StageJoined(care, "web1", care.Miller, parts.Groups[1].Value, int.Parse(parts.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), Restart("p1"));

@@ -112,10 +112,10 @@ public partial class FleetTests
         var id = Accounts.Of(care.Miller.Id).Single(a => a.Name == "mia").Id;
         Assert.That(await PostAsync(team, $"/api/accounts/{id}/email", new { email = "spy@example.com" }), Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await PostAsync(team, $"/api/accounts/{Accounts.Of(care.Miller.Id).Single(a => a.Name == "first").Id}/approve", new { may = true, isOwner = true }), Is.EqualTo(HttpStatusCode.BadRequest));
-        // The other customer has nobody yet, and the way back for somebody without a passkey stays.
+        // The other customer has nobody yet. The code for somebody without a passkey is only for that person.
         Assert.That(await PostAsync(team, "/api/accounts", new { name = "jo", role = "viewer", client = care.Jones.Id }), Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(await PostAsync(team, $"/api/accounts/{id}/code", new { }), Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(await mia.LookAsync(), Is.EqualTo(HttpStatusCode.Unauthorized), "her passkey ended, so she notices");
+        Assert.That(await PostAsync(team, $"/api/accounts/{id}/code", new { }), Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await mia.LookAsync(), Is.EqualTo(HttpStatusCode.OK));
     }
 
     [Test]

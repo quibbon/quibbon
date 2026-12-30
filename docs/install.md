@@ -302,8 +302,10 @@ When customers look after their servers themselves, give them a hub of their own
 
 - **Your team sees only** the name of each server, whose it is, whether it is connected and its version of Quibbon. It gets no messages about these servers, except that one has an old Quibbon.
 - **An owner can let your team look** for 1, 7 or 30 days, under "People". You can change nothing on their servers, also not then. The customer sees under "What happened" when one of you looked.
-- **You invite the first owner** of each customer. As soon as they have a passkey, they decide who else belongs there. From then on, you can only remove somebody, or make a new link for somebody who lost every passkey.
-  It ends the old passkeys and is in "What happened".
+- **You invite the first owner** of each customer. As soon as they have a passkey, they decide who else belongs there. From then on, you can only remove somebody, or send a new link by e-mail to
+  somebody who lost every passkey. Only that person gets the link, it ends the old passkeys, and it is in "What happened". Without an e-mail address, another owner makes the link. So a customer needs two owners, or
+  one with an e-mail address. Otherwise, remove the client and its servers, and begin anew.
+- **Only the customer chooses its AI key,** because the questions with pieces of logs go to whoever has the account of the key.
 - **Such a hub has no servers of your own,** besides itself. Servers that were given to clients on another hub do not move here. Their owners add them with the command of the approval page.
 - This is about what your team does in its daily work. Whoever is root on the hub could change the program, and then read what the servers show. Changing something on them still takes the passkey of an owner.
 

@@ -40,7 +40,7 @@ export interface AiKey { lastFour: string; addedAt: string; problem?: string | n
 export interface MyAi { percent: number; resetsOn: string; isNone: boolean }
 /** Somebody whose servers this hub looks after. Their people see only these servers. */
 /** mostServers, monthlyAi: nothing means no limit. AI is in counted tokens. */
-export interface Client { id: string; name: string; servers: string[]; mostServers?: number | null; monthlyAi?: number | null; lastDay?: string | null; teamLooksUntil?: string | null; ai?: AiUse | null; aiKey?: AiKey | null }
+export interface Client { id: string; name: string; servers: string[]; mostServers?: number | null; monthlyAi?: number | null; lastDay?: string | null; teamLooksUntil?: string | null; isOwned?: boolean; ai?: AiUse | null; aiKey?: AiKey | null }
 /** This month. amount: with what was granted on top. */
 export interface AiUse { counted: number; answers: number; isEstimated: boolean; resetsOn: string; amount?: number | null; granted?: number | null; percent?: number | null }
 /** client: the id of the client it belongs to. Empty: the team. The rest from "email" on is about alerts, which only the people of clients get here. */
