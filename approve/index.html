@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Quibbon: approve</title>
+  <link rel="stylesheet" href="approve.css">
+  <script type="module" src="approve.js"></script>
+</head>
+<body>
+  <main>
+    <section id="decide" hidden>
+      <h1 id="question"></h1>
+      <p>On the server <strong id="machine"></strong> <span class="quiet">(<span id="server"></span>)</span></p>
+      <pre id="text" tabindex="0" aria-label="What will be done"></pre>
+      <p id="strange" class="warning" hidden>This text has characters that cannot be seen or that change the order of others. They are shown as ⟦U+…⟧. If you did not expect them, do not approve this.</p>
+      <p class="quiet">Read all of it. The server only accepts your signature for exactly this text.</p>
+      <div class="buttons"><button id="sign" class="main"></button><button id="back">Go back</button></div>
+    </section>
+    <section id="new" hidden>
+      <h1>Create your passkey</h1>
+      <p>With it, you approve what happens on your servers. It stays on your device or in your password manager.</p>
+      <label for="name">A short name for you</label>
+      <input id="name" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="anna">
+      <div class="buttons"><button id="create" class="main">Create the passkey</button></div>
+      <div id="made" hidden>
+        <p>Put this into the command on your server. It is no secret, but take it only from this page.</p>
+        <pre id="line" tabindex="0"></pre>
+        <div class="buttons"><button id="copy">Copy</button></div>
+      </div>
+    </section>
+    <section id="nothing" hidden>
+      <h1>Nothing to approve</h1>
+      <p>This page opens from Quibbon when you approve something.</p>
+    </section>
+    <p id="problem" class="warning" role="alert" hidden></p>
+  </main>
+  <noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

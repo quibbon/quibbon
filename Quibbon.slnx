@@ -4,6 +4,7 @@
     <Project Path="src/Quibbon/Quibbon.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Quibbon.OwnerTrial/Quibbon.OwnerTrial.csproj" />
     <Project Path="tests/Quibbon.ServerTests/Quibbon.ServerTests.csproj" />
     <Project Path="tests/Quibbon.Tests/Quibbon.Tests.csproj" />
   </Folder>
