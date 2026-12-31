@@ -260,8 +260,8 @@ requests (`ServerOperation`), and the dashboard of a single server uses the same
   the tab must have made the order, and the number must be the one that it got. The address of the approval page is a setting of the hub (`clientAccess.approvalPage`), never what a server says.
 - **The approval page** (`approve/`) is four static files without outside code, and it has no connection to any server. The question for the passkey is made
   from the text that it shows. It numbers the lines, keeps right-to-left letters in their stored order, and shows invisible characters, stacked marks and
-  long gaps as ⟦…⟧ with a warning. The server adds the action and all its values to each text. The page has a machine of its own, to which the hub has no
-  access (`deploy/approve`).
+  long gaps as ⟦…⟧ with a warning. The server adds the action and all its values to each text. The page is hosted where the hub has no
+  access: on a machine of its own, or on Cloudflare Pages (`deploy/approve`).
 - **An owner signs the list of people** (`PeopleList`, `OwnerDesk`). It names each passkey with its person and role, the client, and a number that only goes up. The helper takes a list only when an owner
   whom the server knows at that moment signed it, and keeps it where the service cannot write. One signature is good for all servers of the client. The hub (`PeopleBook`, `PeopleCare`) keeps every list, so that a server
   that was away can follow from one to the next. It cannot make one, and holding one back is all that it can do: then somebody who was removed still counts on the servers, but is signed out on the hub.

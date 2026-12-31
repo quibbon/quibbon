@@ -281,7 +281,7 @@ An older version of Quibbon does not know this right, so there these people only
 An owner of a client does both on the address for clients, and your team need not do anything. Their servers trust only their own passkeys, and you can look at them. This needs:
 
 1. **An owner.** Add the first person of the client under "People" with the role "Owner". They add everybody else.
-2. **The approval page** on a machine to which the hub has no access, see `deploy/approve/Dockerfile`. In its `settings.js`, `app` is the address for clients, `domain` is the domain above both pages, and `hub` is the hub
+2. **The approval page** where the hub has no access: on another machine (`deploy/approve/Dockerfile`), or on Cloudflare Pages (`deploy/approve/cloudflare.ps1` makes the folder to upload). In its `settings.js`, `app` is the address for clients, `domain` is the domain above both pages, and `hub` is the hub
    with its address and id, as `hub.example.com:5089/ID`. The hub names the page in `clientAccess.approvalPage`.
 3. **One domain for both,** such as `app.example.com` and `approve.example.com`. Then one passkey is good for signing in and for approving.
 4. **Servers that call the hub.** Set `"acceptCalls": true` for `hub`, and open TCP port 5089 on the hub. The servers of clients open no port.
