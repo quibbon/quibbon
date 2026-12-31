@@ -549,6 +549,9 @@ had an older Quibbon than the hub for an hour.
 
 ## Update
 
+**From a version before 0.55.0:** on Linux, the [hardening test](https://github.com/quibbon/quibbon#hardening-test) runs for the first time right after the update, and then each night at 03:30.
+It can open several problems at once, about things that were so before. Approve `accept_finding` for what you want to be so. To switch the test off, set `"hardening": { "enabled": false }` in `monitor`.
+
 **From a version before 0.54.0:** if you block clear attackers without asking, 2 different requests that only attackers send, such as `/.env` or an exploit for a router, are now enough within an hour. Put addresses that must
 never be blocked, such as your own or that of a scanner you use yourself, into `harness.firewall.neverBlock`. Blocks that the security review suggested are no longer offered after 3 hours, unless the attack goes on. A website that may
 have given away a secret file stays a problem until you block the attacker or ignore it.
