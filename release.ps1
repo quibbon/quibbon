@@ -2,6 +2,7 @@
 .SYNOPSIS
 Publishes the version of the source code: tests, builds, stores, signs, pushes main and makes the release on GitHub.
 .DESCRIPTION
+To prepare it on main:          .\prepare-release.ps1
 To look whether all is ready:   .\release.ps1 0.55.0 -Check
 To publish:                     .\release.ps1 0.55.0 -KeyFile E:\release-signing-key.pem
 
@@ -94,7 +95,7 @@ Test-Ready 'Main on GitHub' {
     & git -C $PSScriptRoot merge-base --is-ancestor refs/remotes/origin/main HEAD
     if ($LASTEXITCODE -ne 0) { 'GitHub has commits that are not here. Get them first: git pull.' }
 }
-Test-Ready 'Version' { if ($written -ne $Version) { "The source code says $written. Change it in Directory.Build.props and commit that." } }
+Test-Ready 'Version' { if ($written -ne $Version) { "The source code says $written. Prepare the release first: .\prepare-release.ps1 $Version" } }
 Test-Ready 'Tag' {
     # A tag with a note has a second line for the commit that it means.
     $there = @((Invoke-Git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}") -split "`n" | Where-Object { $_ })
@@ -118,7 +119,7 @@ if ('gh' -notin $missing) {
     }
 }
 Test-Ready 'Release notes' {
-    if (-not (Test-Path $Notes -PathType Leaf) -or -not (Get-Content $Notes -Raw)?.Trim()) { "Write them into $Notes." }
+    if (-not (Test-Path $Notes -PathType Leaf) -or -not (Get-Content $Notes -Raw)?.Trim()) { "There are none in $Notes. Prepare the release first: .\prepare-release.ps1 $Version" }
 }
 
 # What is stored counts only when it was built from this very commit. The program knows which one that was.
