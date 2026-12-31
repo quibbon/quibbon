@@ -9,7 +9,8 @@
     The names of your servers belong into update.json next to this script. That file stays out of git:
         { "wsl": true, "servers": ["home-server", "web-server"] }
     Put the hub first. With "wsl", the ssh inside WSL and its settings are used, otherwise the ssh of Windows. "sshOptions" is a list
-    of further options for ssh and scp, such as ["-F", "C:/keys/config"].
+    of further options for ssh and scp, such as ["-F", "C:/keys/config"]. "byHand" is a list of servers that this script cannot
+    update, such as those with Windows. It only reminds you of them.
 .PARAMETER Version
     The version to install. Its package has to be in the folder "publish", or where store-packages.ps1 puts it.
     Without it, the version of the source code.
@@ -47,10 +48,12 @@ if (-not (Test-Path $package)) { Stop-Update "There is no $package. Build it wit
 
 $options = @()
 $useWsl = $false
+$byHand = @()
 if (Test-Path $Settings) {
     $read = Get-Content $Settings -Raw | ConvertFrom-Json
     if ($read.PSObject.Properties['wsl']) { $useWsl = [bool]$read.wsl }
     if ($read.PSObject.Properties['sshOptions']) { $options = @($read.sshOptions) }
+    if (-not $Servers -and $read.PSObject.Properties['byHand']) { $byHand = @($read.byHand) }
     if (-not $Servers -and $read.PSObject.Properties['servers']) { $Servers = @($read.servers) }
 }
 if (-not $Servers) { Stop-Update "Name your servers in $Settings, for example: { `"wsl`": true, `"servers`": [`"home-server`", `"web-server`"] }" }
@@ -68,7 +71,7 @@ $InstalledCommand = 'if [ -x /opt/quibbon/quibbon ]; then /opt/quibbon/quibbon -
 
 function Get-Installed([string]$Server) {
     $answer = Invoke-Ssh ssh @('-n', $Server, $InstalledCommand)
-    if ($LASTEXITCODE -eq 255) { Stop-Update "$Server cannot be reached. Nothing was installed on it." }
+    if ($LASTEXITCODE -eq 255) { Stop-Update "$Server cannot be reached." }
     return (@($answer) -join ' ').Trim()
 }
 
@@ -101,4 +104,11 @@ for ($i = 0; $i -lt $waiting.Count; $i++) {
     }
 }
 
-Write-Host "`nDone: $($Servers -join ', ') $(if ($Servers.Count -eq 1) { 'runs' } else { 'run' }) $Version." -ForegroundColor Green
+Write-Host "`nWhat runs now:" -ForegroundColor Green
+$other = @(foreach ($server in $Servers) {
+    $installed = Get-Installed $server
+    Write-Host "  ${server}: $installed"
+    if ($installed -ne $wanted) { $server }
+})
+foreach ($server in $byHand) { Write-Host "  ${server}: not looked at. Update it there. On Windows, as administrator: & `"`$env:ProgramFiles\quibbon\quibbon.ps1`" update" -ForegroundColor Yellow }
+if ($other) { Stop-Update "`n$Version does not run on $($other -join ', ')." }

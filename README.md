@@ -725,6 +725,18 @@ dotnet test tests/Quibbon.Tests        # about two minutes: with every change
 dotnet test tests/Quibbon.ServerTests  # on real servers in containers, slow: not with every change
 ```
 
+To publish a version from a Windows PC, raise it in `Directory.Build.props`, commit that on `main`, and write `release-notes.md` into the folder of the
+version in `quibbon-packages`. Then:
+
+```
+.\release.ps1 0.55.0 -Check -KeyFile E:\release-signing-key.pem  # only looks whether all is ready: tools, sign-in, commit, notes, signing key
+.\release.ps1 0.55.0 -KeyFile E:\release-signing-key.pem         # tests, builds, signs, asks once, pushes main and publishes on GitHub
+.\update.ps1 0.55.0                                              # installs it on your own Linux servers, one after the other
+```
+
+It needs PowerShell 7.4 and [GitHub's command line tool](https://cli.github.com). The release stays a draft until all its files are on GitHub with the
+right checksums. If it stops, run the same command again.
+
 The dashboard is in `src/Quibbon.Web`, written in TypeScript with [Svelte](https://svelte.dev). `dotnet build` builds it too, and puts the
 result into the program. The versions of its packages are fixed in `package-lock.json`, and none of them may run a script during the
 installation. To work on it without a server, with invented data:

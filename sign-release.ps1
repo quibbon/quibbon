@@ -14,11 +14,17 @@ The version whose packages are in the folder publish.
 Make a new key. Its public half is added to deploy\release-key.pem.
 .PARAMETER KeyFile
 Where the private key is.
+.PARAMETER CheckKey
+Only looks whether the key and its password are right. Signs nothing.
+.PARAMETER Password
+The password of the key. Without it, the script asks. release.ps1 uses this, to ask only once.
 #>
 #Requires -Version 7.4
 param(
     [Parameter(Mandatory, Position = 0, ParameterSetName = 'Sign')][ValidatePattern('^\d+\.\d+\.\d+$')][string] $Version,
     [Parameter(Mandatory, ParameterSetName = 'New')][switch] $NewKey,
+    [Parameter(Mandatory, ParameterSetName = 'Check')][switch] $CheckKey,
+    [Parameter(ParameterSetName = 'Sign')][Parameter(ParameterSetName = 'Check')][securestring] $Password,
     [string] $KeyFile = (Join-Path $HOME 'release-signing-key.pem'),
     [string] $Folder = (Join-Path $PSScriptRoot 'publish')
 )
@@ -31,23 +37,26 @@ function Read-Password([string] $Question) { [Net.NetworkCredential]::new('', (R
 
 if ($NewKey) {
     if (Test-Path $KeyFile) { throw "$KeyFile exists already. Nothing was changed." }
-    $password = Read-Password 'A new password for the key, at least 12 characters'
-    if ($password.Length -lt 12) { throw 'The password is too short. Nothing was changed.' }
-    if ($password -cne (Read-Password 'The same password again')) { throw 'The two are different. Nothing was changed.' }
+    $new = Read-Password 'A new password for the key, at least 12 characters'
+    if ($new.Length -lt 12) { throw 'The password is too short. Nothing was changed.' }
+    if ($new -cne (Read-Password 'The same password again')) { throw 'The two are different. Nothing was changed.' }
     $key = [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256)
     $protection = [Security.Cryptography.PbeParameters]::new('Aes256Cbc', $sha256, 600000)
-    [IO.File]::WriteAllText($KeyFile, $key.ExportEncryptedPkcs8PrivateKeyPem($password, $protection) + "`n")
+    [IO.File]::WriteAllText($KeyFile, $key.ExportEncryptedPkcs8PrivateKeyPem($new, $protection) + "`n")
     [IO.File]::AppendAllText($public, $key.ExportSubjectPublicKeyInfoPem() + "`n")
     Write-Host "The private key is $KeyFile. Keep a copy of it and the password in a safe place, and never put it on GitHub."
     Write-Host "The public key was added to $public. Commit that file."
     return
 }
 
-$sums = @(Get-ChildItem $Folder -File | Where-Object Name -Match "-$([regex]::Escape($Version))-(linux|win)-[a-z0-9]+\.(tar\.gz|zip)\.sha256$")
-if ($sums.Count -eq 0) { throw "There are no packages of $Version in $Folder." }
+$sums = @(if (-not $CheckKey) { Get-ChildItem $Folder -File | Where-Object Name -Match "-$([regex]::Escape($Version))-(linux|win)-[a-z0-9]+\.(tar\.gz|zip)\.sha256$" })
+if ($sums.Count -eq 0 -and -not $CheckKey) { throw "There are no packages of $Version in $Folder." }
 $key = [Security.Cryptography.ECDsa]::Create()
-$key.ImportFromEncryptedPem([IO.File]::ReadAllText($KeyFile), (Read-Password "The password of $KeyFile"))
+$typed = if ($Password) { [Net.NetworkCredential]::new('', $Password).Password } else { Read-Password "The password of $KeyFile" }
+try { $key.ImportFromEncryptedPem([IO.File]::ReadAllText($KeyFile), $typed) }
+catch [Security.Cryptography.CryptographicException] { throw "The password is wrong, or $KeyFile is damaged." }
 if (-not [IO.File]::ReadAllText($public).ReplaceLineEndings("`n").Contains($key.ExportSubjectPublicKeyInfoPem())) { throw "The key in $KeyFile does not belong to $public, so servers would refuse the release." }
+if ($CheckKey) { Write-Host 'The key and its password are right.'; return }
 foreach ($sum in $sums) {
     # What is signed is what lies here, and not what somebody wrote into the checksum.
     $package = $sum.FullName -replace '\.sha256$'
