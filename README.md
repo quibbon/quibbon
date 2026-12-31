@@ -240,6 +240,9 @@ A change is the most common cause of a problem, so Quibbon writes down what chan
 last 30 days, with the problems in between. The AI gets the latest changes when it starts to look at a problem that a change can cause, and can ask for
 them with the check `recent_changes`.
 
+On the pages "Problems" and "Changes" you can filter by date and by type, and search. A search for an address such as `203.0.113.7` also finds the attacks from
+a range that contains it. With a filter, "Problems" also shows what was over more than 7 days ago. Quibbon keeps the last 200 problems that are over.
+
 | What | How it is seen |
 |---|---|
 | Installed updates | the log of dpkg on Debian and Ubuntu, also for the week before Quibbon came; on Windows its log of updates |

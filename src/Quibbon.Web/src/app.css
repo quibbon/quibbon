@@ -208,6 +208,9 @@ td.tools { width: 1%; }
 .filters { display: flex; flex-wrap: wrap; gap: .4rem; }
 .filters button { min-height: 2rem; padding: 0 .8rem; border-radius: 99px; font-weight: 500; font-size: .9rem; }
 .filters button[aria-pressed=true] { background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.finder { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; }
+.finder > input[type=search] { flex: 1 1 15rem; width: auto; max-width: 28rem; } .finder > select { flex: 0 1 auto; width: auto; max-width: 100%; }
+.finder .dates { display: flex; align-items: center; gap: .5rem; } .finder .dates input { width: 9.5rem; }
 .legend { display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .92rem; }
 .key::before { content: ""; display: inline-block; width: .8rem; height: 3px; border-radius: 2px; margin-right: .4rem; vertical-align: middle; background: var(--key); }
 .cpu { --key: var(--cpu); } .memory { --key: var(--memory); } .in { --key: var(--in); } .out { --key: var(--out); }
@@ -293,6 +296,7 @@ fieldset { border: 1px solid var(--line); border-radius: 9px; margin: 0; padding
   .uptime { grid-template-columns: minmax(0, 1fr) auto; } .uptime .days { grid-column: 1 / -1; grid-row: 2; }
   input:not([type=checkbox], [type=radio]), select, textarea { font-size: 16px; }
   dialog .two { grid-template-columns: minmax(0, 1fr); }
+  .finder > input[type=search] { flex-basis: 100%; max-width: none; } .finder > select { flex: 1 1 8rem; } .finder .dates { flex: 1 0 100%; } .finder .dates input { flex: 1; width: auto; }
   .periods { width: 100%; } .periods button { flex: 1; padding: 0 .3rem; }
 }
 /* The app on a phone: the places are at the bottom, where the thumb is. */

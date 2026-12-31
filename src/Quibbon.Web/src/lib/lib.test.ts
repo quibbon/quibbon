@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deviceName } from './passkey.ts';
+import { factsOf, fits, hasWords, isOn, topics, typesOf, withPast, type Wanted } from './filter.ts';
 import { guidePage } from './guide.ts';
 import { clientRoleOf, clientRoles, codeIn, deviceCodeIn, rightsOf, type ClientRole } from './roles.ts';
 import { blocks, pieces } from './prose.ts';
@@ -94,4 +95,36 @@ test('what goes to the approval page comes back as it was', () => {
 test('an owner may also approve, and an account from before keeps what it had', () => {
   for (const role of Object.keys(clientRoles) as ClientRole[]) { const { may, isOwner } = rightsOf(role); assert.equal(clientRoleOf({ mayApprove: may, isOwner }), role); }
   assert.deepEqual([clientRoleOf({}), clientRoleOf({ mayApprove: true })], ['look', 'approve']);
+});
+
+test('a filter finds by words, addresses and the ranges they are in', () => {
+  assert.ok(hasWords('Possible attack from 203.0.113.4: SSH', 'ssh 203.0.113.4'));
+  assert.ok(hasWords('Possible attack from 203.0.113.0/24: SSH', '203.0.113.77'));
+  assert.ok(hasWords('from 203.0.113.45', '203.0.113.'), 'the beginning of an address');
+  assert.ok(hasWords('from 2001:DB8::7', '2001:db8::7'));
+  assert.ok(hasWords('It came from 203.0.113.4.', '203.0.113.4'));
+  for (const [text, words] of [['from 203.0.113.45', '203.0.113.4'], ['from 1203.0.113.4', '203.0.113.4'], ['from 203.0.113.0/24', '203.0.114.1'], ['Service nginx', 'nginx ssh']] as const) assert.ok(!hasWords(text, words), text);
+});
+
+test('a filter by date takes whole days, and a problem fits each day on which it was there', () => {
+  const at = (day: number, hour: number) => new Date(2026, 2, day, hour).toISOString(), noon = new Date(2026, 2, 12, 12).getTime();
+  const wanted = (more: Partial<Wanted>): Wanted => ({ text: '', type: '', period: '', from: '', to: '', ...more }), days = (from: string, to: string) => wanted({ period: 'dates', from, to });
+  const night: Problem = { id: '1', title: 'x', state: 'resolved', topic: 'websites', openedAt: at(9, 23), resolvedAt: at(10, 1) }, facts = factsOf(night, noon);
+  assert.deepEqual([days('2026-03-09', '2026-03-09'), days('2026-03-10', '2026-03-10'), days('2026-03-11', ''), days('', '2026-03-08'), days('2026-03-12', '2026-03-09')].map(w => fits(facts, w, noon)), [true, true, false, false, true]);
+  assert.deepEqual((['today', 'week', 'month'] as const).map(period => fits(facts, wanted({ period }), noon)), [false, true, true]);
+  assert.ok(fits(factsOf({ ...night, state: 'needsYou', resolvedAt: undefined }, noon), wanted({ period: 'today' }), noon), 'It is still open.');
+  assert.deepEqual([wanted({}), wanted({ text: ' ' }), days('', ''), days('2026-03-09', ''), wanted({ type: 'disks' })].map(isOn), [false, false, false, true, true]);
+});
+
+test('only types that are there can be chosen, also from an older server', () => {
+  const facts = [{ topic: 'websites' }, { topic: 'toString' }, { isAttack: true }, { isProblem: false }].map(m => factsOf({ id: '1', title: 'x', state: 'answered', ...m }, now));
+  assert.deepEqual(facts.map(f => f.type), ['websites', 'other', 'attacks', 'questions']);
+  assert.deepEqual(typesOf(topics, facts.slice(0, 1), 'disks').map(([id]) => id), ['websites', 'disks']);
+});
+
+test('older problems come after the latest, without those that were taken off the list', () => {
+  const problem = (id: string, minutes: number, more = {}): Problem => ({ id, title: id, state: 'resolved', openedAt: ago(minutes), ...more });
+  const past = [problem('gone', 5), problem('b', 10, { details: 'inside' }), problem('old', 90)];
+  assert.deepEqual(withPast([problem('a', 1), problem('b', 10)], past).map(i => [i.id, i.details]), [['a', undefined], ['b', 'inside'], ['old', undefined]]);
+  assert.deepEqual([withPast([], past), withPast([problem('a', 1)], null).length], [[], 1]);
 });

@@ -41,7 +41,7 @@ public sealed class ClientLog(string folder, Hub hub, TimeProvider clock, ILogge
     /// <summary>What only looks, or only asks the AI, is no entry. A test wants each operation here or in <see cref="WordsFor"/>.</summary>
     internal static readonly IReadOnlySet<ServerOperation> OnlyLooks = new HashSet<ServerOperation>
     {
-        ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Check, ServerOperation.Ask, ServerOperation.Say, ServerOperation.Plan, ServerOperation.NextQuestion, ServerOperation.Answer,
+        ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Incidents, ServerOperation.Check, ServerOperation.Ask, ServerOperation.Say, ServerOperation.Plan, ServerOperation.NextQuestion, ServerOperation.Answer,
         ServerOperation.LookAround, ServerOperation.ShowJob, ServerOperation.SearchMemory, ServerOperation.ExportMemory, ServerOperation.Timeline, ServerOperation.Trends, ServerOperation.Week, ServerOperation.AttackDay,
         // The hub passes on what an owner signed. That is in the log since the signature.
         ServerOperation.People,

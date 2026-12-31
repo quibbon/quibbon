@@ -133,7 +133,7 @@ public class AccountTests
     public void Every_operation_has_the_role_that_was_decided()
     {
         string With(Role role) => string.Join(' ', Enum.GetValues<ServerOperation>().Where(o => Rights.For(o) == role).Select(o => o.ToString()).Order(StringComparer.Ordinal));
-        Assert.That(With(Role.Viewer), Is.EqualTo("AttackDay Incident SearchMemory State Summary Timeline Trends Week"));
+        Assert.That(With(Role.Viewer), Is.EqualTo("AttackDay Incident Incidents SearchMemory State Summary Timeline Trends Week"));
         Assert.That(With(Role.Operator), Is.EqualTo("AddNote Approve Ask BlockAttacker BlockRange Decline Hide Ignore RunAutomation Say TestBackup TestHardening Unblock Undo"));
         Assert.That(Rights.For((ServerOperation)9999), Is.EqualTo(Role.Administrator));
         Assert.That((Rights.ForApproving("restart_service"), Rights.ForApproving("run_command")), Is.EqualTo((Role.Operator, Role.Administrator)));

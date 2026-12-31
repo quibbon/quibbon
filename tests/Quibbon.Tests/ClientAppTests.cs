@@ -394,7 +394,7 @@ public partial class FleetTests
         using var stranger = new Visitor(care.Port);
         var routes = care.App.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => $"{m} /{e.RoutePattern.RawText!.Trim('/')}")).Where(r => r.Contains("/api/", StringComparison.Ordinal)).ToList();
-        string[] ofServers = ["GET /api/servers/{server}/state", "GET /api/servers/{server}/trends", "GET /api/servers/{server}/timeline", "GET /api/servers/{server}/incidents/{id}", "POST /api/servers/{server}/incidents", "POST /api/servers/{server}/incidents/{id}/messages",
+        string[] ofServers = ["GET /api/servers/{server}/state", "GET /api/servers/{server}/trends", "GET /api/servers/{server}/timeline", "GET /api/servers/{server}/incidents", "GET /api/servers/{server}/incidents/{id}", "POST /api/servers/{server}/incidents", "POST /api/servers/{server}/incidents/{id}/messages",
             .. new[] { "confirm", "approve", "decline" }.Select(d => $"POST /api/servers/{{server}}/incidents/{{id}}/proposals/{{proposal}}/{d}")];
         // For servers that belong to the client alone. What each role may do there has its own test.
         List<string> orders = [];
@@ -424,7 +424,7 @@ public partial class FleetTests
             foreach (var server in new[] { "law", "ours", "local", "fleet", "LAW", "%6Caw" }) Assert.That(await TryAsync(mia, route, server), Is.EqualTo(none), $"{route} on {server}");
         }
 
-        Assert.That((await TryAsync(mia, ofServers[4], "bikes")).Status, Is.EqualTo(HttpStatusCode.Forbidden), "asking the AI, also about the own server");
+        Assert.That((await TryAsync(mia, "POST /api/servers/{server}/incidents", "bikes")).Status, Is.EqualTo(HttpStatusCode.Forbidden), "asking the AI, also about the own server");
         // After the last day, its own server is like one that does not exist, on every route.
         Clients.SetLimits(care.Miller.Id, null, null, Clients.Today.AddDays(-1));
         foreach (var route in ofServers) Assert.That(await TryAsync(mia, route, "bikes"), Is.EqualTo(await TryAsync(mia, route, "nowhere")), route);

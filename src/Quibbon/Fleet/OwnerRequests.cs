@@ -33,7 +33,7 @@ public static class OwnerRequests
 {
     public static Need Of(ServerRequest request) => request.Operation switch
     {
-        ServerOperation.Summary or ServerOperation.State or ServerOperation.Incident or ServerOperation.Check or ServerOperation.SearchMemory or ServerOperation.ExportMemory
+        ServerOperation.Summary or ServerOperation.State or ServerOperation.Incident or ServerOperation.Incidents or ServerOperation.Check or ServerOperation.SearchMemory or ServerOperation.ExportMemory
             or ServerOperation.Timeline or ServerOperation.Trends or ServerOperation.Week or ServerOperation.AttackDay or ServerOperation.LookAround or ServerOperation.Plan
             or ServerOperation.NextQuestion or ServerOperation.Answer
             // A new list has its own signature in it.

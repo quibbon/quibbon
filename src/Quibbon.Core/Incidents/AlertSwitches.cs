@@ -39,6 +39,11 @@ public sealed class AlertSwitches
         new("attacks", "Attacks", Attack.KeyPrefix),
     ];
 
+    /// <summary>What a problem is about: the id of its topic, <c>questions</c> when a person or a task asked, or <c>other</c>.</summary>
+    public static string TopicOf(string? key) => key is null ? "questions" : Topics.FirstOrDefault(t => IsAbout(t, key))?.Id ?? "other";
+
+    private static bool IsAbout(AlertTopic topic, string key) => topic.Keys.Any(k => key.StartsWith(k, StringComparison.Ordinal));
+
     private readonly string? _path;
     private readonly Lock _lock = new();
     private Kept _kept;
@@ -69,7 +74,7 @@ public sealed class AlertSwitches
     {
         if (key is null || !CanBeSilent(key)) return false;
         if (IsCollected(key)) return true;
-        lock (_lock) return _kept.Problems.ContainsKey(key) || Topics.Any(t => _kept.Topics.Contains(t.Id) && t.Keys.Any(k => key.StartsWith(k, StringComparison.Ordinal)));
+        lock (_lock) return _kept.Problems.ContainsKey(key) || Topics.Any(t => _kept.Topics.Contains(t.Id) && IsAbout(t, key));
     }
 
     public bool AttacksAtOnce

@@ -120,6 +120,9 @@ public enum ServerOperation
 
     /// <summary>Run the hardening test now.</summary>
     TestHardening,
+
+    /// <summary>All problems and questions that are kept, with what was found about each. The state has only the latest.</summary>
+    Incidents,
 }
 
 /// <param name="Version">Of the list that counts. 0: the server only knows those from the command that joined it.</param>
@@ -201,6 +204,9 @@ public sealed record OpenIncident(string Id, string Title, IncidentState State, 
 
     public DateTimeOffset? OpenedAt { get; init; }
     public IdentifiedBy? IdentifiedBy { get; init; }
+
+    /// <summary>See <see cref="AlertSwitches.TopicOf"/>. Empty: the server has an older Quibbon, which does not tell.</summary>
+    public string Topic { get; init; } = "";
 }
 
 /// <summary>A check or an action, as a hub's AI sees it.</summary>
@@ -264,7 +270,7 @@ public sealed record ServerSummary(string Machine, string System, bool DryRun, d
     internal ServerSummary? Checked() => Open is null || Checks is null || Actions is null || Overview is null ? null : this with
     {
         Machine = Line(Machine, 200), System = Line(System, 200), Version = Line(Version, 40), Os = Line(Os, 200), Overview = Text.Truncate(Text.Clean(Overview), 20_000), UpdateNotice = Line(UpdateNotice, 1000),
-        Open = [.. Open.Where(i => i is { Title: not null } && IsId(i.Id)).DistinctBy(i => i.Id).Take(MostOpen).Select(i => i with { Title = Line(i.Title, 500), Diagnosis = Text.Truncate(Text.Clean(i.Diagnosis ?? ""), 4000) })],
+        Open = [.. Open.Where(i => i is { Title: not null } && IsId(i.Id)).DistinctBy(i => i.Id).Take(MostOpen).Select(i => i with { Title = Line(i.Title, 500), Diagnosis = Text.Truncate(Text.Clean(i.Diagnosis ?? ""), 4000), Topic = Line(i.Topic, 40) })],
         Checks = Checked(Checks), Actions = Checked(Actions),
         Websites = [.. (Websites ?? []).Where(s => s is { Name: not null, Url: not null }).Select(s => s with { Name = Line(s.Name, 100) }).DistinctBy(s => s.Name).Take(MostWebsites)],
         Reports = [.. (Reports ?? []).Where(r => r is { Name: not null, Text: not null }).Take(MostReports).Select(r => r with { Name = Line(r.Name, 100), Text = Text.Truncate(Text.Clean(r.Text), 4000) })],
@@ -321,12 +327,17 @@ internal static class DeskOperations
         }
     }
 
-    private const int MaxAtOnce = 500;
+    private const int MaxAtOnce = 500, MostLately = 50, MostDetails = 600;
 
     /// <summary>For the list on the dashboard.</summary>
-    public static object List(IncidentStore store, AlertSwitches? switches = null) =>
+    /// <param name="isAll">Also the older ones, and with words from inside each, so that a search finds an address that is not in the title.</param>
+    public static object List(IncidentStore store, AlertSwitches? switches = null, bool isAll = false) =>
         // Automation runs that found nothing are reached through their automation.
-        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(50).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, i.IdentifiedBy, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, i.MayEndSoon, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, IsCollected = switches?.IsCollected(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !switches.IsCollected(key) });
+        store.All.Where(i => !i.IsQuiet && !i.IsHidden).Take(isAll ? int.MaxValue : MostLately).Select(i => new { i.Id, i.Title, i.State, i.OpenedAt, i.ResolvedAt, i.IdentifiedBy, Severity = i.Diagnosis?.Severity, IsProblem = i.RuleKey is not null, IsAttack = i.RuleKey?.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) == true, Attacker = Attack.AddressOf(i.RuleKey), AttackerRange = Attack.RangeOf(i.RuleKey), i.IsIgnored, i.IsQuietNow, i.MayEndSoon, CanIgnore = true, IsSilent = switches?.IsSilent(i.RuleKey) == true, IsCollected = switches?.IsCollected(i.RuleKey) == true, CanBeSilent = switches is not null && i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !switches.IsCollected(key), Topic = AlertSwitches.TopicOf(i.RuleKey), Details = isAll ? DetailsOf(i) : null });
+
+    /// <summary>What the rule found, and the diagnosis.</summary>
+    private static string DetailsOf(Incident incident) =>
+        $"{Text.Truncate(incident.Entries.FirstOrDefault(e => e.Kind == EntryKind.Problem)?.Text ?? "", MostDetails)} {Text.Truncate(incident.Diagnosis?.Summary ?? "", MostDetails)}".Trim();
 }
 
 /// <summary>The server this Quibbon looks after.</summary>
@@ -444,6 +455,8 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
                     return ServerResponse.Of((await timeline.ReadAsync(fresh: false, cancellation)).Reverse().Select(e => new { e.At, e.LastAt, e.Kind, e.Title, e.Times, Items = e.Items.Take(MostItems), Total = e.Items.Count }));
                 case ServerOperation.Timeline:
                     return ServerResponse.NotFound;
+                case ServerOperation.Incidents:
+                    return ServerResponse.Of(DeskOperations.List(store, _switches, isAll: true));
                 case ServerOperation.Trends:
                     return trends is null ? ServerResponse.NotFound : ServerResponse.Of(trends.Hours.Select(h => h with { Cpu = Math.Round(h.Cpu, 1), HighestCpu = Math.Round(h.HighestCpu, 1), Memory = Math.Round(h.Memory, 1), NetworkIn = Math.Round(h.NetworkIn), NetworkOut = Math.Round(h.NetworkOut), Websites = h.Websites.ToDictionary(w => w.Key, w => w.Value with { Ms = Math.Round(w.Value.Ms) }) }));
                 case ServerOperation.Week:
@@ -761,7 +774,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
         var machine = latest.Current?.Machine;
         return new ServerSummary(Environment.MachineName, OperatingSystem.IsWindows() ? "Windows" : "Linux", harness.DryRun,
             machine?.CpuPercent ?? 0, machine?.MemoryPercent ?? 0, machine?.Disks.Select(d => d.UsedPercent).DefaultIfEmpty().Max() ?? 0, latest.Overview, settings.AlertsItself, settings.Fleet.Access == "manage",
-            store.All.Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Take(50).Select(i => new OpenIncident(i.Id, i.Title, i.State, i.Diagnosis is { } d ? $"{d.Summary} Cause: {d.Cause}" : "") { IsSilent = _switches.IsSilent(i.RuleKey), CanBeSilent = i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !_switches.IsCollected(key), IsCollected = _switches.IsCollected(i.RuleKey), OpenedAt = i.OpenedAt, IdentifiedBy = i.IdentifiedBy, MayEndSoon = i.MayEndSoon }).ToList(),
+            store.All.Where(i => i.State is not (IncidentState.Resolved or IncidentState.Answered)).Take(50).Select(i => new OpenIncident(i.Id, i.Title, i.State, i.Diagnosis is { } d ? $"{d.Summary} Cause: {d.Cause}" : "") { IsSilent = _switches.IsSilent(i.RuleKey), CanBeSilent = i.RuleKey is { } key && AlertSwitches.CanBeSilent(key) && !_switches.IsCollected(key), IsCollected = _switches.IsCollected(i.RuleKey), OpenedAt = i.OpenedAt, IdentifiedBy = i.IdentifiedBy, MayEndSoon = i.MayEndSoon, Topic = AlertSwitches.TopicOf(i.RuleKey) }).ToList(),
             probes.All.Select(p => new Offer(p.Name, p.Description, p.Parameters)).ToList(),
             harness.Available.Where(a => !IsClosedToHub(a.Name)).Select(a => new Offer(a.Name, a.Description, a.Parameters)).ToList())
         {
@@ -824,6 +837,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
             HasTimeline = settings.Monitor.Changes.Enabled,
             Memory = memory is null ? null : ViewOf(memory.Store.Content, MostShown, memory.IsForAi),
             Incidents = DeskOperations.List(store, _switches),
+            HasAllIncidents = true,
             Actions = harness.Available.Select(a => new { a.Name, a.Description, Mode = harness.Mode(a.Name) }),
             // Apart from the actions, because an older hub shows each of those as one that is on.
             harness.Choices,

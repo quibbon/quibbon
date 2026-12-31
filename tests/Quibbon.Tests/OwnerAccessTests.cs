@@ -187,7 +187,7 @@ public partial class FleetTests
         Assert.That(Enum.GetValues<ServerOperation>().Where(o => OwnerRequests.Of(new ServerRequest(o)) == Need.Harmless), Is.EquivalentTo(new[] { ServerOperation.Ask, ServerOperation.Say, ServerOperation.AddNote, ServerOperation.RunAutomation, ServerOperation.Hide, ServerOperation.TestHardening }));
         Assert.That(Enum.GetValues<ServerOperation>().Where(o => OwnerRequests.Of(new ServerRequest(o)) == Need.Nothing), Is.EquivalentTo(new[]
         {
-            ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Check, ServerOperation.SearchMemory, ServerOperation.ExportMemory, ServerOperation.Timeline, ServerOperation.Trends,
+            ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Incidents, ServerOperation.Check, ServerOperation.SearchMemory, ServerOperation.ExportMemory, ServerOperation.Timeline, ServerOperation.Trends,
             ServerOperation.Week, ServerOperation.AttackDay, ServerOperation.LookAround, ServerOperation.Plan, ServerOperation.NextQuestion, ServerOperation.Answer,
             // Has a signature of its own, which the helper checks.
             ServerOperation.People,

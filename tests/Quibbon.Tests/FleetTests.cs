@@ -251,6 +251,24 @@ public partial class FleetTests
         Assert.That((bool?)state["isBlockingBroken"], Is.False);
     }
 
+    [Test]
+    public async Task The_filters_get_all_problems_with_what_they_are_about()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder.Path, "web"));
+        var store = new IncidentStore(Path.Combine(_folder.Path, "web", "incidents.json"));
+        Incident Of(string id, string? key, int days) => new Incident(id, key, id, _clock.Now.AddDays(-days), "x") { State = IncidentState.Resolved, ResolvedAt = _clock.Now.AddDays(-days) };
+        for (var i = 0; i < 60; i++) store.Add(Of($"p{i}", "service:nginx", 1));
+        store.Add(Of("network", "attack:203.0.113.0/24", 20).With(new Entry(_clock.Now, EntryKind.Problem, "network", "The busiest: 203.0.113.7.")));
+        store.Add(Of("hidden", "disk:/", 21) with { IsHidden = true });
+
+        var server = Machine("web", "nginx").Server;
+        var state = (await server.CallAsync(new ServerRequest(ServerOperation.State), default)).Read<System.Text.Json.Nodes.JsonObject>();
+        Assert.That(((bool?)state["hasAllIncidents"], state["incidents"]!.AsArray().Count, (string?)state["incidents"]![0]!["topic"], (string?)state["incidents"]![0]!["details"]), Is.EqualTo((true, 50, "services", (string?)null)));
+        var all = (await server.CallAsync(new ServerRequest(ServerOperation.Incidents), default)).Read<System.Text.Json.Nodes.JsonArray>();
+        Assert.That((all.Count, (string?)all[^1]!["id"], (string?)all[^1]!["topic"], (string?)all[^1]!["details"]), Is.EqualTo((61, "network", "attacks", "The busiest: 203.0.113.7.")));
+        Assert.That(new[] { null, "watch:backup:db", "website-down:x", "something" }.Select(AlertSwitches.TopicOf), Is.EqualTo(new[] { "questions", "backups", "websites", "other" }));
+    }
+
     private HubService Watch(Hub hub, Announcements announcements) => new(hub, new HubSettings { Enabled = true }, [announcements], new Told(Path.Combine(_folder.Path, "told.json")), _clock, NullLogger<HubService>.Instance);
 
     [Test]

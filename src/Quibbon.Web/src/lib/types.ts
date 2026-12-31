@@ -6,6 +6,7 @@ export interface Problem {
   id: string; title: string; state: IncidentState; openedAt?: string; resolvedAt?: string; ruleKey?: string | null;
   isProblem?: boolean; isSilent?: boolean; isCollected?: boolean; canBeSilent?: boolean; canIgnore?: boolean; isIgnored?: boolean; isQuietNow?: boolean; mayEndSoon?: boolean;
   identifiedBy?: 'nobody' | 'rules' | 'ai' | null; isAttack?: boolean; attacker?: string | null; attackerRange?: string | null;
+  topic?: string; details?: string | null;
 }
 /** A problem with the server it is on. "fleet" is what was asked about all servers. */
 export type PlacedProblem = Problem & { of: string };
@@ -89,7 +90,7 @@ export interface Found {
 export interface Choice { name: string; description: string; mode: string; alwaysAsks?: boolean; isFixed?: boolean }
 
 export interface State {
-  llm?: string; aiProblem?: string; readable?: { logs: string[]; services: string[] }; hasTimeline?: boolean; hasTrends?: boolean; dryRun?: boolean; timeZone?: string; helperProblem?: string; isBlockingBroken?: boolean; blockingProblem?: string; blocksByItself?: boolean | null; rulesFirst?: boolean | null; websiteRules?: boolean | null; updateNotice?: string;
+  llm?: string; aiProblem?: string; readable?: { logs: string[]; services: string[] }; hasTimeline?: boolean; hasAllIncidents?: boolean; hasTrends?: boolean; dryRun?: boolean; timeZone?: string; helperProblem?: string; isBlockingBroken?: boolean; blockingProblem?: string; blocksByItself?: boolean | null; rulesFirst?: boolean | null; websiteRules?: boolean | null; updateNotice?: string;
   now?: Now | null; history: Measured[]; incidents: Problem[]; automations: Automation[];
   alerts?: { alertsItself: boolean; topics: { id: string; title: string; isOn: boolean }[]; problems: { id: string; title: string }[] };
   blocks: { address: string; until: string }[]; changes?: { id: string; title: string; at: string }[]; actions: Choice[]; choices?: Choice[]; memory?: Memory | null; watched?: Watched | null;

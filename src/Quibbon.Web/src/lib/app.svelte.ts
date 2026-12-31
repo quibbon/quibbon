@@ -1,7 +1,7 @@
 // What the page knows, and where the person is. It is asked for again every three seconds.
 import { tick } from 'svelte';
 import { forClients, isOpen, labelOf, toBase64Url } from './text.ts';
-import type { Card, Change, Fleet, Hour, Incident, State } from './types.ts';
+import type { Card, Change, Fleet, Hour, Incident, Problem, State } from './types.ts';
 
 export const product = document.title;
 export const source = document.querySelector<HTMLMetaElement>('meta[name=source]')?.content ?? '';
@@ -33,6 +33,8 @@ class App {
   incident = $state.raw<Incident | null>(null);
   /** Null: the server did not answer. */
   timeline = $state.raw<Change[] | null>(null);
+  /** All problems that the server of this page keeps, for the filters. The state has only the latest. Null: not read, or an older server. */
+  past = $state.raw<Problem[] | null>(null);
   trends = $state.raw<{ server: string; read: number; hours: Hour[] } | null>(null);
   period = $state<Period>('hour');
   /** The server that was just added: what runs there is offered at once. */
@@ -122,7 +124,10 @@ export const on = (server: string, path: string) => `/servers/${encodeURICompone
 export const message = async (response: Response, otherwise = 'That did not work. The service log has the details.'): Promise<string> => (await response.json().catch(() => ({}))).message ?? otherwise;
 export const noAnswer = 'The server could not be asked. Try again.';
 
-let timer = 0, turn = 0, loaded = '', timelineOf = '', timelineRead = 0;
+let timer = 0, turn = 0, loaded = '', timelineOf = '', timelineRead = 0, pastOf = '', pastRead = 0;
+
+/** Something was done, so the older problems are read again. */
+export const forgetPast = () => { pastRead = 0; };
 
 export function signOut() {
   clearTimeout(timer);
@@ -170,6 +175,14 @@ export async function refresh() {
       if (mine !== turn) return;
       [timelineOf, timelineRead] = [at.server, Date.now()];
     }
+    // What is new is in the state, so the older ones may be a minute old.
+    let past = pastOf === at.server ? app.past : null;
+    if (isServer && !at.incident && state?.hasAllIncidents && (at.tab === 'problems' || at.tab === 'changes') && (!past || Date.now() - pastRead > 60000)) {
+      const read = Date.now(), answer = await call(on(at.server, '/incidents'));
+      if (answer.ok) past = await answer.json();
+      if (mine !== turn) return;
+      [pastOf, pastRead] = [at.server, read];
+    }
     let incident: Incident | null = null;
     if (at.incident && (at.of === 'fleet' ? fleet.isHub : fleet.servers.some(s => s.name === at.of))) {
       const answer = await call(on(at.of, `/incidents/${encodeURIComponent(at.incident)}`));
@@ -180,7 +193,7 @@ export async function refresh() {
     if (mine !== turn) return;
 
     const isElsewhere = (['server', 'tab', 'incident'] as const).some(k => at[k] !== app.at[k]);
-    Object.assign(app, { now: Date.now(), fleet, state, timeline, trends, incident, at: isElsewhere || at.of !== app.at.of ? at : app.at, isSignedIn: true, isOffline: false });
+    Object.assign(app, { now: Date.now(), fleet, state, timeline, past, trends, incident, at: isElsewhere || at.of !== app.at.of ? at : app.at, isSignedIn: true, isOffline: false });
     if (isElsewhere) { await tick(); scrollTo(0, 0); }
   } catch {
     if (mine !== turn) return;

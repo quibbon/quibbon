@@ -1,5 +1,5 @@
 // What a button does on a server.
-import { app, call, go, isEntrance, isPhone, linkTo, message, noAnswer, on, refresh, signs } from './app.svelte.ts';
+import { app, call, forgetPast, go, isEntrance, isPhone, linkTo, message, noAnswer, on, refresh, signs } from './app.svelte.ts';
 import DecideFix from '../dialogs/DecideFix.svelte';
 import { sign, why } from './passkey.ts';
 import { ask, open, tell } from './talk.svelte.ts';
@@ -17,6 +17,7 @@ export async function act(server: string, path: string, text?: string): Promise<
     tell(noAnswer, true);
     return false;
   } finally {
+    forgetPast();
     refresh();
   }
 }

@@ -195,6 +195,26 @@ async function checkEntrance(browser, wrong, onceAlone) {
       for (const address of list) {
         try { await open(address); await look(address); } catch (e) { say(e.message.split('\n')[0]); }
       }
+      try {
+        await open('shop/problems');
+        await page.getByLabel('Search', { exact: true }).fill('198.51.100.77');
+        await page.getByText('Possible attack from 198.51.100.0/24').waitFor();
+        await page.getByText('1 of 4').waitFor();
+        await look('shop/problems-search');
+        // It is still there after a look at something else.
+        await page.evaluate(() => { location.hash = '#shop/changes'; });
+        await page.getByLabel('Type').selectOption('update');
+        await page.getByText('4 packages were updated').waitFor();
+        if (await page.getByText('Service cron').count() > 0) say('the filter by type shows other types');
+        await page.getByLabel('Date').selectOption('dates');
+        await page.getByLabel('First day').fill('2026-03-12');
+        await page.getByText('Nothing fits the filters.').waitFor();
+        await look('shop/changes-dates');
+        await button(page, 'Clear filters').click();
+        await page.getByText('Service cron').waitFor();
+        await page.evaluate(() => { location.hash = '#shop/problems'; });
+        await page.getByText('1 of 4').waitFor();
+      } catch (e) { say(`the filters: ${e.message.split('\n')[0]}`); }
       // The license asks for it.
       if (kind !== 'narrow') try {
         await open(kind === 'phone' ? 'fleet/settings' : 'fleet');

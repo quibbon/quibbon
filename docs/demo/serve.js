@@ -43,7 +43,7 @@ const machines = [
 ];
 
 const trouble = () => ({
-  id: 'demo-shop', ruleKey: 'website-down:shop.example.com', title: 'Website shop.example.com is down', openedAt: new Date(opened).toISOString(), isProblem: true, identifiedBy: ['found', 'investigating'].includes(stage) ? 'nobody' : 'ai', isSilent: false, canBeSilent: true,
+  id: 'demo-shop', ruleKey: 'website-down:shop.example.com', title: 'Website shop.example.com is down', topic: 'websites', openedAt: new Date(opened).toISOString(), isProblem: true, identifiedBy: ['found', 'investigating'].includes(stage) ? 'nobody' : 'ai', isSilent: false, canBeSilent: true,
   state: { found: 'queued', investigating: 'investigating', waiting: 'waitingForApproval', running: 'waitingForApproval', verifying: 'verifying', resolved: 'resolved' }[stage],
 });
 
@@ -92,8 +92,14 @@ const others = {
   'demo-question': () => ({ id: 'demo-question', title: 'Is anything unusual on any server this week?', state: 'answered', openedAt: ago(60 * 9), ruleKey: null, proposals: [], tokens: { answers: 3, input: 8120, output: 311, isEstimated: false }, entries: [{ at: ago(60 * 9), kind: 'person', title: '', text: 'Is anything unusual on any server this week?' }],
     diagnosis: { summary: 'Two things stand out:\n\n- The disk of `media` grows by about 81 GB a day and is full in about 9 days.\n- `staging` was away for more than a day last week.\n\nThe other servers look as usual.', cause: '', severity: 'low', steps: [] } }),
 };
-const updates = { id: 'demo-reboot', ruleKey: 'watch:reboot', title: 'The server needs a reboot', openedAt: '', state: 'needsYou', identifiedBy: 'ai', isSilent: true, canBeSilent: true };
+const updates = { id: 'demo-reboot', ruleKey: 'watch:reboot', title: 'The server needs a reboot', topic: 'updates', openedAt: '', state: 'needsYou', identifiedBy: 'ai', isSilent: true, canBeSilent: true };
 const problemsOf = name => name === 'shop' && stage !== 'quiet' && stage !== 'resolved' ? [trouble()] : name === 'media' ? [{ ...updates, openedAt: ago(60 * 30) }] : [];
+
+/** The newest first. The oldest ones are only found with the filters, or with "Show older ones". */
+const incidentsOf = name => name !== 'shop' ? problemsOf(name) : [...(stage === 'quiet' ? [] : [trouble()]),
+  { id: 'demo-attack', title: 'Possible attack from 203.0.113.47: 212 failed logins over SSH', topic: 'attacks', isAttack: true, attacker: '203.0.113.47', state: 'resolved', openedAt: ago(60 * 28), resolvedAt: ago(60 * 27), isProblem: true, identifiedBy: 'rules', canIgnore: true },
+  { id: 'demo-old', title: 'Security updates are not installed', topic: 'updates', state: 'resolved', openedAt: ago(60 * 52), resolvedAt: ago(60 * 21), isProblem: true, identifiedBy: 'ai', canBeSilent: false },
+  { id: 'demo-network', title: 'Possible attack from 198.51.100.0/24: 9 addresses of one network try logins', topic: 'attacks', isAttack: true, state: 'resolved', openedAt: ago(60 * 24 * 12), resolvedAt: ago(60 * 24 * 11.9), isProblem: true, identifiedBy: 'rules', canIgnore: true }];
 
 function card(m, i) {
   const problems = problemsOf(m.name);
@@ -163,7 +169,7 @@ const actions = [
 const topics = [['services', 'Services, containers and failed jobs'], ['websites', 'Websites, certificates and web servers'], ['load', 'CPU, memory and other limits'], ['disks', 'Disks'], ['backups', 'Backups and jobs that report in'], ['updates', 'Updates and needed reboots'], ['applications', 'Databases and other applications'], ['security', 'New accounts, SSH keys and open ports'], ['attacks', 'Attacks']].map(([id, title]) => ({ id, title, isOn: true })).concat({ id: 'attacks-at-once', title: 'Each attack right away, not only in the summary at 8:00', isOn: false });
 
 function state(name) {
-  if (name === 'fleet') return { incidents: [{ id: 'demo-question', title: 'Is anything unusual on any server this week?', state: 'answered', openedAt: ago(60 * 9), ruleKey: null }], llm: 'qwen3:14b' };
+  if (name === 'fleet') return { incidents: [{ id: 'demo-question', title: 'Is anything unusual on any server this week?', state: 'answered', topic: 'questions', isProblem: false, openedAt: ago(60 * 9), ruleKey: null }], llm: 'qwen3:14b' };
   const m = machines.find(x => x.name === name), i = machines.indexOf(m), n = 120, isShop = name === 'shop';
   if (!m) return null;
   const cpu = wave(i + 3, n, m.cpu, 14), memory = wave(i + 23, n, m.memory, 4), networkIn = wave(i + 43, n, m.down / 1000, m.down / 2500), networkOut = wave(i + 63, n, m.up / 1000, m.up / 2500);
@@ -190,7 +196,7 @@ function state(name) {
       ] : [],
     },
     history: cpu.map((c, k) => ({ at: ago((n - 1 - k) / 2), cpu: c, memory: memory[k], networkIn: networkIn[k] * 1000, networkOut: networkOut[k] * 1000 })),
-    incidents: isShop ? [...(stage === 'quiet' ? [] : [trouble()]), { id: 'demo-old', title: 'Security updates are not installed', state: 'resolved', openedAt: ago(60 * 52), isProblem: true, identifiedBy: 'ai', canBeSilent: false }] : problemsOf(name),
+    incidents: incidentsOf(name), hasAllIncidents: true,
     automations: [
       { name: 'Nightly security review', kind: 'security', schedule: 'every day at 03:00', next: new Date(now() + 45 * 60000).toISOString(), days: [], isPaused: false, isOwn: false, last: { id: 'demo-old', openedAt: ago(60 * 23), isQuiet: true, state: 'answered' } },
       { name: 'Morning look at the orders', kind: '', task: 'Look for errors in the log of the shop since yesterday, and tell me which are new.', schedule: 'every day at 07:00', at: '07:00', next: new Date(now() + 285 * 60000).toISOString(), days: [], isPaused: false, isOwn: true, reports: true, last: { id: 'demo-old', openedAt: ago(60 * 19), isQuiet: true, state: 'answered' } },
@@ -311,6 +317,7 @@ http.createServer((request, response) => {
     if (parts[4] === 'state') return state(parts[3]) ? send(200, state(parts[3])) : send(404, {});
     if (parts[4] === 'trends') return send(200, trends(parts[3]));
     if (parts[4] === 'timeline') return send(200, timeline(parts[3]));
+    if (parts[4] === 'incidents' && !parts[5] && request.method === 'GET') return send(200, incidentsOf(parts[3]));
     if (parts[4] === 'incidents') return parts[5] === 'demo-shop' && stage !== 'quiet' ? send(200, forReader(investigation(), request)) : others[parts[5]] ? send(200, others[parts[5]]()) : send(404, {});
   }
   if (parts[2] === 'servers' && parts[6] === 'proposals' && request.method === 'POST') {
