@@ -102,6 +102,31 @@ public class SecurityTests
     }
 
     [Test]
+    public async Task The_hardening_test_finds_what_is_weak_until_it_is_repaired_or_intended()
+    {
+        async Task<List<string>> WeakAsync()
+        {
+            await ShellAsync("python3 /root/drive.py harden");
+            var report = (await StateAsync())["now"]!["watches"]!.AsArray().Single(w => (string)w!["id"]! == "hardening")!["hardening"]!;
+            Assert.That(report["notChecked"]!.AsArray(), Is.Empty);
+            return [.. report["items"]!.AsArray().Where(i => !(bool)i!["isAccepted"]!).Select(i => (string)i!["name"]!)];
+        }
+
+        await ShellAsync("chmod 644 /etc/shadow; docker run --quiet --detach --name boss -p 6379:6379 -v /var/run/docker.sock:/var/run/docker.sock redis:8-alpine");
+        await UntilAsync(async () => (await WeakAsync()) is var weak && weak.Contains("files-readable") && weak.Contains("container-boss") && weak.Contains("port-6379"));
+
+        await ShellAsync("chmod 640 /etc/shadow");
+        const string Title = "The container boss has rights over the whole server";
+        await UntilAsync(async () => (await StateAsync())["incidents"]!.AsArray().Any(i => (string)i!["title"]! == Title && (string)i["state"]! == "waitingForApproval" && (string?)i["identifiedBy"] == "rules"));
+        await ShellAsync($"python3 /root/drive.py approve '{Title}'");
+        await UntilAsync(async () => (await WeakAsync()) is var weak && !weak.Contains("files-readable") && !weak.Contains("container-boss") && weak.Contains("port-6379"));
+        await UndoAsync();
+        await UntilAsync(async () => (await WeakAsync()).Contains("container-boss"));
+        await ShellAsync("docker rm --force boss");
+        await UntilAsync(async () => !(await WeakAsync()).Contains("container-boss"));
+    }
+
+    [Test]
     public async Task An_isolated_container_goes_on_alone_and_comes_back()
     {
         await ShellAsync("docker network create inner; docker run --quiet --detach --name odd --network inner --network-alias cache -p 8091:6379 redis:8-alpine; docker run --quiet --detach --name asks --network inner redis:8-alpine; sleep 2");

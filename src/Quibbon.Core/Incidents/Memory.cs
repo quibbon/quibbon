@@ -75,7 +75,7 @@ public sealed partial class Memory
     public IReadOnlyList<Lesson> Lessons => Store.Content.Lessons;
 
     /// <summary>An attacker comes once, and whether a change of the access was meant is a new question each time.</summary>
-    public static bool IsAbout(string? key) => key is not null && !key.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) && !key.StartsWith($"{WatchResult.KeyPrefix}{SecurityWatch.Name}:", StringComparison.Ordinal);
+    public static bool IsAbout(string? key) => key is not null && !key.StartsWith(Attack.KeyPrefix, StringComparison.Ordinal) && !key.StartsWith($"{WatchResult.KeyPrefix}{SecurityWatch.Name}:", StringComparison.Ordinal) && !key.StartsWith($"{WatchResult.KeyPrefix}{Hardening.Name}:", StringComparison.Ordinal);
 
     // ---- Notes ----
 

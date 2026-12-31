@@ -7,6 +7,7 @@ using Quibbon.Incidents;
 using Quibbon.Kits;
 using Quibbon.Owners;
 using Quibbon.Platform;
+using Quibbon.Security;
 
 namespace Quibbon;
 
@@ -15,7 +16,7 @@ public static class SettingsCheck
 {
     private static readonly string[] Providers = ["openai", "claude", "claude-cli", "codex-cli", "hub", "none"];
     private static readonly string[] Modes = ["ask", "auto", "off"];
-    private static readonly string[] AlwaysAsk = [AnyCommandAction.ActionName, "reboot_server", "stop_service", "end_process", "trim_container_log", "accept_change", "lock_account", "disable_ssh_key", "end_session", "close_port", "isolate_container", UpdateContainerAction.ActionName, BlockRangeAction.ActionName];
+    private static readonly string[] AlwaysAsk = [AnyCommandAction.ActionName, "reboot_server", "stop_service", "end_process", "trim_container_log", "accept_change", AcceptFindingAction.ActionName, "lock_account", "disable_ssh_key", "end_session", "close_port", "isolate_container", UpdateContainerAction.ActionName, BlockRangeAction.ActionName];
 
     /// <summary>Says where a settings file is not valid, for the person who has to correct it. It does not repeat the text there, which may be a password.</summary>
     public static string Explain(Exception problem)
@@ -210,6 +211,7 @@ public static class SettingsCheck
         var system = monitor.System;
         require(system is { SecurityUpdateDays: >= 0, RebootDays: >= 0, InodePercent: >= 0 and <= 100, SwapPercent: >= 0 and <= 100 }, "monitor.system: days cannot be negative, and percentages must be between 0 and 100.");
         require(monitor.Security.IgnorePorts.All(p => p is >= 1 and <= 65535), "monitor.security.ignorePorts must be port numbers.");
+        require(AutomationSchedule.ParseTime(monitor.Hardening.At) is not null, "monitor.hardening.at must be a time such as 03:30.");
         require(monitor.Containers is { RestartsPerHour: >= 0, LogMb: >= 0, ImageDays: >= 0, MemoryPercent: >= 0 and <= 100 }, "monitor.containers: numbers cannot be negative, and memoryPercent is at most 100.");
     }
 

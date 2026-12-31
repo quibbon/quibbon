@@ -77,7 +77,7 @@ public class ClientPortTests
             mkdir -p /root/bikes/data /root/bikes/helper
             cat >/root/bikes/quibbon.json <<'EOF'
             { "dashboard": { "url": "http://127.0.0.1:5188" }, "port": 5189, "dataPath": "/root/bikes/data", "helperDataPath": "/root/bikes/helper",
-              "monitor": { "intervalSeconds": 5, "services": ["bikes-shop"] }, "harness": { "dryRun": false }, "llm": { "provider": "openai", "baseUrl": "http://127.0.0.1:9999/v1", "model": "stand-in" } }
+              "monitor": { "intervalSeconds": 5, "services": ["bikes-shop"], "hardening": { "enabled": false } }, "harness": { "dryRun": false }, "llm": { "provider": "openai", "baseUrl": "http://127.0.0.1:9999/v1", "model": "stand-in" } }
             EOF
             """);
         try

@@ -13,6 +13,9 @@ public enum ChangeKind
     ClosedPort,
     IsolatedContainer,
     UpdatedContainer,
+
+    /// <summary>Nothing changed on the server. A person said that something the hardening test found is intended.</summary>
+    AcceptedFinding,
 }
 
 /// <summary>Something that Quibbon switched off and can switch on again.</summary>
@@ -86,6 +89,8 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
                 throw;
             }
 
+            // How it was before does not matter any more.
+            if (kind == ChangeKind.AcceptedFinding) Save([.. _all.Where(c => c.Kind != kind || c.Subject != subject || c.Id == change.Id)]);
             // There is one way back, to the image before this one.
             if (kind == ChangeKind.UpdatedContainer) await ForgetAsync(_all.Where(c => c.Kind == kind && c.Subject == subject && c.Id != change.Id).ToList(), CancellationToken.None);
         }

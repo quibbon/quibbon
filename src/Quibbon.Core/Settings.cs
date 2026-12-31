@@ -316,6 +316,7 @@ public sealed class MonitorSettings
     public CertificateSettings Certificates { get; set; } = new();
     public SystemSettings System { get; set; } = new();
     public SecuritySettings Security { get; set; } = new();
+    public HardeningSettings Hardening { get; set; } = new();
     public ContainerSettings Containers { get; set; } = new();
     public WebErrorSettings WebErrors { get; set; } = new();
 
@@ -487,6 +488,15 @@ public sealed class SecuritySettings
 
     /// <summary>Ports that may come and go.</summary>
     public List<int> IgnorePorts { get; set; } = [];
+}
+
+/// <summary>The test of how well this server is protected. Only on Linux.</summary>
+public sealed class HardeningSettings
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Once a day at this time, in the time zone of the server.</summary>
+    public string At { get; set; } = "03:30";
 }
 
 /// <summary>For the containers in <see cref="MonitorSettings.Services"/>. 0 turns a limit off.</summary>

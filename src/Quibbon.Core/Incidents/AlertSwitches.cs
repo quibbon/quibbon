@@ -35,6 +35,7 @@ public sealed class AlertSwitches
         new("updates", "Updates and needed reboots", $"{Watch}updates", $"{Watch}reboot", IncidentDesk.NewerImage),
         new("applications", "Databases and other applications", $"{Watch}kit:", $"{Watch}value:"),
         new("security", "New accounts, SSH keys and open ports", $"{Watch}{SecurityWatch.Name}"),
+        new("hardening", "The nightly hardening test", $"{Watch}{Hardening.Name}"),
         new("attacks", "Attacks", Attack.KeyPrefix),
     ];
 

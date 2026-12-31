@@ -175,7 +175,7 @@ public partial class FleetTests
             ["RestartServiceAction"] = "restart_service", ["StartServiceAction"] = "start_service", ["ReloadServiceAction"] = "reload_service",
             ["StopServiceAction"] = "stop_service", ["RestartFailedUnitAction"] = "restart_failed_unit", ["AnyCommandAction"] = "run_command", ["ChangeAppSettingAction"] = "change_app_setting", ["CleanDiskAction"] = "clean_disk",
             ["BlockAddressAction"] = "block_address", ["BlockRangeAction"] = "block_range", ["InstallSecurityUpdatesAction"] = "install_security_updates", ["RebootServerAction"] = "reboot_server", ["EndProcessAction"] = "end_process",
-            ["RunBackupAction"] = "run_backup", ["TrimContainerLogAction"] = "trim_container_log", ["RenewCertificateAction"] = "renew_certificate", ["UpdateContainerAction"] = "update_container", ["AcceptChangeAction"] = "accept_change",
+            ["RunBackupAction"] = "run_backup", ["TrimContainerLogAction"] = "trim_container_log", ["RenewCertificateAction"] = "renew_certificate", ["UpdateContainerAction"] = "update_container", ["AcceptChangeAction"] = "accept_change", ["AcceptFindingAction"] = "accept_finding",
             ["LockAccountAction"] = "lock_account", ["DisableKeyAction"] = "disable_ssh_key", ["EndSessionAction"] = "end_session", ["ClosePortAction"] = "close_port", ["IsolateContainerAction"] = "isolate_container",
             ["CustomCommandAction"] = "", ["KitServerAction"] = "", ["FleetAction"] = "",
         };

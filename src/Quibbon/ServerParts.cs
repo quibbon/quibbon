@@ -36,6 +36,7 @@ internal static class ServerParts
         yield return Create<ContainerUsageProbe>(services);
         if (WatchesUnits(settings)) yield return Create<FailedUnitProbe>(services);
         if (WatchesSecurity(settings)) yield return Create<AccessProbe>(services);
+        if (TestsHardening(settings)) yield return Create<HardeningProbe>(services);
         if (settings.Monitor.Changes.Enabled) yield return new RecentChangesProbe(services.GetRequiredService<Timeline>(), TimeProvider.System);
         yield return Create<PortsProbe>(services);
         yield return Create<ProcessesProbe>(services);
@@ -57,6 +58,7 @@ internal static class ServerParts
         }
 
         if (WatchesSecurity(settings)) yield return services.GetRequiredService<SecurityWatch>();
+        if (TestsHardening(settings)) yield return services.GetRequiredService<Hardening>();
         if (settings.Monitor.WebErrors.Enabled)
             foreach (var log in settings.Diagnostics.Logs.Where(l => !settings.Diagnostics.IsAddedLog(l.Name))) yield return ActivatorUtilities.CreateInstance<WebErrorsWatch>(services, log, settings.Monitor.WebErrors);
         foreach (var watch in KitParts.Watches(settings, services.GetRequiredService<KitRunner>())) yield return watch;
@@ -108,10 +110,13 @@ internal static class ServerParts
         // This is how Quibbon sees whether an action helped.
         services.GetRequiredService<Harness>().Acted += board.Refresh;
         services.GetRequiredService<ServerChanges>().Undone += board.Refresh;
+        if (stopped is not null && TestsHardening(services.GetRequiredService<Settings>())) services.GetRequiredService<Hardening>().Checked += board.Refresh;
         return board;
     }
 
     private static bool WatchesSecurity(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.Security.Enabled;
+
+    private static bool TestsHardening(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.Hardening.Enabled;
 
     private static async Task<FoundHere> LookAsync(IServiceProvider services, CancellationToken cancellation)
     {
@@ -141,6 +146,7 @@ internal static class ServerParts
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json")));
         services.AddSingleton(new KnownAccess(Path.Combine(data, "access.json"))).AddSingleton<SecurityWatch>();
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<AccessReader>(p, ""));
+        services.AddSingleton(p => new Hardening(ActivatorUtilities.CreateInstance<HardeningChecks>(p, ""), settings.Monitor.Hardening, p.GetRequiredService<ServerChanges>(), TimeProvider.System, Path.Combine(data, "hardening.json")));
         services.AddSingleton(new AuditLog(Path.Combine(data, "audit.jsonl"), TimeProvider.System)).AddSingleton(p => ActivatorUtilities.CreateInstance<OwnerDesk>(p, Path.Combine(data, "people.json")));
 
         // What can never be used with these settings is not registered; the rest says itself whether it has anything to act on. To add your own kind of action, register another IServerAction here.
@@ -179,6 +185,7 @@ internal static class ServerParts
             services.AddSingleton<IServerAction, IsolateContainerAction>();
         }
 
+        if (TestsHardening(settings)) services.AddSingleton<IServerAction, AcceptFindingAction>();
         services.AddSingleton<IServerAction, EndProcessAction>().AddSingleton<IServerAction, RebootServerAction>();
 
         var actions = settings.KitPlaces.SelectMany(p => p.Kit.Actions.Where(a => p.Has(a.Name)).Select(a => KitParts.NameOf(p.Kit, a.Name))).Distinct();

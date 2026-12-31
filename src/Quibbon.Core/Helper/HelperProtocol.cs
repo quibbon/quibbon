@@ -115,7 +115,7 @@ public static class HelperProtocol
     /// sees "dry run" while the helper is live. What the dashboard chose is not in it, because the service takes that over from the helper.</summary>
     public static string Fingerprint(Settings settings) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { settings.Harness, settings.Terminal,
-            Services = settings.Monitor.InFile?.Services ?? settings.Monitor.Services, settings.Diagnostics, settings.Attacks, Backups = settings.Monitor.InFile?.Backups ?? settings.Monitor.Backups, settings.Monitor.System, settings.Monitor.Security, settings.Monitor.Containers, settings.Monitor.WebErrors, settings.Monitor.WebConfiguration, settings.Monitor.Changes, Kits = settings.KitPlaces,
+            Services = settings.Monitor.InFile?.Services ?? settings.Monitor.Services, settings.Diagnostics, settings.Attacks, Backups = settings.Monitor.InFile?.Backups ?? settings.Monitor.Backups, settings.Monitor.System, settings.Monitor.Security, settings.Monitor.Hardening, settings.Monitor.Containers, settings.Monitor.WebErrors, settings.Monitor.WebConfiguration, settings.Monitor.Changes, Kits = settings.KitPlaces,
             // The action that renews a certificate knows them by these.
             Websites = (settings.Monitor.InFile?.Websites ?? settings.Monitor.Websites).Select(w => new { w.Name, w.Url, w.Service }),
         })));

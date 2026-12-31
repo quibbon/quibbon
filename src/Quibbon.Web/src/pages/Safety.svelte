@@ -6,6 +6,7 @@
   import type { Card, Choice, State } from '../lib/types.ts';
   import Act from '../parts/Act.svelte';
   import Chip from '../parts/Chip.svelte';
+  import Hardening from '../parts/Hardening.svelte';
   import Icon from '../parts/Icon.svelte';
   let { card, state }: { card: Card; state: State } = $props();
   const may = $derived(mayChange(card)), changes = $derived(state.changes ?? []), isOn = $derived(state.blocksByItself), isPossible = $derived(!state.blockingProblem && !state.dryRun);
@@ -25,6 +26,7 @@
   }
 </script>
 {#if state.watched?.attacks?.isOn === false}<p class="notice inside"><Icon name="alert" /><span>{product} does not look for attacks on this server. <a href={link(card.name, 'watched')}>Switch it on under "Watched"</a></span></p>{/if}
+<Hardening {card} {state} />
 <section class="card"><header><h2>Blocked addresses</h2></header><div class="body">
   {#if state.blockingProblem && !state.isBlockingBroken}<p class="warn">{state.blockingProblem}</p>{/if}
   {#if state.blocks.length === 0}<p class="quiet">{product} blocks no address at the moment.</p>{:else}<ul class="items">{#each state.blocks as b (b.address)}<li><span><b>{b.address}</b> <span class="quiet">until {time(b.until)}</span></span>{#if may}<Act run={() => act(card.name, `/blocks/${encodeURIComponent(b.address)}/remove`)}>Unblock</Act>{/if}</li>{/each}</ul>{/if}

@@ -344,6 +344,7 @@ Who you unblock is not blocked by itself again for a day. With `"dryRun": true` 
 | `end_process` | nothing: only a process that a check showed, and none that the server needs |
 | `trim_container_log` | the containers in `monitor.services`, when the log has at least 10 MB |
 | `update_container` | the same containers, see [Newer container images](#newer-container-images) |
+| `accept_finding` | see [Hardening test](#hardening-test) |
 | `accept_change`, `lock_account`, `disable_ssh_key`, `end_session`, `isolate_container`, `close_port` | see [New ways into the server](#new-ways-into-the-server) |
 | those of a kit | `kits`, see [docs/kits.md](docs/kits.md) |
 | your own | `harness.custom`: a fixed program with checked values in marked places |
@@ -402,6 +403,27 @@ and "Undo" on the dashboard takes them back:
 
 Quibbon looks for keys in `.ssh/authorized_keys` of each account, and not in other places that `sshd_config` may name. Set `monitor.security.ignorePorts`
 for ports that come and go, or `monitor.security.enabled` to `false`.
+
+## Hardening test
+
+What was wrong before Quibbon came is not new, so the section above does not report it. For that, Quibbon tests each Linux server once a night, by default at 03:30 in the
+time zone of the server. It works with fixed rules, uses no AI and changes nothing:
+
+| Part | What counts as a finding |
+|---|---|
+| SSH | accounts that can sign in with a password, root most of all, empty passwords, old encryption |
+| Firewall | none is active, or it does not cover IPv6 |
+| Open ports | databases, the control of Docker, file sharing and the like, reachable for everybody |
+| Accounts | no password needed, a password stored in an outdated way, a second root |
+| File permissions | others can read stored passwords or the keys of the server, or change files that decide who has which rights |
+| Updates | the system gets no more security updates, or they do not install by themselves (Debian, Ubuntu) |
+| Containers | one can take over the server: privileged, with the socket of Docker, or with important folders |
+
+The page "Safety" shows everything it found, how to repair it, and the button "Test now". What is urgent or important is also a problem with a message. A tip is only on that page. What you want to be
+so, such as a container that manages Docker, you mark as intended by approving `accept_finding` in the problem. Quibbon asks again only when it changes, or after "Undo".
+
+It does not see a firewall of your hosting company, and it cannot find everything. A part that it could not test is named on the page, and does not count as fine. On Windows there is no such test
+yet. `monitor.hardening.at` sets the time, and `monitor.hardening.enabled` switches it off.
 
 ## Backups, updates, certificates and applications
 

@@ -33,6 +33,8 @@
     "values": [{ "name": "nginx connections", "url": "http://127.0.0.1:8081/status", "find": "Active connections:", "above": 800, "minutes": 5 }],
     // New accounts, administrators, SSH keys, sudo rules and open ports.
     "security": { "enabled": true, "ignorePorts": [] },
+    // Once a day at this time: whether SSH, the firewall, open ports, accounts, files, updates and containers are set up safely.
+    "hardening": { "enabled": true, "at": "03:30" },
     // For the containers in "services". 0 turns a limit off.
     // "imageDays": how long a newer image may wait before its update is proposed. "ignoreImages": names of containers that something else updates.
     "containers": { "restartsPerHour": 3, "memoryPercent": 90, "logMb": 1024, "imageDays": 7, "ignoreImages": [] },

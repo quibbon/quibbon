@@ -39,7 +39,7 @@ public static class OwnerRequests
             // A new list has its own signature in it.
             or ServerOperation.People => Need.Nothing,
         ServerOperation.CleanMemory when request.Name == LocalServer.Trial => Need.Nothing,
-        ServerOperation.Ask or ServerOperation.Say or ServerOperation.AddNote or ServerOperation.RunAutomation or ServerOperation.Hide => Need.Harmless,
+        ServerOperation.Ask or ServerOperation.Say or ServerOperation.AddNote or ServerOperation.RunAutomation or ServerOperation.Hide or ServerOperation.TestHardening => Need.Harmless,
         // Also only trying a change: the server visits the addresses in it, which a hub could use to look around in the network of the server.
         ServerOperation.ChangeWatched => Need.Owner,
         ServerOperation.Approve or ServerOperation.Decline or ServerOperation.Execute or ServerOperation.BlockAttacker or ServerOperation.BlockRange or ServerOperation.Unblock or ServerOperation.Undo

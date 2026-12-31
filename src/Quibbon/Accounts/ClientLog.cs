@@ -231,6 +231,7 @@ public sealed class ClientLog(string folder, Hub hub, TimeProvider clock, ILogge
             ServerOperation.ImportMemory => "imported what Quibbon remembers",
             ServerOperation.SwitchMemory => $"switched the memory of the AI {Of(request.Text)}",
             ServerOperation.TestBackup => "asked for a test of a backup",
+            ServerOperation.TestHardening => "started the hardening test",
             ServerOperation.Ignore => "closed problems without a fix",
             ServerOperation.Hide => "took problems off the list",
             _ => null,

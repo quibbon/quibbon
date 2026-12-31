@@ -53,7 +53,9 @@ export interface People { accounts: Account[]; clients?: Client[] | null; entran
 export interface Fleet { isHub: boolean; me?: Me; phone?: string; id: string; port: number; waiting: number; terminal?: boolean; updates: UpdateRun | null; version?: string; servers: Card[] }
 
 export interface Disk { name: string; usedPercent: number; freeBytes: number; totalBytes: number }
-export interface Watch { id: string; findings: { title: string }[]; lines: string[]; problem?: string }
+export interface Watch { id: string; findings: { title: string }[]; lines: string[]; problem?: string; hardening?: HardeningReport | null }
+export interface HardeningItem { name: string; area: string; level: 'tip' | 'important' | 'urgent'; title: string; why: string; steps: { text: string; command: string }[]; isAccepted: boolean }
+export interface HardeningReport { at: string; items: HardeningItem[]; checked: string[]; notChecked: string[] }
 export interface Now {
   machine: { cpuPercent: number; memoryPercent: number; memoryAvailableBytes: number; memoryTotalBytes: number; disks: Disk[] };
   forecasts?: { name: string; days: number }[]; services: { name: string; state: string }[]; websites: { name: string; up: boolean; latencyMs: number }[]; watches?: Watch[];

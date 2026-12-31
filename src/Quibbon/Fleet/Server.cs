@@ -117,6 +117,9 @@ public enum ServerOperation
     /// <summary>For a server that wants the signature of its owners: whose passkey counts there. The answer is a <see cref="PeopleAnswer"/>. With a
     /// <see cref="Owners.SignedPeople"/> as the text, this list counts from now on, if one of its owners signed it.</summary>
     People,
+
+    /// <summary>Run the hardening test now.</summary>
+    TestHardening,
 }
 
 /// <param name="Version">Of the list that counts. 0: the server only knows those from the command that joined it.</param>
@@ -459,6 +462,9 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
                     if (rulesFirst is null || request.Text is not (On or Off)) return ServerResponse.BadRequest;
                     rulesFirst.SwitchForWebsites(request.Text == On);
                     return ServerResponse.Done;
+                case ServerOperation.TestHardening:
+                    var tested = await probes.RunAsync(HardeningProbe.CheckName, new Dictionary<string, string>(), cancellation);
+                    return tested.StartsWith(ProbeCatalog.Failed, StringComparison.Ordinal) ? new ServerResponse(500, Message: tested) : ServerResponse.Done;
                 case ServerOperation.ChooseMode:
                     return ChooseMode(request);
                 case ServerOperation.AttackDay:

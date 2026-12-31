@@ -92,6 +92,16 @@ a problem like any other: it opens an incident.
 - Homunculus.Sec keeps its blocks in its own firewall chain, so the two do not undo each other's. Both would report the same attacks, so
   use one of them.
 
+## Hardening test
+
+- `SecurityWatch` reports what is new, and `Hardening` what is weak, also when it was so from the beginning. Its rules are fixed (`HardeningChecks`), and each finding brings its own explanation (`Finding.ByRules`), so
+  the LLM is not asked. A person can still ask it.
+- It is a watch that looks every minute whether the night has come, and gives the last report until then. The report is in a file, so a restart starts no new test, and a server that was off at that time tests later.
+- **Each part stands alone.** One that cannot be read is named in the report, and what it found before stays. "Could not look" must never look like "fine".
+- **A finding has a name and a state.** An approval of `accept_finding` holds for that state only, such as these accounts or these rights of a container. If it changes, it is a new question, and a new problem also when nobody approved it.
+- Tips are no problems, so the first night does not bring a flood of messages.
+- Firewall rules are read, not simulated. A rule for one source does not count as open, and a port of a container counts as open behind ufw, because Docker sends its traffic on before those rules.
+
 ## Memory
 
 `Memory` keeps for each rule which action ended the problem and which did not, and the notes of the people. An action helped if the rule closed the

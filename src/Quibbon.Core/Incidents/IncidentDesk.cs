@@ -83,9 +83,9 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
                 continue;
             }
 
-            var needsNoLlm = known is not null || NeedsNoLlm(problem.Key);
+            var needsNoLlm = known is not null || problem.ByRules is not null || NeedsNoLlm(problem.Key);
             var allowed = !isBlocked && (needsNoLlm || TakeInvestigation());
-            var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone, Known = known, IsBlockedAtOnce = isBlocked, Symptom = problem.Symptom };
+            var incident = Create(problem.Key, problem.Title, new Entry(clock.GetUtcNow(), EntryKind.Problem, problem.Title, problem.Details)) with { MayActAlone = problem.MayActAlone, Known = known, IsBlockedAtOnce = isBlocked, Symptom = problem.Symptom, ByRules = problem.ByRules };
             if (overview.Length > 0) incident = incident.With(new Entry(clock.GetUtcNow(), EntryKind.Check, "overview, when the problem was found", overview));
             if (isBlocked)
                 incident = (incident with { State = IncidentState.NeedsYou, Diagnosis = known?.Explain() }).With(Note($"{BlockedAtOnce} It is blocked without asking you or the AI, because automatic blocking is on."));
@@ -377,12 +377,15 @@ public sealed partial class IncidentDesk(IncidentStore store, ProbeCatalog probe
             Notify(left, "Waiting for your approval", askApproval: true);
     }
 
-    /// <summary>Whether a new account or port is intended is something only a person knows. So the question is always there, with an LLM or without.</summary>
+    /// <summary>Whether a new account or port, or what the hardening test found, is intended is something only a person knows. So the question is always there, with an LLM or without.</summary>
     private async Task<Incident?> OfferToAcceptAsync(Incident incident, CancellationToken cancellation)
     {
-        const string prefix = $"{WatchResult.KeyPrefix}{SecurityWatch.Name}:";
-        if (incident.RuleKey?.StartsWith(prefix, StringComparison.Ordinal) != true) return incident;
-        var offered = (await PlanAsync(harness, [new SuggestedAction(AcceptChangeAction.ActionName, new Dictionary<string, string> { [AcceptChangeAction.Change] = incident.RuleKey[prefix.Length..] }, "Approve this only if you made the change yourself or expected it.")], ContextOf(incident), cancellation)).Proposals;
+        const string ofAccess = $"{WatchResult.KeyPrefix}{SecurityWatch.Name}:", ofHardening = $"{WatchResult.KeyPrefix}{Hardening.Name}:";
+        SuggestedAction? question = incident.RuleKey is not { } key ? null
+            : key.StartsWith(ofAccess, StringComparison.Ordinal) ? new SuggestedAction(AcceptChangeAction.ActionName, new Dictionary<string, string> { [AcceptChangeAction.Change] = key[ofAccess.Length..] }, "Approve this only if you made the change yourself or expected it.")
+            : key.StartsWith(ofHardening, StringComparison.Ordinal) ? new SuggestedAction(AcceptFindingAction.ActionName, new Dictionary<string, string> { [AcceptFindingAction.Finding] = Hardening.NameOf(key[ofHardening.Length..]) }, "Approve this only if it has to be so on this server. It repairs nothing.") : null;
+        if (question is null) return incident;
+        var offered = (await PlanAsync(harness, [question], ContextOf(incident), cancellation)).Proposals;
         if (offered.Count == 0) return incident;
         return store.TryUpdate(incident.Id, i =>
         {

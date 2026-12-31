@@ -24,6 +24,9 @@ public sealed record Problem(string Key, string Title, string Details)
 
     /// <summary>With <see cref="Symptom"/>: the reason, if the rules can name it.</summary>
     public KnownOutage? Outage { get; init; }
+
+    /// <inheritdoc cref="Finding.ByRules"/>
+    public Incidents.Diagnosis? ByRules { get; init; }
 }
 
 public sealed record RuleChanges(IReadOnlyList<Problem> Opened, IReadOnlyList<string> ClosedKeys);
@@ -163,7 +166,7 @@ public sealed class RuleEngine(MonitorSettings settings, int maxAttacksPerHour =
 
         foreach (var watch in snapshot.Watches ?? [])
             foreach (var finding in watch.Findings)
-                yield return (new Problem(watch.KeyOf(finding), finding.Title, finding.Details) { MayActAlone = !settings.IsAddedWatch(watch.Id) }, TimeSpan.FromMinutes(finding.Minutes));
+                yield return (new Problem(watch.KeyOf(finding), finding.Title, finding.Details) { MayActAlone = !settings.IsAddedWatch(watch.Id), ByRules = finding.ByRules }, TimeSpan.FromMinutes(finding.Minutes));
 
         foreach (var missing in settings.Disks.Where(d => d.Required && !machine.Disks.Any(m => d.Is(m.Name))))
             yield return (new Problem($"disk-missing:{missing.Path}", $"Disk {missing.Path} is not there", $"No disk is mounted at {missing.Path}, or Quibbon cannot see it. Whatever writes there may now fill another disk."), DiskHold);

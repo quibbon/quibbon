@@ -182,6 +182,11 @@ function state(name) {
         { id: 'backup:shop', findings: [], lines: ['Backup shop, shop-*.dump: 23.2 hours old, 1.8 GB'], problem: '' },
         { id: 'restore:shop', findings: [], lines: ['Restore of shop: worked 2 days ago, 41 tables with 1,204,318 rows'], problem: '' },
         { id: 'images', findings: [], lines: ['Container images: 3 are the newest'], problem: '' },
+        { id: 'hardening', findings: [], lines: ['Hardening test: nothing important, 1 tip'], problem: '', hardening: { at: ago(60 * 22.7), checked: ['SSH', 'firewall', 'open ports', 'accounts', 'file permissions', 'updates', 'containers'], notChecked: [], items: [
+          { name: 'container-proxy', area: 'containers', level: 'important', title: 'The container proxy has rights over the whole server', why: 'The reason: it can control Docker.', steps: [], isAccepted: true },
+          { name: 'updates-by-hand', area: 'updates', level: 'tip', title: 'Security updates do not install by themselves', why: 'Quibbon tells you when one waits for some days, and can install it when you approve. Without that, it waits until somebody has time.', isAccepted: false,
+            steps: [{ text: 'Install the program that does it.', command: 'sudo apt install unattended-upgrades' }, { text: 'Switch it on.', command: 'sudo dpkg-reconfigure -plow unattended-upgrades' }] },
+        ] } },
       ] : [],
     },
     history: cpu.map((c, k) => ({ at: ago((n - 1 - k) / 2), cpu: c, memory: memory[k], networkIn: networkIn[k] * 1000, networkOut: networkOut[k] * 1000 })),

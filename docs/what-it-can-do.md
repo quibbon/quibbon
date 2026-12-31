@@ -41,6 +41,11 @@ can make it do anything, and only root or an administrator can.
 - which settings files changed, such as those in `/etc`. It keeps a fingerprint of each, not the text
 - the settings that you list in `harness.appSettings`, and what the [kits](kits.md) that you use ask your databases and applications
 
+For the hardening test, on Linux only:
+
+- the settings of SSH, the rules of the firewall, and the permissions of important files in `/etc` and `/usr/local`
+- from `/etc/shadow`, whether a password is empty or stored in an outdated way. The stored password itself goes nowhere
+
 It never shows the environment of a container, which often holds passwords.
 
 ## What it can change
@@ -67,6 +72,7 @@ changed since then, so that the action would now do something else, it does not 
 | Reboot the server, in the hours you allow | never | **no** |
 | Update a container to a newer image | never | yes, for 14 days. Data that the new version converted may not fit the old one |
 | Lock an account, switch off an SSH key, close a port, isolate a container | never | yes, "Undo" on the dashboard |
+| Remember that a finding of the hardening test is intended. The server itself stays as it is | never | yes, "Undo" on the dashboard |
 | End a login session | never | **no** |
 
 At most `maxAutoPerHour` actions (3) run by themselves in an hour. The switch for clear attackers has a limit of its own: 60 addresses

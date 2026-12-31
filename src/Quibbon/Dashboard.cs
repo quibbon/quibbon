@@ -200,6 +200,7 @@ public static class Dashboard
         post("/jobs/{id}/show", (route, _) => new(ServerOperation.ShowJob, route("id")));
         post("/jobs/{id}/remove", (route, _) => new(ServerOperation.RemoveJob, route("id")));
         post("/backups/{id}/test", (route, _) => new(ServerOperation.TestBackup, route("id")));
+        post("/hardening/test", (_, _) => new(ServerOperation.TestHardening));
         post("/watched", (_, text) => new(ServerOperation.ChangeWatched) { Text = text });
         post("/notes", (_, text) => new(ServerOperation.AddNote) { Text = text });
         post("/incidents/{id}/notes", (route, text) => new(ServerOperation.AddNote, route("id")) { Text = text });

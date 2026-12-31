@@ -32,7 +32,7 @@ public static class Rights
         ServerOperation.Summary or ServerOperation.State or ServerOperation.Incident or ServerOperation.Timeline or ServerOperation.Trends or ServerOperation.Week or ServerOperation.AttackDay or ServerOperation.SearchMemory => Role.Viewer,
         // A question costs money, and a hint leads the AI to what it proposes, so neither is only looking.
         ServerOperation.Ask or ServerOperation.Say or ServerOperation.AddNote or ServerOperation.Approve or ServerOperation.Decline or ServerOperation.Ignore or ServerOperation.Hide or ServerOperation.BlockAttacker or ServerOperation.BlockRange
-            or ServerOperation.Unblock or ServerOperation.Undo or ServerOperation.RunAutomation or ServerOperation.TestBackup => Role.Operator,
+            or ServerOperation.Unblock or ServerOperation.Undo or ServerOperation.RunAutomation or ServerOperation.TestBackup or ServerOperation.TestHardening => Role.Operator,
         _ => Role.Administrator,
     };
 

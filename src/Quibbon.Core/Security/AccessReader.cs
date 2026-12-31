@@ -67,6 +67,14 @@ public sealed partial class AccessReader(IProcessRunner runner, DockerClient doc
         return accounts;
     }
 
+    /// <summary>How the password of each account that can sign in is stored. It must not leave this process.</summary>
+    /// <exception cref="IOException">A file cannot be read.</exception>
+    internal IReadOnlyList<(string Account, string Secret)> Secrets()
+    {
+        var able = Accounts().Where(a => a.CanSignIn).Select(a => a.Name).ToHashSet();
+        return Table("shadow").Where(f => f.Length > 7 && able.Contains(f[0])).Select(f => (f[0], f[1])).ToList();
+    }
+
     private IReadOnlyList<SshKey> Keys(string home)
     {
         if (!home.StartsWith('/') || home == "/") return [];
@@ -111,7 +119,8 @@ public sealed partial class AccessReader(IProcessRunner runner, DockerClient doc
 
     /// <summary>TCP ports that other machines can reach, unless a firewall is in between.</summary>
     /// <exception cref="ProcessFailedException">They cannot be read.</exception>
-    public async Task<IReadOnlyList<OpenPort>> PortsAsync(CancellationToken cancellation)
+    /// <param name="onlyPublic">Without those at a private address, such as the one of a VPN.</param>
+    public async Task<IReadOnlyList<OpenPort>> PortsAsync(CancellationToken cancellation, bool onlyPublic = false)
     {
         var listening = await runner.RunAsync("ss", ["-H", "-l", "-t", "-n", "-p"], Quick, cancellation);
         if (listening.ExitCode != 0) throw new ProcessFailedException($"The open ports cannot be read: {listening.Combined}");
@@ -120,17 +129,17 @@ public sealed partial class AccessReader(IProcessRunner runner, DockerClient doc
         if (File.Exists("/var/run/docker.sock"))
             foreach (var container in await docker.ListAsync(cancellation))
                 foreach (var port in container?["Ports"]?.AsArray() ?? [])
-                    if (port?["PublicPort"]?.GetValue<int>() is { } number && port["Type"]?.ToString() == "tcp" && !IsLocal(port["IP"]?.ToString() ?? ""))
+                    if (port?["PublicPort"]?.GetValue<int>() is { } number && port["Type"]?.ToString() == "tcp" && (port["IP"]?.ToString() ?? "") is var at && !IsLocal(at) && !(onlyPublic && IsPrivate(at)))
                         published.Add(new OpenPort(number, "Docker", container?["Names"]?[0]?.ToString().TrimStart('/') ?? ""));
-        return published.Concat(ParsePorts(listening.Output).Where(p => published.All(d => d.Port != p.Port))).DistinctBy(p => p.Port).OrderBy(p => p.Port).ToList();
+        return published.Concat(ParsePorts(listening.Output, onlyPublic).Where(p => published.All(d => d.Port != p.Port))).DistinctBy(p => p.Port).OrderBy(p => p.Port).ToList();
     }
 
-    internal static IEnumerable<OpenPort> ParsePorts(string output)
+    internal static IEnumerable<OpenPort> ParsePorts(string output, bool onlyPublic = false)
     {
         foreach (var line in output.Split('\n'))
         {
             var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 4 || fields[3].LastIndexOf(':') is not (> 0 and var colon) || IsLocal(fields[3][..colon]) || !int.TryParse(fields[3].AsSpan(colon + 1), CultureInfo.InvariantCulture, out var port)) continue;
+            if (fields.Length < 4 || fields[3].LastIndexOf(':') is not (> 0 and var colon) || IsLocal(fields[3][..colon]) || (onlyPublic && IsPrivate(fields[3][..colon])) || !int.TryParse(fields[3].AsSpan(colon + 1), CultureInfo.InvariantCulture, out var port)) continue;
             yield return new OpenPort(port, string.Join(", ", ProgramsIn(line)), "");
         }
     }
@@ -145,6 +154,9 @@ public sealed partial class AccessReader(IProcessRunner runner, DockerClient doc
     private static partial Regex ProgramName();
 
     private static bool IsLocal(string address) => address.TrimStart('[') is var plain && (plain.StartsWith("127.", StringComparison.Ordinal) || plain.StartsWith("::1", StringComparison.Ordinal) || plain.StartsWith("::ffff:127.", StringComparison.Ordinal));
+
+    /// <summary>One single address that nobody on the internet can reach. "All addresses" is not one.</summary>
+    private static bool IsPrivate(string address) => System.Net.IPAddress.TryParse(address.Trim('[', ']').Split('%')[0], out var one) && !one.Equals(System.Net.IPAddress.Any) && !one.Equals(System.Net.IPAddress.IPv6Any) && Actions.NeverBlock.IsPrivate(one.IsIPv4MappedToIPv6 ? one.MapToIPv4() : one);
 
     /// <exception cref="ProcessFailedException">They cannot be read.</exception>
     public async Task<IReadOnlyList<LoginSession>> SessionsAsync(CancellationToken cancellation)
@@ -201,7 +213,7 @@ public sealed partial class AccessReader(IProcessRunner runner, DockerClient doc
 
     public static string Describe(OpenPort port) => port.Container.Length > 0 ? $"by the container {port.Container}" : port.Program.Length > 0 ? $"by the program {port.Program}" : "by an unknown program";
 
-    private List<string> SudoFiles()
+    internal List<string> SudoFiles()
     {
         var folder = root + "/etc/sudoers.d";
         var files = Directory.Exists(folder) ? Directory.GetFiles(folder).Select(f => $"/etc/sudoers.d/{Path.GetFileName(f)}").Where(f => !f.EndsWith("/README", StringComparison.Ordinal)).Order(StringComparer.Ordinal) : Enumerable.Empty<string>();

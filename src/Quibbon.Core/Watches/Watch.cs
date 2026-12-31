@@ -1,14 +1,23 @@
+using Quibbon.Incidents;
 using Quibbon.Platform;
+using Quibbon.Security;
 
 namespace Quibbon.Watches;
 
 /// <summary>Something that is wrong now.</summary>
 /// <param name="Name">Tells it from the other findings of the same watch. Empty when there can only be one.</param>
 /// <param name="Minutes">How long it must last before it counts as a problem.</param>
-public sealed record Finding(string Name, string Title, string Details, double Minutes = 0);
+public sealed record Finding(string Name, string Title, string Details, double Minutes = 0)
+{
+    /// <summary>What it means and what to do, when there is nothing left to find out. Then the LLM is not asked.</summary>
+    public Diagnosis? ByRules { get; init; }
+}
 
 /// <param name="Lines">What was measured, in words, also when all is fine.</param>
-public sealed record WatchReading(IReadOnlyList<Finding> Findings, IReadOnlyList<string> Lines);
+public sealed record WatchReading(IReadOnlyList<Finding> Findings, IReadOnlyList<string> Lines)
+{
+    public HardeningReport? Hardening { get; init; }
+}
 
 /// <summary>
 /// Looks at one thing from time to time, such as a backup or a database. It must not change anything. The rules turn what it finds
@@ -30,6 +39,9 @@ public sealed record WatchResult(string Id, IReadOnlyList<Finding> Findings, IRe
 {
     /// <summary>False until it was read for the first time, and while it cannot be read.</summary>
     public bool IsKnown { get; init; } = true;
+
+    /// <summary>Only of the hardening test: all of it, also what is no problem.</summary>
+    public HardeningReport? Hardening { get; init; }
 
     public const string KeyPrefix = "watch:";
 
@@ -116,7 +128,7 @@ public sealed class WatchBoard(IEnumerable<IWatch> watches, TimeProvider clock, 
         try
         {
             var reading = await slot.Watch.ReadAsync(CancellationToken.None);
-            result = new WatchResult(slot.Watch.Id, reading.Findings, reading.Lines);
+            result = new WatchResult(slot.Watch.Id, reading.Findings, reading.Lines) { Hardening = reading.Hardening };
         }
         catch (Exception e)
         {

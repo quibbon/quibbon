@@ -184,7 +184,7 @@ public partial class FleetTests
     public void Every_operation_is_sorted()
     {
         Assert.That(Enum.GetValues<ServerOperation>().Where(o => OwnerRequests.Of(new ServerRequest(o)) == Need.Refused), Is.EqualTo(new[] { ServerOperation.ImportMemory }));
-        Assert.That(Enum.GetValues<ServerOperation>().Where(o => OwnerRequests.Of(new ServerRequest(o)) == Need.Harmless), Is.EquivalentTo(new[] { ServerOperation.Ask, ServerOperation.Say, ServerOperation.AddNote, ServerOperation.RunAutomation, ServerOperation.Hide }));
+        Assert.That(Enum.GetValues<ServerOperation>().Where(o => OwnerRequests.Of(new ServerRequest(o)) == Need.Harmless), Is.EquivalentTo(new[] { ServerOperation.Ask, ServerOperation.Say, ServerOperation.AddNote, ServerOperation.RunAutomation, ServerOperation.Hide, ServerOperation.TestHardening }));
         Assert.That(Enum.GetValues<ServerOperation>().Where(o => OwnerRequests.Of(new ServerRequest(o)) == Need.Nothing), Is.EquivalentTo(new[]
         {
             ServerOperation.Summary, ServerOperation.State, ServerOperation.Incident, ServerOperation.Check, ServerOperation.SearchMemory, ServerOperation.ExportMemory, ServerOperation.Timeline, ServerOperation.Trends,
