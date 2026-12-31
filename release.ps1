@@ -230,4 +230,4 @@ try {
 catch { Stop-Release "$Version is published, but look at https://github.com/$repository/releases: $($_.Exception.Message)" }
 
 Write-Host "`nQuibbon $Version is published: https://github.com/$repository/releases/tag/$tag" -ForegroundColor Green
-Write-Host "Put the signing key back into its safe place. Then update your servers: .\update.ps1 $Version"
+Write-Host "Put the signing key back into its safe place. Then update your servers: .\update.ps1"

@@ -731,7 +731,7 @@ To publish a version from a Windows PC, merge what belongs into it into `main`. 
 .\prepare-release.ps1                                            # drafts the release notes, raises the version and commits that, after you have read it
 .\release.ps1 0.55.0 -Check -KeyFile E:\release-signing-key.pem  # only looks whether all is ready: tools, sign-in, commit, notes, signing key
 .\release.ps1 0.55.0 -KeyFile E:\release-signing-key.pem         # tests, builds, signs, asks once, pushes main and publishes on GitHub
-.\update.ps1 0.55.0                                              # installs it on your own Linux servers, one after the other
+.\update.ps1                                                     # runs "quibbon update" on your own Linux servers, one after the other
 ```
 
 Claude Code writes the draft of the notes, if it is on the PC. Otherwise the draft is the list of the commits. It needs PowerShell 7.4 and [GitHub's command line tool](https://cli.github.com). The release stays a draft until all its files are on GitHub with the

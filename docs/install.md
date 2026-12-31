@@ -659,15 +659,17 @@ with `--manage`. If only the settings file should decide that, add `"changeOnDas
 addresses can be blocked in the firewall, and counts it as a problem when the settings switch blocking on but `iptables` is not installed.
 
 **Several Linux servers from a Windows PC:** put their names, as you use them with ssh, into `update.json` next to `update.ps1` in the source
-code, the hub first. The package has to be in the folder `publish` there, or where `store-packages.ps1` puts it:
+code, the hub first:
 
 ```json
 { "wsl": true, "servers": ["home-server", "web-server"], "byHand": ["windows-server"] }
 ```
 
-Then `.\update.ps1 0.40.0` copies the package to all of them and installs it on one after the other. You only type the sudo passwords. If a
+Then `.\update.ps1` runs `sudo quibbon update` on one after the other. You only type the sudo passwords. If a
 server fails, the ones after it stay as they are, and the same command goes on from there. `"wsl": false` uses the ssh of Windows. At the end it
 shows which version runs on each server, and reminds you of those in `byHand`, which it cannot update.
+For a build that is not published, `.\update.ps1 0.56.0 -FromThisPC` copies the package from the folder `publish` instead, or from where
+`store-packages.ps1` puts it. Its signature is not checked.
 
 **One server:**
 
