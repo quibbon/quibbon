@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Quibbon.Platform;
 
 namespace Quibbon.Watches;
@@ -8,6 +7,8 @@ namespace Quibbon.Watches;
 /// <param name="path">Keeps since when each one waits, because a server restarts more often than that.</param>
 public sealed class UpdatesWatch(SystemSettings settings, AptPackages packages, string path, TimeProvider clock) : IWatch
 {
+    private readonly SinceWhen _since = new(path, clock);
+
     public string Id => "updates";
     public TimeSpan Every => TimeSpan.FromHours(1);
 
@@ -15,26 +16,12 @@ public sealed class UpdatesWatch(SystemSettings settings, AptPackages packages, 
     {
         var waiting = await packages.SecurityUpdatesAsync(cancellation);
         var now = clock.GetUtcNow();
-        var before = Load();
-        var since = waiting.DistinctBy(p => p.Name).ToDictionary(p => p.Name, p => before.GetValueOrDefault(p.Name, now));
-        if (since.Count != before.Count || since.Keys.Any(n => !before.ContainsKey(n))) AtomicFile.Write(path, JsonSerializer.Serialize(since));
+        var since = _since.Of(waiting.Select(p => p.Name));
 
         var late = waiting.Where(p => (now - since[p.Name]).TotalDays >= settings.SecurityUpdateDays).ToList();
         return new WatchReading(
             late.Count == 0 ? [] : [new Finding("", "Security updates are not installed", string.Create(CultureInfo.InvariantCulture, $"{late.Count} security updates wait for {settings.SecurityUpdateDays:0.#} days or longer:\n{AptPackages.Describe(late)}"))],
             [waiting.Count == 0 ? "Security updates: none waiting" : $"Security updates: {waiting.Count} waiting: {Text.OneLine(string.Join(", ", since.Keys), 300)}"]);
-    }
-
-    private Dictionary<string, DateTimeOffset> Load()
-    {
-        try
-        {
-            return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(File.ReadAllText(path)) ?? [] : [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
     }
 }
 

@@ -438,10 +438,10 @@ Quibbon also watches what usually goes wrong unnoticed. Most of it needs no sett
 
 | What | Problem | Settings |
 |---|---|---|
-| Security updates (apt) | one waits for 3 days | `monitor.system.securityUpdateDays` |
+| Security updates (apt, Windows Update) | one waits for 3 days | `monitor.system.securityUpdateDays` |
 | Reboot | needed for a day | `monitor.system.rebootDays` |
-| Services and jobs of systemd | one failed, listed or not | `monitor.system.ignoreUnits` for those that do not matter |
-| Inodes, swap, clock, health of the disks | almost used up, not synchronized, a disk warns (needs `smartmontools`) | `monitor.system` |
+| Services and jobs of systemd, automatic services and scheduled tasks of Windows | one failed, listed or not | `monitor.system.ignoreUnits` for those that do not matter |
+| Inodes, swap or page file, clock, health of the disks | almost used up, not synchronized, a disk warns (on Linux this needs `smartmontools`) | `monitor.system` |
 | Certificates of the websites | less than 14 days left | `monitor.certificates.days` |
 | Websites | down, slow, or without the text in `contains` | `monitor.websites` |
 | Growth of the disks | full within 7 days | `monitor.history.diskFullDays`, see [above](#the-last-30-days-and-when-a-disk-is-full) |

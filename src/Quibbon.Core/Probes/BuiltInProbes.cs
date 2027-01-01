@@ -91,7 +91,8 @@ public sealed class ServiceProbe(Settings settings, IServiceManager services, IP
     {
         var service = arguments["service"];
         var description = await services.DescribeAsync(service, cancellation);
-        if (OperatingSystem.IsWindows() || ServiceNames.IsContainer(service)) return description;
+        if (ServiceNames.IsContainer(service)) return description;
+        if (OperatingSystem.IsWindows()) return $"{description}\n\n{await WindowsEvents.OfServiceAsync(new WindowsShell(runner), service, cancellation)}";
         var journal = await runner.RunAsync("journalctl", ["--no-pager", "--lines=60", "--output=short-iso", $"--unit={service}"], TimeSpan.FromSeconds(15), cancellation);
         return $"{description}\n\nJournal:\n{journal.Combined}";
     }

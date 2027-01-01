@@ -35,6 +35,7 @@ internal static class ServerParts
         if (settings.Harness.AppSettings.Count > 0) yield return Create<AppSettingProbe>(services);
         yield return Create<ContainerUsageProbe>(services);
         if (WatchesUnits(settings)) yield return Create<FailedUnitProbe>(services);
+        if (WatchesWindowsFailures(settings)) yield return Create<WindowsFailedProbe>(services);
         if (WatchesSecurity(settings)) yield return Create<AccessProbe>(services);
         if (TestsHardening(settings)) yield return Create<HardeningProbe>(services);
         if (settings.Monitor.Changes.Enabled) yield return new RecentChangesProbe(services.GetRequiredService<Timeline>(), TimeProvider.System);
@@ -55,6 +56,15 @@ internal static class ServerParts
             if (WatchesUnits(settings)) yield return Create<FailedUnitsWatch>(services);
             yield return ActivatorUtilities.CreateInstance<ResourcesWatch>(services, system);
             if (system.DiskHealth && DiskHealthWatch.Program is not null) yield return Create<DiskHealthWatch>(services);
+        }
+
+        if (OperatingSystem.IsWindows() && system.Enabled)
+        {
+            if (system.SecurityUpdateDays >= 0) yield return ActivatorUtilities.CreateInstance<WindowsUpdatesWatch>(services, system, Path.Combine(data, "updates.json"));
+            yield return new WindowsRebootWatch(system, Path.Combine(data, "reboot.json"), TimeProvider.System);
+            if (WatchesWindowsFailures(settings)) yield return Create<WindowsFailuresWatch>(services);
+            yield return ActivatorUtilities.CreateInstance<WindowsResourcesWatch>(services, system);
+            if (system.DiskHealth) yield return Create<WindowsDiskHealthWatch>(services);
         }
 
         if (WatchesSecurity(settings)) yield return services.GetRequiredService<SecurityWatch>();
@@ -130,6 +140,8 @@ internal static class ServerParts
 
     private static bool WatchesUnits(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.System is { Enabled: true, FailedUnits: true } && FailedUnitsWatch.HasSystemd;
 
+    private static bool WatchesWindowsFailures(Settings settings) => OperatingSystem.IsWindows() && settings.Monitor.System is { Enabled: true, FailedUnits: true };
+
     public static void Add(IServiceCollection services, Settings settings, string data)
     {
         services.AddSingleton(settings).AddSingleton(TimeProvider.System);
@@ -142,6 +154,7 @@ internal static class ServerParts
         services.AddSingleton(new DockerClient(DockerClient.CreateClient())).AddSingleton<LogReader>();
         services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(SystemServices(p.GetRequiredService<IProcessRunner>()), new DockerContainers(p.GetRequiredService<DockerClient>())));
         services.AddSingleton<KitRunner>().AddSingleton<FreeRunner>().AddSingleton<AptPackages>().AddSingleton<ServiceReloader>();
+        services.AddSingleton<WindowsShell>().AddSingleton<WindowsUpdates>().AddSingleton<WindowsFailures>();
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<StoppedServices>(p, Path.Combine(data, "stopped.json")));
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json")));
         services.AddSingleton(new KnownAccess(Path.Combine(data, "access.json"))).AddSingleton<SecurityWatch>();

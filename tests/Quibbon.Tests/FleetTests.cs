@@ -240,7 +240,7 @@ public partial class FleetTests
         var firewall = new FakeFirewall();
         Assert.That(LocalServer.WhyNotBlocking(settings, firewall), Does.StartWith("Blocking is switched off").And.Not.Contain("install"));
         firewall.IsMissing = true;
-        Assert.That(LocalServer.WhyNotBlocking(settings, firewall), Does.Contain("first install iptables"));
+        Assert.That(LocalServer.WhyNotBlocking(settings, firewall), Does.Contain(OperatingSystem.IsWindows() ? "first switch on Windows Firewall" : "first install iptables"));
         settings.Harness.Firewall.Enabled = true;
         Assert.That(LocalServer.WhyNotBlocking(settings, firewall), Is.EqualTo("not installed"));
         firewall.IsMissing = false;

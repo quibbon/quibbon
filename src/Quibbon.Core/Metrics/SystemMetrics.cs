@@ -164,6 +164,13 @@ internal static partial class WindowsNative
     public static (ulong Idle, ulong Total) Cpu() =>
         GetSystemTimes(out var idle, out var kernel, out var user) ? ((ulong)idle, (ulong)(kernel + user)) : (0, 0);
 
+    /// <summary>What Windows may promise to programs, page file included, and what it has promised.</summary>
+    public static (long Limit, long Used) Committed()
+    {
+        var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status) ? ((long)status.TotalPageFile, (long)(status.TotalPageFile - status.AvailablePageFile)) : (0, 0);
+    }
+
     public static (long Total, long Available) Memory()
     {
         var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };

@@ -355,7 +355,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
     {
         if (settings.Harness.Firewall.Enabled) return firewall?.Problem;
         var how = OperatingSystem.IsWindows() ? "set harness.firewall.enabled to true in quibbon.json and restart Quibbon" : "run sudo quibbon edit and set harness.firewall.enabled to true";
-        return $"Blocking is switched off on this server, so attackers are reported but cannot be blocked. To switch it on, {(firewall?.Problem is null ? "" : "first install iptables (on Debian and Ubuntu: sudo apt install iptables), then ")}{how}.";
+        return $"Blocking is switched off on this server, so attackers are reported but cannot be blocked. To switch it on, {(firewall?.Problem is null ? "" : OperatingSystem.IsWindows() ? "first switch on Windows Firewall, then " : "first install iptables (on Debian and Ubuntu: sudo apt install iptables), then ")}{how}.";
     }
 
     /// <summary>With <see cref="ServerOperation.NextQuestion"/>: what the hub's LLM can hold. Older hubs do not send it.</summary>
