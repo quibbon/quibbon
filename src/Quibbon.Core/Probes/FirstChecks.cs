@@ -2,6 +2,7 @@ using Quibbon.Incidents;
 using Quibbon.Kits;
 using Quibbon.Platform;
 using Quibbon.Security;
+using Quibbon.Watches;
 
 namespace Quibbon.Probes;
 
@@ -47,6 +48,8 @@ public sealed class FirstChecks(Settings settings, Func<string, IReadOnlyList<(s
             "failed" => [("failed_unit", new() { ["unit"] = id["failed:".Length..] })],
             // What the log of the errors says about it, and the web server itself.
             "web-errors" => [("read_log", new() { ["log"] = ErrorLogOf(id["web-errors:".Length..]), ["lines"] = "60" }), .. settings.Monitor.Websites.Where(w => w.Log == parts[^1] && w.Service.Length > 0).Take(1).Select(w => Service(w.Service))],
+            SqlServerWatch.Name when parts.Length > 1 => [(SqlServerProbe.CheckName, new() { ["instance"] = parts[1] }), Service(SqlServer.ServiceOf(parts[1]))],
+            IisWatch.Name => [(IisProbe.CheckName, [])],
             SecurityWatch.Name => [(AccessProbe.CheckName, [])],
             "containers" when parts.Length > 1 => [Service(ServiceNames.OfContainer(parts[1])), ("container_usage", [])],
             "kit" when parts.Length > 1 && settings.AllKitPlaces().FirstOrDefault(p => p.Name == parts[1]) is { } place =>

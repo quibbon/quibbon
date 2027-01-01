@@ -295,8 +295,9 @@ far. Another one is a class with two methods, one to read and one to write ([doc
 
 `"attacks": { "enabled": true, "logs": ["nginx-access"] }` looks for password guessing over SSH (on Windows, in all failed logins, and for somebody who then got in over remote desktop), and in the
 named web server logs for scanners and floods. The names are those in `diagnostics.logs`, and the logs must be in the common or combined
-format of nginx and Apache. On the dashboard, "Choose logs" under "Watched" switches it on and offers the logs that have visitors from the internet: the output of
-containers, and the files in `diagnostics.logs`. The logs of IIS and the JSON of Caddy and Traefik are not understood yet.
+format of nginx and Apache, or in the W3C format of IIS. On the dashboard, "Choose logs" under "Watched" switches it on and offers the logs that have visitors from the internet: the output of
+containers, and the files in `diagnostics.logs`. For a website of IIS, `"path": "iis:Default Web Site"` always finds the newest files of its log, and "Choose logs" offers it. Other files with a new name each day work with
+a `*` in the path, such as `"D:\\logs\\u_ex*.log"`. IIS writes its log with a delay of up to a minute. The JSON of Caddy and Traefik is not understood yet.
 
 An attack opens an incident. Blocking the address is an action that asks you first, needs `harness.firewall.enabled` and on Linux `iptables`, and always ends. The dashboard says so when one of them is missing.
 When the AI does not suggest it, the alert has a button "Block" with the address, also after the attack. A public server is attacked all day long: expect a few dozen incidents a day with an open SSH port. `maxPerHour` (4) limits them.
@@ -451,7 +452,9 @@ Quibbon also watches what usually goes wrong unnoticed. Most of it needs no sett
 | Containers | restarts again and again, runs out of memory, has a huge log | `monitor.containers` |
 | Images of the containers | a newer one of the same name waits for 7 days | `monitor.containers.imageDays`, see [below](#newer-container-images) |
 | Backups | a new file is missing, empty, or much smaller than the last; on request: it cannot be restored | `monitor.backups`, see [below](#test-whether-a-backup-can-be-restored) |
-| Requests to a web server | more than 10% failed within 5 minutes, and at least 10 | `monitor.webErrors`; it reads the access logs in `diagnostics.logs` |
+| SQL Server on Windows | see [below](#sql-server) | `monitor.sqlServer` |
+| Websites and application pools of IIS | one stopped that nobody switched off | |
+| Requests to a web server | more than 10% failed within 5 minutes, and at least 10 | `monitor.webErrors`; it reads the access logs in `diagnostics.logs`, and those of IIS by itself |
 | Configuration of nginx, Apache and Caddy | it has mistakes, so the server would not start again | `monitor.webConfiguration` |
 | Numbers on a status page | above or below your limit | `monitor.values`, see [below](#status-pages-and-prometheus) |
 | Databases and other applications | what the kit measures | `kits` |
@@ -472,6 +475,25 @@ Backups are a list, one entry for each job:
 
 Each pattern in `files` needs a fresh file of its own, so a missing dump of one database is not hidden by the others. Quibbon reads only names,
 sizes and dates, unless you ask for a test (next section). With `run`, the action `run_backup` can start it.
+
+### SQL Server
+
+On Windows, Quibbon finds every instance of SQL Server by itself and looks at it every five minutes. It tells you when
+
+- a database is offline, suspect, or has damaged pages,
+- its last backup is older than 48 hours, or the log of a database with the recovery model FULL was not backed up for 24 hours,
+- a log may not grow any more and is almost full, or a database reaches the limit of the free Express edition,
+- a query waits for two minutes for a lock of another one,
+- a job failed, or SQL Server Agent is stopped although there are jobs.
+
+Backups and offline databases work at once. For the rest, SQL Server has to let Quibbon look: the first message shows the few lines that an administrator of SQL Server runs once. They only give
+`NT AUTHORITY\SYSTEM` rights to read the state of the server and the history of jobs, not your tables. The AI can then also see which queries run, with their text.
+
+```json
+"monitor": { "sqlServer": { "backupHours": 48, "logBackupHours": 24, "blockedSeconds": 120, "ignoreDatabases": ["dev"] } }
+```
+
+0 turns a limit off, and `"enabled": false` all of it. SQL Server knows only the backups that it makes itself. Databases in an availability group are not checked for backups, because another server may make them.
 
 ### Newer container images
 

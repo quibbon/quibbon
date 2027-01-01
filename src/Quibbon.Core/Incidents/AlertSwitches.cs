@@ -28,12 +28,12 @@ public sealed class AlertSwitches
     public static IReadOnlyList<AlertTopic> Topics { get; } =
     [
         new("services", "Services, containers and failed jobs", "service:", $"{Watch}containers", $"{Watch}failed"),
-        new("websites", "Websites, certificates and web servers", "website-", $"{Watch}certificate:", $"{Watch}configuration:", $"{Watch}web-errors:"),
+        new("websites", "Websites, certificates and web servers", "website-", $"{Watch}certificate:", $"{Watch}configuration:", $"{Watch}web-errors:", $"{Watch}{IisWatch.Name}"),
         new("load", "CPU, memory and other limits", "cpu", "memory", $"{Watch}resources"),
         new("disks", "Disks", "disk:", "disk-soon:", "disk-missing:", $"{Watch}disk-health"),
         new("backups", "Backups and jobs that report in", $"{Watch}backup:", $"{Watch}{RestoreWatch.Name}:", $"{Watch}{JobWatch.Name}"),
         new("updates", "Updates and needed reboots", $"{Watch}updates", $"{Watch}reboot", IncidentDesk.NewerImage),
-        new("applications", "Databases and other applications", $"{Watch}kit:", $"{Watch}value:"),
+        new("applications", "Databases and other applications", $"{Watch}kit:", $"{Watch}value:", $"{Watch}{SqlServerWatch.Name}:"),
         new("security", "New accounts, SSH keys and open ports", $"{Watch}{SecurityWatch.Name}"),
         new("hardening", "The nightly hardening test", $"{Watch}{Hardening.Name}"),
         new("attacks", "Attacks", Attack.KeyPrefix),

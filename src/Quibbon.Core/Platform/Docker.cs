@@ -417,23 +417,42 @@ public sealed class ServicesAndContainers(IServiceManager system, IServiceManage
     private IServiceManager For(string service) => ServiceNames.IsContainer(service) ? containers : system;
 }
 
-/// <summary>Reads the end of a log that the settings name: a file, or with <c>docker:</c> the output of a container.</summary>
+/// <summary>Reads the end of a log that the settings name: a file, the newest one of several with a <c>*</c> in the name, the log of a website with <c>iis:</c>, or with <c>docker:</c> the output of a container.</summary>
 public sealed class LogReader(DockerClient docker)
 {
     private const int TailBytes = 2 * 1024 * 1024;
     private const int ContainerLines = 5000;
 
     public async Task<string[]> ReadAsync(string path, CancellationToken cancellation) =>
-        ServiceNames.IsContainer(path) ? await docker.LogAsync(ServiceNames.Plain(path), ContainerLines, cancellation) : ReadTail(path);
+        ServiceNames.IsContainer(path) ? await docker.LogAsync(ServiceNames.Plain(path), ContainerLines, cancellation) : ReadFiles(Iis.IsLog(path) ? Iis.LogPattern(path) : path);
+
+    /// <summary>A web server that begins a new file each day has just a few lines in it after midnight, so the one before is read too.</summary>
+    internal static string[] ReadFiles(string path)
+    {
+        if (!Path.GetFileName(path).Contains('*', StringComparison.Ordinal)) return ReadTail(path);
+        var folder = new DirectoryInfo(Path.GetDirectoryName(path)!);
+        // A website without visitors yet has no folder.
+        return !folder.Exists ? [] : [.. folder.GetFiles(Path.GetFileName(path)).OrderByDescending(f => f.LastWriteTimeUtc).Take(2).Reverse().SelectMany(f => ReadTail(f.FullName))];
+    }
 
     /// <summary>The lines in the last part of a file that may still be written to.</summary>
     internal static string[] ReadTail(string path)
     {
         using var file = TrustedFile.Open(path, FileAccess.Read);
         var skip = Math.Max(0, file.Length - TailBytes);
+        var fields = W3cFields(file);
         file.Seek(skip, SeekOrigin.Begin);
         using var reader = new StreamReader(file);
         var lines = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r'));
-        return (skip > 0 ? lines.Skip(1) : lines).ToArray();
+        if (skip > 0) lines = lines.Skip(1);
+        return (fields is null ? lines : W3cLog.ToCombined(lines, fields)).ToArray();
+    }
+
+    /// <returns>The names of the columns, when the file is a log as IIS writes it.</returns>
+    private static string? W3cFields(FileStream file)
+    {
+        var start = new byte[4096];
+        var length = file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+        return start[0] != '#' ? null : System.Text.Encoding.UTF8.GetString(start, 0, length).Split('\n').Select(l => l.TrimEnd('\r')).FirstOrDefault(W3cLog.IsHeader);
     }
 }

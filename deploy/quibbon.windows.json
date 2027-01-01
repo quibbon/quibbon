@@ -28,6 +28,8 @@
     // Failed requests (status 500 and more) in the access logs of "diagnostics.logs", and mistakes in the configuration of web servers.
     "webErrors": { "enabled": true, "percent": 10, "atLeast": 10, "minutes": 5 },
     "webConfiguration": true,
+    // Every instance of SQL Server here. 0 turns a limit off. "ignoreDatabases": those that may be offline or without a backup.
+    "sqlServer": { "enabled": true, "backupHours": 48, "logBackupHours": 24, "blockedSeconds": 120, "ignoreDatabases": [] },
     // Numbers from status pages or Prometheus values: the line starts with "find". With "of", the value is a percentage.
     "values": [{ "name": "nginx connections", "url": "http://127.0.0.1:8081/status", "find": "Active connections:", "above": 800, "minutes": 5 }],
     // For the containers in "services". 0 turns a limit off.
@@ -48,12 +50,12 @@
 
   // What the LLM may look at, besides the event logs and the general state of the server.
   "diagnostics": {
-    "logs": [{ "name": "app", "path": "C:\\inetpub\\shop\\logs\\app.log" }],
+    "logs": [{ "name": "app", "path": "C:\\inetpub\\shop\\logs\\app.log" }, { "name": "iis-shop", "path": "iis:Shop" }],
     "directories": [{ "name": "inetpub", "path": "C:\\inetpub" }]
   },
 
-  // Looks for password guessing in the failed logins of Windows. Blocking an attacker asks you first.
-  "attacks": { "enabled": true, "loginsPerMinute": 5, "loginsPerDay": 50, "maxPerHour": 4 },
+  // Looks for password guessing in the failed logins of Windows, and for attacks in the logs of the websites. Blocking an attacker asks you first.
+  "attacks": { "enabled": true, "logs": ["iis-shop"], "loginsPerMinute": 5, "loginsPerDay": 50, "maxPerHour": 4 },
 
   // What may be changed, once a person approves it.
   "harness": {

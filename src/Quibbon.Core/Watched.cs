@@ -267,7 +267,7 @@ public sealed class WatchedList
     private void ApplyAttacks()
     {
         var chosen = Choices.Attacks ?? InFile.Attacks;
-        var added = chosen.Logs.Where(l => ServiceNames.IsContainer(l) && !InFile.Logs.Exists(f => f.Name == l)).Distinct().ToList();
+        var added = chosen.Logs.Where(l => (ServiceNames.IsContainer(l) || Iis.IsLog(l)) && !InFile.Logs.Exists(f => f.Name == l)).Distinct().ToList();
         // The AI needs the log too, to look into an attack.
         _settings.Diagnostics.AddedLogs = added.ToHashSet(StringComparer.Ordinal);
         _settings.Diagnostics.Logs = [.. InFile.Logs, .. added.Select(l => new NamedPath { Name = l, Path = l })];

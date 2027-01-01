@@ -4,9 +4,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using System.Xml;
 using System.Xml.Linq;
 using Quibbon.Actions;
+using Quibbon.Attacks;
 using Quibbon.Kits;
 using Quibbon.Metrics;
 using Quibbon.Platform;
@@ -105,6 +105,7 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
         var logs = Existing(
             ("nginx-access", "/var/log/nginx/access.log"), ("nginx-error", "/var/log/nginx/error.log"), ("apache-access", "/var/log/apache2/access.log"),
             ("apache-error", "/var/log/apache2/error.log"), ("httpd-access", "/var/log/httpd/access_log"), ("httpd-error", "/var/log/httpd/error_log"), ("caddy", "/var/log/caddy/access.log"));
+        logs.AddRange(WebLogFinder.OfIis().Select(l => new NamedPath { Name = $"iis-{NotForName().Replace(l[Iis.LogPrefix.Length..].ToLowerInvariant(), "-").Trim('-')}", Path = l }).DistinctBy(l => l.Name));
         logs.AddRange(web.Distinct().Where(ServiceNames.IsContainer).Select(w => new NamedPath { Name = ServiceNames.Plain(w), Path = w }));
 
         var directories = new List<NamedPath>();
@@ -229,12 +230,11 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
 
     private static List<string> IisHosts(List<string> notes)
     {
-        var file = Path.Combine(Environment.SystemDirectory, "inetsrv", "config", "applicationHost.config");
         try
         {
-            return File.Exists(file) ? HostsOf(XDocument.Load(file)) : [];
+            return File.Exists(Iis.Config) ? HostsOf(Iis.Load()) : [];
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or XmlException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             notes.Add($"The websites of IIS could not be read. {e.Message}");
             return [];

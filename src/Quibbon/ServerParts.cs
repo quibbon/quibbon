@@ -38,6 +38,8 @@ internal static class ServerParts
         if (WatchesWindowsFailures(settings)) yield return Create<WindowsFailedProbe>(services);
         if (WatchesSecurity(settings)) yield return OperatingSystem.IsWindows() ? Create<WindowsAccessProbe>(services) : Create<AccessProbe>(services);
         if (TestsHardening(settings)) yield return Create<HardeningProbe>(services);
+        if (SqlInstances(settings) is { Count: > 0 } instances) yield return new SqlServerProbe(services.GetRequiredService<SqlServer>(), instances);
+        if (Iis.IsHere) yield return Create<IisProbe>(services);
         if (settings.Monitor.Changes.Enabled) yield return new RecentChangesProbe(services.GetRequiredService<Timeline>(), TimeProvider.System);
         yield return Create<PortsProbe>(services);
         yield return Create<ProcessesProbe>(services);
@@ -71,6 +73,15 @@ internal static class ServerParts
         if (TestsHardening(settings)) yield return services.GetRequiredService<Hardening>();
         if (settings.Monitor.WebErrors.Enabled)
             foreach (var log in settings.Diagnostics.Logs.Where(l => !settings.Diagnostics.IsAddedLog(l.Name))) yield return ActivatorUtilities.CreateInstance<WebErrorsWatch>(services, log, settings.Monitor.WebErrors);
+        if (Iis.IsHere)
+        {
+            yield return new IisWatch(services.GetRequiredService<IProcessRunner>());
+            if (settings.Monitor.WebErrors.Enabled)
+                foreach (var log in WebLogFinder.OfIis().Where(l => !settings.Diagnostics.Logs.Exists(n => !settings.Diagnostics.IsAddedLog(n.Name) && n.Path.Equals(l, StringComparison.OrdinalIgnoreCase))))
+                    yield return ActivatorUtilities.CreateInstance<WebErrorsWatch>(services, new NamedPath { Name = log[Iis.LogPrefix.Length..], Path = log }, settings.Monitor.WebErrors);
+        }
+
+        foreach (var instance in SqlInstances(settings)) yield return new SqlServerWatch(instance, settings.Monitor.SqlServer, services.GetRequiredService<SqlServer>());
         foreach (var watch in KitParts.Watches(settings, services.GetRequiredService<KitRunner>())) yield return watch;
     }
 
@@ -124,6 +135,8 @@ internal static class ServerParts
         return board;
     }
 
+    private static IReadOnlyList<string> SqlInstances(Settings settings) => settings.Monitor.SqlServer.Enabled ? SqlServer.Instances() : [];
+
     private static bool WatchesSecurity(Settings settings) => settings.Monitor.Security.Enabled;
 
     private static bool TestsHardening(Settings settings) => settings.Monitor.Hardening.Enabled;
@@ -154,7 +167,7 @@ internal static class ServerParts
         services.AddSingleton(new DockerClient(DockerClient.CreateClient())).AddSingleton<LogReader>();
         services.AddSingleton<IServiceManager>(p => new ServicesAndContainers(SystemServices(p.GetRequiredService<IProcessRunner>()), new DockerContainers(p.GetRequiredService<DockerClient>())));
         services.AddSingleton<KitRunner>().AddSingleton<FreeRunner>().AddSingleton<AptPackages>().AddSingleton<ServiceReloader>();
-        services.AddSingleton<WindowsShell>().AddSingleton<WindowsUpdates>().AddSingleton<WindowsFailures>();
+        services.AddSingleton<WindowsShell>().AddSingleton<WindowsUpdates>().AddSingleton<WindowsFailures>().AddSingleton<SqlServer>();
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<StoppedServices>(p, Path.Combine(data, "stopped.json")));
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json")));
         services.AddSingleton(new KnownAccess(Path.Combine(data, "access.json"))).AddSingleton<SecurityWatch>();

@@ -319,12 +319,31 @@ public sealed class MonitorSettings
     public HardeningSettings Hardening { get; set; } = new();
     public ContainerSettings Containers { get; set; } = new();
     public WebErrorSettings WebErrors { get; set; } = new();
+    public SqlServerSettings SqlServer { get; set; } = new();
 
     /// <summary>Test the configuration of the web servers in <see cref="Services"/> from time to time.</summary>
     public bool WebConfiguration { get; set; } = true;
 
     /// <summary>Numbers that applications publish about themselves.</summary>
     public List<ValueSettings> Values { get; set; } = [];
+}
+
+/// <summary>Every instance of SQL Server that is installed on this Windows. 0 turns a limit off.</summary>
+public sealed class SqlServerSettings
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>How old the last full or differential backup of a database may be.</summary>
+    public double BackupHours { get; set; } = 48;
+
+    /// <summary>The same for its log, when the recovery model needs that.</summary>
+    public double LogBackupHours { get; set; } = 24;
+
+    /// <summary>How long a query may wait for a lock of another one.</summary>
+    public int BlockedSeconds { get; set; } = 120;
+
+    /// <summary>Databases that may be offline or without a backup.</summary>
+    public List<string> IgnoreDatabases { get; set; } = [];
 }
 
 /// <summary>The requests with a status of 500 or more, in every log of <c>diagnostics.logs</c> that is the access log of a web server.</summary>

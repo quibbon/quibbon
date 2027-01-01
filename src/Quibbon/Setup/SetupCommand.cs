@@ -165,7 +165,7 @@ public static class SetupCommand
             : "Looks for password guessing, scanners and floods in the SSH logins and in these web server logs. Blocking an attacker asks you first.", new JsonObject
         {
             ["enabled"] = !scan.Services.Intersect(AttackGuards).Any(),
-            ["logs"] = Strings(scan.Logs.Where(l => l.Name is "nginx-access" or "nginx-error" or "apache-access" or "httpd-access" || ServiceNames.IsContainer(l.Path)).Select(l => l.Name)),
+            ["logs"] = Strings(scan.Logs.Where(l => l.Name is "nginx-access" or "nginx-error" or "apache-access" or "httpd-access" || ServiceNames.IsContainer(l.Path) || Iis.IsLog(l.Path)).Select(l => l.Name)),
         });
         Section("harness", "What may be changed, once a person approves it. With dryRun, nothing is changed at all.", new JsonObject
         {

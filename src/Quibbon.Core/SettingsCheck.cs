@@ -210,6 +210,7 @@ public static class SettingsCheck
         require(monitor.Certificates.Days >= 0, "monitor.certificates.days cannot be negative.");
         var system = monitor.System;
         require(system is { SecurityUpdateDays: >= 0, RebootDays: >= 0, InodePercent: >= 0 and <= 100, SwapPercent: >= 0 and <= 100 }, "monitor.system: days cannot be negative, and percentages must be between 0 and 100.");
+        require(monitor.SqlServer is { BackupHours: >= 0, LogBackupHours: >= 0, BlockedSeconds: >= 0 }, "monitor.sqlServer: hours and seconds cannot be negative.");
         require(monitor.Security.IgnorePorts.All(p => p is >= 1 and <= 65535), "monitor.security.ignorePorts must be port numbers.");
         require(AutomationSchedule.ParseTime(monitor.Hardening.At) is not null, "monitor.hardening.at must be a time such as 03:30.");
         require(monitor.Containers is { RestartsPerHour: >= 0, LogMb: >= 0, ImageDays: >= 0, MemoryPercent: >= 0 and <= 100 }, "monitor.containers: numbers cannot be negative, and memoryPercent is at most 100.");
@@ -322,7 +323,7 @@ public static class SettingsCheck
     {
         require(Unique(paths.Select(p => p.Name)), $"{where}: every entry needs its own name.");
         foreach (var path in paths)
-            require(Path.IsPathFullyQualified(path.Path) || (containers && ServiceNames.IsContainer(path.Path) && ServiceNames.IsValid(path.Path)), $"{where} '{path.Name}': path must be absolute{(containers ? ", or docker: and the name of a container" : "")}.");
+            require(Path.IsPathFullyQualified(path.Path) || (containers && (Iis.IsLog(path.Path) || (ServiceNames.IsContainer(path.Path) && ServiceNames.IsValid(path.Path)))), $"{where} '{path.Name}': path must be absolute{(containers ? ", or docker: and the name of a container, or iis: and the name of a website" : "")}.");
     }
 
     private static bool Unique(IEnumerable<string> names)

@@ -16,7 +16,7 @@ public sealed class WebLogFinder(Settings settings, LogReader logs, NeverBlock n
     public async Task<IReadOnlyList<FoundWebLog>> FindAsync(IEnumerable<string> services, CancellationToken cancellation)
     {
         var named = settings.Diagnostics.Logs;
-        var places = named.Select(l => (l.Name, l.Path)).Concat(services.Where(s => ServiceNames.IsContainer(s) && !named.Exists(l => l.Path == s)).Select(s => (Name: s, Path: s)));
+        var places = named.Select(l => (l.Name, l.Path)).Concat(services.Where(s => ServiceNames.IsContainer(s) && !named.Exists(l => l.Path == s)).Select(s => (Name: s, Path: s))).Concat(OfIis().Where(l => !named.Exists(n => n.Path.Equals(l, StringComparison.OrdinalIgnoreCase))).Select(l => (Name: l, Path: l)));
         var isProtected = neverBlock.For();
         var found = new List<FoundWebLog>();
         foreach (var (name, path) in places)
@@ -33,5 +33,18 @@ public sealed class WebLogFinder(Settings settings, LogReader logs, NeverBlock n
         }
 
         return found.OrderByDescending(l => l.Requests).ToList();
+    }
+
+    /// <summary>The logs of the websites of IIS, as places that <see cref="LogReader"/> knows.</summary>
+    public static IReadOnlyList<string> OfIis()
+    {
+        try
+        {
+            return Iis.IsHere ? [.. Iis.Sites(Iis.Load()).Select(s => Iis.LogPrefix + s.Name)] : [];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 }
