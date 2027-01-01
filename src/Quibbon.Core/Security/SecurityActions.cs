@@ -28,27 +28,29 @@ public sealed class AcceptChangeAction(SecurityWatch watch, KnownAccess known) :
     }
 }
 
-public sealed class LockAccountAction(AccessReader reader, ServerChanges changes, KnownAccess known) : IServerAction
+public sealed class LockAccountAction(IAccess reader, ServerChanges changes, KnownAccess known) : IServerAction
 {
     public string Name => "lock_account";
     public string Description => "Locks an account, so that nobody can sign in with it any more, neither with its password nor with an SSH key. Sessions that are open stay open.";
     public bool AlwaysAsks => true;
     public IReadOnlyList<Parameter> Parameters => [new("account", "The name of the account")];
 
-    public Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
+    public async Task<ActionPlan> PlanAsync(Arguments arguments, ActionContext context, CancellationToken cancellation)
     {
-        var all = reader.Accounts();
+        var all = await reader.AccountsAsync(cancellation);
         var account = Find(all, arguments["account"]);
+        if (account.Id < 0) throw new RejectedException($"{account.Name} is not an account of this server but of its domain, so it can only be locked there.");
         if (account.Id == 0) throw new RejectedException($"{account.Name} has the id 0, and the server needs that one. Switch off its SSH keys instead.");
         if (account.IsExpired) throw new RejectedException($"{account.Name} is locked already.");
-        if (account.IsWayIn && !all.Any(a => a.IsWayIn && a.Name != account.Name)) throw new RejectedException($"{account.Name} is the last administrator who can sign in, so nobody could repair this server afterwards.");
-        return Task.FromResult(new ActionPlan($"Lock the account {account.Name}. Nobody can sign in with it any more, and its scheduled jobs do not run. Its files stay, and its programs go on.", async token =>
+        // One that was deleted in the domain leaves only its id behind.
+        if (account.IsWayIn && !all.Any(a => a.IsWayIn && a.Name != account.Name && !a.Name.StartsWith("S-1-", StringComparison.Ordinal))) throw new RejectedException($"{account.Name} is the last administrator who can sign in, so nobody could repair this server afterwards.");
+        return new ActionPlan($"Lock the account {account.Name}. Nobody can sign in with it any more, and its scheduled jobs do not run. Its files stay, and its programs go on.", async token =>
         {
             await changes.MakeAsync(ChangeKind.LockedAccount, account.Name, $"Account {account.Name} is locked", new() { ["expires"] = account.Expires }, token);
             // Unlocked again, somebody should look at it once more.
             known.Forget(f => f.StartsWith($"account:{account.Name}/", StringComparison.Ordinal));
             return $"{account.Name} is locked. The dashboard can undo that.";
-        }));
+        });
     }
 
     internal static UserAccount Find(IReadOnlyList<UserAccount> all, string name) => all.FirstOrDefault(a => a.Name == name) ?? throw new RejectedException($"There is no account '{Text.OneLine(name, 60)}'.");
@@ -108,10 +110,13 @@ public sealed class EndSessionAction(AccessReader reader, IProcessRunner runner)
     }
 }
 
-public sealed class ClosePortAction(Settings settings, AccessReader reader, ServerChanges changes, KnownAccess known, IFirewall firewall) : IServerAction
+public sealed class ClosePortAction(Settings settings, IAccess reader, ServerChanges changes, KnownAccess known, IFirewall firewall) : IServerAction
 {
-    /// <summary>The ways to this server for whoever repairs it. systemd holds the port of SSH on some systems.</summary>
-    private static readonly string[] Needed = ["sshd", "sshd-session", "dropbear", "systemd", "quibbon", "tailscaled"];
+    /// <summary>The ways to this server for whoever repairs it. systemd holds the port of SSH on some systems. On Windows, TermService is remote desktop.</summary>
+    private static readonly string[] Needed = ["sshd", "sshd-session", "dropbear", "systemd", "quibbon", "tailscaled", "TermService"];
+
+    /// <summary>SSH, and the remote management of Windows, whose port belongs to Windows itself.</summary>
+    private static readonly int[] NeededPorts = [22, 5985, 5986];
 
     public string Name => "close_port";
     public string Description => "Closes a TCP port for all other machines in the firewall. The program behind it goes on, and can still be used on this server itself.";
@@ -123,10 +128,10 @@ public sealed class ClosePortAction(Settings settings, AccessReader reader, Serv
         var number = arguments.Number("port", 0, 1, 65535);
         var port = (await reader.PortsAsync(cancellation)).FirstOrDefault(p => p.Port == number) ?? throw new RejectedException($"Port {number} is not open for other machines.");
         if (changes.ClosedPorts.Contains(number)) throw new RejectedException($"Port {number} is closed already.");
-        if (port.Container.Length == 0 && (number == 22 || number == settings.Port || port.Program.Split(", ").Any(Needed.Contains)))
+        if (port.Container.Length == 0 && (NeededPorts.Contains(number) || number == settings.Port || port.Program.Split([',', ' ', '(', ')']).Any(p => Needed.Contains(p, StringComparer.OrdinalIgnoreCase))))
             throw new RejectedException($"Port {number} belongs to {(port.Program.Length > 0 ? port.Program : "SSH")}, which is needed to reach and repair this server.");
         if (firewall.Problem is { } problem) throw new RejectedException(problem);
-        return new ActionPlan($"Close port {number} for all other machines, {AccessReader.Describe(port)}. Containers cannot use it through this server either.", async token =>
+        return new ActionPlan($"Close port {number} for all other machines, {AccessReader.Describe(port)}.{(OperatingSystem.IsWindows() ? "" : " Containers cannot use it through this server either.")}", async token =>
         {
             await changes.MakeAsync(ChangeKind.ClosedPort, arguments["port"], $"Port {number} is closed", [], token);
             known.Forget(f => f == $"port:{number}");

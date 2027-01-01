@@ -33,7 +33,8 @@ public interface IChanges
 
 /// <summary>Makes the changes that keep somebody out, remembers them, and takes them back. Each kind has both directions here, side by side.</summary>
 /// <param name="path">The file that remembers them.</param>
-public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, DockerClient docker, AuditLog audit, TimeProvider clock, string path) : IChanges, IDisposable
+/// <param name="onWindows">Which of the two ways to lock accounts and close ports to take.</param>
+public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, DockerClient docker, AuditLog audit, TimeProvider clock, string path, bool onWindows = false) : IChanges, IDisposable
 {
     internal const string KeyMark = "#quibbon-disabled ";
 
@@ -43,6 +44,14 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
 
     /// <summary>The old image needs space, and after some time nobody wants to go back to it.</summary>
     public static readonly TimeSpan KeepUpdatesFor = TimeSpan.FromDays(14);
+
+    /// <summary>Nothing happens when the account is gone.</summary>
+    private const string SwitchAccount = """
+        $wanted = $env:QUIBBON_ON -eq 'yes'
+        $account = Get-LocalUser | Where-Object { $_.Name -eq $env:QUIBBON_ACCOUNT } | Select-Object -First 1
+        if ($account) { if ($wanted) { $account | Enable-LocalUser } else { $account | Disable-LocalUser } }
+        @{ found = [bool]$account; on = [bool]($account -and (Get-LocalUser -SID $account.SID).Enabled) }
+        """;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ContainerUpdates _updates = new(docker);
@@ -194,6 +203,9 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
     {
         switch (change.Kind)
         {
+            case ChangeKind.LockedAccount when onWindows:
+                await SwitchAccountAsync(change.Subject, on: false, cancellation);
+                break;
             case ChangeKind.LockedAccount:
                 // Locking only the password would leave the SSH keys. An account that has expired lets nobody in.
                 Successful(await runner.RunAsync("chage", ["--expiredate", "1", change.Subject], Quick, cancellation));
@@ -201,6 +213,9 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
             case ChangeKind.DisabledKey:
                 // No part of the pattern can hold the separator, a comma: the key is base64, and the rest is fixed.
                 await EditKeysAsync(change, $"\\,{AnyKeyMark},!{{\\,{change.Data["blob"]},s,^,{KeyMark},}}", cancellation);
+                break;
+            case ChangeKind.ClosedPort when onWindows:
+                if (!await HasWallRuleAsync(change.Subject, cancellation)) Successful(await WallAsync(["add", "rule", WallRule(change.Subject), "dir=in", "action=block", "protocol=TCP", $"localport={change.Subject}", "profile=any"], cancellation));
                 break;
             case ChangeKind.ClosedPort:
                 foreach (var (program, rule) in await RulesAsync(change.Subject, cancellation))
@@ -219,11 +234,17 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
     {
         switch (change.Kind)
         {
+            case ChangeKind.LockedAccount when onWindows:
+                await SwitchAccountAsync(change.Subject, on: true, cancellation);
+                break;
             case ChangeKind.LockedAccount:
                 if (HasAccount(change.Subject)) Successful(await runner.RunAsync("chage", ["--expiredate", change.Data["expires"] is { Length: > 0 } before ? before : "-1", change.Subject], Quick, cancellation));
                 break;
             case ChangeKind.DisabledKey:
                 if (HasAccount(change.Data["account"]) && File.Exists(change.Data["file"])) await EditKeysAsync(change, $"\\,{change.Data["blob"]},s,{AnyKeyMark},,", cancellation);
+                break;
+            case ChangeKind.ClosedPort when onWindows:
+                if (await HasWallRuleAsync(change.Subject, cancellation)) Successful(await WallAsync(["delete", "rule", WallRule(change.Subject)], cancellation));
                 break;
             case ChangeKind.ClosedPort:
                 foreach (var (program, rule) in await RulesAsync(change.Subject, cancellation))
@@ -266,6 +287,21 @@ public sealed class ServerChanges(IProcessRunner runner, FreeRunner freely, Dock
     }
 
     private Task<ProcessResult> IptablesAsync(string program, string what, string[] rule, CancellationToken cancellation) => runner.RunAsync(program, ["-w", "5", what, .. rule], Quick, cancellation);
+
+    private async Task SwitchAccountAsync(string name, bool on, CancellationToken cancellation)
+    {
+        var answer = await new WindowsShell(runner).AskAsync(SwitchAccount, Quick, cancellation, new Dictionary<string, string> { ["QUIBBON_ACCOUNT"] = name, ["QUIBBON_ON"] = on ? "yes" : "no" });
+        var found = WindowsShell.TextOf(answer, "found") == "true";
+        if (!found && !on) throw new ActionFailedException($"There is no account {name} any more.");
+        if (found && WindowsShell.TextOf(answer, "on") == "true" != on) throw new ActionFailedException($"Windows did not change the account {name}.");
+    }
+
+    /// <summary>It counts before every rule that lets somebody in. Connections from this server to itself do not pass the firewall.</summary>
+    private static string WallRule(string port) => $"name=quibbon-close-{port}";
+
+    private async Task<bool> HasWallRuleAsync(string port, CancellationToken cancellation) => (await WallAsync(["show", "rule", WallRule(port)], cancellation)).ExitCode == 0;
+
+    private Task<ProcessResult> WallAsync(string[] arguments, CancellationToken cancellation) => runner.RunAsync("netsh", ["advfirewall", "firewall", .. arguments], Quick, cancellation);
 
     private static bool HasAccount(string name) => File.ReadLines("/etc/passwd").Any(l => l.StartsWith($"{name}:", StringComparison.Ordinal));
 

@@ -80,7 +80,7 @@ run until you have seen what it suggests.
 |---|---|
 | Linux on Intel or AMD | runs on real servers with Debian and Ubuntu. Every version is tried on test servers |
 | Linux on ARM | the program starts in an emulator, and was **not tried on a real server** |
-| Windows | the program and its tests run on Windows. **experimental: the installer was never tried on a real Windows server**, and some checks and actions exist only on Linux |
+| Windows | the program and its tests run on Windows. **experimental: the installer was never tried on a real Windows server**, and a few actions, the terminal in the browser and the tests of containers exist only on Linux |
 | Other Linux systems | with systemd and glibc it should work, but nobody has tried it. Alpine does not work |
 
 ## Install
@@ -344,8 +344,9 @@ Who you unblock is not blocked by itself again for a day. With `"dryRun": true` 
 | `change_app_setting` | `harness.appSettings`: file, place in it, permitted values, check command, service to restart |
 | `start_service`, `stop_service` | the same services. Stopped on purpose, for some hours if you like, one causes no alarm. |
 | `reload_service` | nginx, Apache and Caddy among those services; the configuration is tested first |
-| `restart_failed_unit` | nothing: only units that systemd reports as failed |
-| `install_security_updates` | nothing: only waiting security updates, and never if a package would be removed (apt) |
+| `restart_failed_unit` | nothing: only units that systemd reports as failed, and on Windows failed services and scheduled tasks |
+| `restart_app_pool` | nothing: the application pools of IIS that a website uses and nobody switched off |
+| `install_security_updates` | nothing: only waiting security updates, and never if a package would be removed (apt, Windows Update). On Windows, those with terms of their own or questions are left to you. It never reboots. |
 | `reboot_server` | `harness.reboot`: the hours in which it may happen |
 | `renew_certificate` | nothing: the https sites in `monitor.websites`, with certbot |
 | `run_backup` | `run` and `runAs` of a backup in `monitor.backups` |
@@ -404,11 +405,11 @@ and "Undo" on the dashboard takes them back:
 
 | Action | What it does | What it refuses |
 |---|---|---|
-| `lock_account` | nobody can sign in with the account, neither with a password nor with an SSH key | root, and the last administrator who can sign in |
-| `disable_ssh_key` | switches off one key of one account | the last key with which an administrator can sign in |
-| `close_port` | closes a port for other machines, also after a reboot. It needs `harness.firewall.enabled` | the ports of SSH, Quibbon and Tailscale |
-| `isolate_container` | takes a container off its networks, but lets it run for a later look | containers that use the network of the server itself |
-| `end_session` | ends one login session. This one has no undo | |
+| `lock_account` | nobody can sign in with the account, neither with a password nor with an SSH key | root, accounts of a Windows domain, and the last administrator who can sign in |
+| `disable_ssh_key` (Linux) | switches off one key of one account | the last key with which an administrator can sign in |
+| `close_port` | closes a port for other machines, also after a reboot. It needs `harness.firewall.enabled` | the ports of SSH, remote desktop, the remote management of Windows, Quibbon and Tailscale |
+| `isolate_container` (Linux) | takes a container off its networks, but lets it run for a later look | containers that use the network of the server itself |
+| `end_session` (Linux) | ends one login session. This one has no undo | |
 
 Quibbon looks for keys in `.ssh/authorized_keys` of each account, and not in other places that `sshd_config` may name. Set `monitor.security.ignorePorts`
 for ports that come and go, or `monitor.security.enabled` to `false`.

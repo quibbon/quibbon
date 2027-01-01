@@ -549,6 +549,11 @@ had an older Quibbon than the hub for an hour.
 
 ## Update
 
+**From a version before 0.56.0:** nothing changes on Linux. On Windows, Quibbon now sees much more, so expect some problems right after the update: security updates that wait, a needed reboot, failed services and scheduled
+tasks, disks that warn, new accounts and open ports, and everything that the first [hardening test](https://github.com/quibbon/quibbon#hardening-test) finds. Put services and tasks that do not matter into `monitor.system.ignoreUnits`.
+Websites and application pools of IIS and every SQL Server are watched by themselves. For SQL Server, the first message shows a few lines that an administrator of SQL Server runs once, see
+[SQL Server](https://github.com/quibbon/quibbon#sql-server). To look for attacks in the logs of IIS, press "Choose logs" under "Watched".
+
 **From a version before 0.55.0:** on Linux, the [hardening test](https://github.com/quibbon/quibbon#hardening-test) runs for the first time right after the update, and then each night at 03:30.
 It can open several problems at once, about things that were so before. Approve `accept_finding` for what you want to be so. To switch the test off, set `"hardening": { "enabled": false }` in `monitor`.
 

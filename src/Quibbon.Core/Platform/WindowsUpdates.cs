@@ -1,7 +1,8 @@
 namespace Quibbon.Platform;
 
 /// <param name="Id">What Windows Update calls it.</param>
-public sealed record WindowsUpdate(string Id, string Title);
+/// <param name="NeedsPerson">It has terms that nobody has accepted yet, or asks something while it installs.</param>
+public sealed record WindowsUpdate(string Id, string Title, bool NeedsPerson = false);
 
 /// <summary>Security updates of Windows and of what Windows Update takes care of, such as SQL Server.</summary>
 public sealed class WindowsUpdates(WindowsShell shell)
@@ -19,8 +20,36 @@ public sealed class WindowsUpdates(WindowsShell shell)
     /// <exception cref="ProcessFailedException">Windows Update does not answer.</exception>
     public async Task<IReadOnlyList<WindowsUpdate>> WaitingAsync(CancellationToken cancellation)
     {
-        var answer = await shell.AskAsync(Choose + "@{ updates = @($found | ForEach-Object { @{ id = \"$($_.Identity.UpdateID)\"; title = \"$($_.Title)\" } }) }", TimeSpan.FromMinutes(5), cancellation);
-        return WindowsShell.ListOf(answer, "updates").Select(u => new WindowsUpdate(WindowsShell.TextOf(u, "id"), Text.OneLine(WindowsShell.TextOf(u, "title"), 200))).Where(u => u.Id.Length > 0).DistinctBy(u => u.Id).ToList();
+        var answer = await shell.AskAsync(Choose + "@{ updates = @($found | ForEach-Object { @{ id = \"$($_.Identity.UpdateID)\"; title = \"$($_.Title)\"; person = -not $_.EulaAccepted -or [bool]$_.InstallationBehavior.CanRequestUserInput } }) }", TimeSpan.FromMinutes(5), cancellation);
+        return WindowsShell.ListOf(answer, "updates").Select(u => new WindowsUpdate(WindowsShell.TextOf(u, "id"), Text.OneLine(WindowsShell.TextOf(u, "title"), 200), WindowsShell.TextOf(u, "person") == "true")).Where(u => u.Id.Length > 0).DistinctBy(u => u.Id).OrderBy(u => u.Title, StringComparer.Ordinal).ThenBy(u => u.Id, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The result of each: 2 is done, and 3 is done with a warning.</summary>
+    private const string Install = """
+        $ids = "$env:QUIBBON_UPDATES".Split(',')
+        $chosen = New-Object -ComObject Microsoft.Update.UpdateColl
+        foreach ($update in $found) { if ($ids -contains "$($update.Identity.UpdateID)") { [void]$chosen.Add($update) } }
+        if ($chosen.Count -eq 0) { return @{ installed = 0; reboot = $false; problems = @('Windows Update does not offer them any more.') } }
+        $installer = $session.CreateUpdateInstaller()
+        if ($installer.IsBusy) { throw 'Windows is installing something else now. Try again later.' }
+        if ($installer.RebootRequiredBeforeInstallation) { throw 'The server needs a reboot before it can install anything more.' }
+        $downloader = $session.CreateUpdateDownloader(); $downloader.Updates = $chosen; [void]$downloader.Download()
+        $ready = New-Object -ComObject Microsoft.Update.UpdateColl; $problems = @()
+        foreach ($update in $chosen) { if ($update.IsDownloaded) { [void]$ready.Add($update) } else { $problems += "$($update.Title) could not be downloaded." } }
+        $done = 0; $reboot = $false
+        if ($ready.Count -gt 0) {
+            $installer.Updates = $ready; $result = $installer.Install(); $reboot = [bool]$result.RebootRequired
+            for ($i = 0; $i -lt $ready.Count; $i++) { $one = $result.GetUpdateResult($i); if (2, 3 -contains [int]$one.ResultCode) { $done++ } else { $problems += ('{0} failed with code 0x{1:X8}.' -f $ready.Item($i).Title, $one.HResult) } }
+        }
+        @{ installed = $done; reboot = $reboot; problems = @($problems) }
+        """;
+
+    /// <summary>Downloads and installs these, and only these. Windows does not reboot.</summary>
+    /// <exception cref="ProcessFailedException">Nothing was installed, or it took too long.</exception>
+    public async Task<(long Installed, bool NeedsReboot, IReadOnlyList<string> Problems)> InstallAsync(IReadOnlyList<WindowsUpdate> chosen, CancellationToken cancellation)
+    {
+        var answer = await shell.AskAsync(Choose + Install, TimeSpan.FromMinutes(40), cancellation, new Dictionary<string, string> { ["QUIBBON_UPDATES"] = string.Join(',', chosen.Select(u => u.Id)) });
+        return (WindowsShell.NumberOf(answer, "installed"), WindowsShell.TextOf(answer, "reboot") == "true", [.. WindowsShell.ListOf(answer, "problems").Select(p => Text.OneLine(p.ToString(), 300))]);
     }
 
     public static string Describe(IEnumerable<WindowsUpdate> updates) => string.Join('\n', updates.Select(u => u.Title));

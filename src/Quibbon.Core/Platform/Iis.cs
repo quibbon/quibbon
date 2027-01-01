@@ -19,7 +19,8 @@ public static class Iis
     public static string Config { get; } = Path.Combine(Folder, "config", "applicationHost.config");
     public static string Program { get; } = Path.Combine(Folder, "appcmd.exe");
 
-    public static bool IsHere => OperatingSystem.IsWindows() && File.Exists(Program) && File.Exists(Config);
+    /// <summary>Only administrators see its settings, and both parts of Quibbon have to get the same answer.</summary>
+    public static bool IsHere => OperatingSystem.IsWindows() && File.Exists(Program);
 
     public static bool IsLog(string path) => path.StartsWith(LogPrefix, StringComparison.OrdinalIgnoreCase);
 

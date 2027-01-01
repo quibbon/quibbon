@@ -169,7 +169,7 @@ internal static class ServerParts
         services.AddSingleton<KitRunner>().AddSingleton<FreeRunner>().AddSingleton<AptPackages>().AddSingleton<ServiceReloader>();
         services.AddSingleton<WindowsShell>().AddSingleton<WindowsUpdates>().AddSingleton<WindowsFailures>().AddSingleton<SqlServer>();
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<StoppedServices>(p, Path.Combine(data, "stopped.json")));
-        services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json")));
+        services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json"), OperatingSystem.IsWindows()));
         services.AddSingleton(new KnownAccess(Path.Combine(data, "access.json"))).AddSingleton<SecurityWatch>();
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<AccessReader>(p, ""));
         services.AddSingleton(p => new WindowsAccess(p.GetRequiredService<WindowsShell>())).AddSingleton<IAccess>(p => OperatingSystem.IsWindows() ? p.GetRequiredService<WindowsAccess>() : p.GetRequiredService<AccessReader>());
@@ -201,20 +201,19 @@ internal static class ServerParts
         services.AddSingleton<IServerAction, UpdateContainerAction>();
         services.AddSingleton<IServerAction, StartServiceAction>().AddSingleton<IServerAction, StopServiceAction>().AddSingleton<IServerAction, ReloadServiceAction>();
         if (WatchesUnits(settings)) services.AddSingleton<IServerAction, RestartFailedUnitAction>();
+        if (WatchesWindowsFailures(settings)) services.AddSingleton<IServerAction, StartFailedOnWindowsAction>();
         if (AptPackages.IsUsed) services.AddSingleton<IServerAction, InstallSecurityUpdatesAction>();
+        if (OperatingSystem.IsWindows()) services.AddSingleton<IServerAction, InstallWindowsUpdatesAction>();
+        if (Iis.IsHere) services.AddSingleton<IServerAction>(p => new RestartAppPoolAction(p.GetRequiredService<IProcessRunner>()));
         if (RenewCertificateAction.Certbot is not null)
             services.AddSingleton<IServerAction>(p => ActivatorUtilities.CreateInstance<RenewCertificateAction>(p, "/etc/letsencrypt/live"));
         if (RunBackupAction.Choices(settings).Count > 0) services.AddSingleton<IServerAction, RunBackupAction>();
         if (!OperatingSystem.IsWindows()) services.AddSingleton<IServerAction, TrimContainerLogAction>();
         if (WatchesSecurity(settings))
         {
-            services.AddSingleton<IServerAction, AcceptChangeAction>();
-            if (!OperatingSystem.IsWindows())
-            {
-                services.AddSingleton<IServerAction, LockAccountAction>().AddSingleton<IServerAction, DisableKeyAction>().AddSingleton<IServerAction, EndSessionAction>();
-                if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, ClosePortAction>();
-                services.AddSingleton<IServerAction, IsolateContainerAction>();
-            }
+            services.AddSingleton<IServerAction, AcceptChangeAction>().AddSingleton<IServerAction, LockAccountAction>();
+            if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, ClosePortAction>();
+            if (!OperatingSystem.IsWindows()) services.AddSingleton<IServerAction, DisableKeyAction>().AddSingleton<IServerAction, EndSessionAction>().AddSingleton<IServerAction, IsolateContainerAction>();
         }
 
         if (TestsHardening(settings)) services.AddSingleton<IServerAction, AcceptFindingAction>();

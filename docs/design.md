@@ -372,7 +372,7 @@ limits for each network, TLS only for the right name, the check of the origin, a
 - **Approving is a right of one person, and no role.** The account stays a viewer, with `MayApprove` beside it, so every other check goes on refusing it, and a version that does not know the right does too.
   `ClientDecisions` is the only place that reads it, and it exists only at this address. It also tells the page why somebody cannot decide on a fix.
 - **`ClientFixes` lists the actions that clients may decide on.** Whatever is not in it is for the team, so a new action starts closed, and a test names every action that exists. In the list is only what acts on one service from
-  the settings, stays on the server, deletes nothing and changes no settings. `restart_failed_unit` is not, because it takes any unit, also a job that deletes something. `renew_certificate` and `run_backup`
+  the settings, stays on the server, deletes nothing and changes no settings. `restart_failed_unit` is not, because it takes any unit, also a job that deletes something. `restart_app_pool` is not, because the websites of others may share the pool. `renew_certificate` and `run_backup`
   are not, because they reach other machines or run programs that may remove old files. Custom commands and kits can do anything, so they are not either.
 - **Phones and clients decide in the same way** (`PasskeyDecisions`). The page sends back what it showed, and the question is bound to the person, the server, the problem, the proposal, the choice and a hash of that text. The
   proposal is read from the server again for the question and for the answer. The right, the client of the server and its last day are checked again after the signature. The server itself takes a proposal only once, and its
