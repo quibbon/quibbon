@@ -1,4 +1,5 @@
 using System.Globalization;
+using Quibbon.Platform;
 
 namespace Quibbon.Setup;
 
@@ -12,7 +13,7 @@ internal static class FoundBackups
 
     public static IReadOnlyList<FoundBackup> Look(DateTime now)
     {
-        if (OperatingSystem.IsWindows()) return Look([@"C:\Backup", @"C:\Backups"], now);
+        if (OperatingSystem.IsWindows()) return Look([.. DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true }).SelectMany(d => new[] { $"{d.Name}Backup", $"{d.Name}Backups" }), .. WindowsServices.SqlBackupFolders()], now);
         var homes = Directory.Exists("/home") ? Directory.GetDirectories("/home", "*", Quietly).SelectMany(h => new[] { $"{h}/backup", $"{h}/backups" }) : [];
         return Look([.. Roots, .. homes], now);
     }

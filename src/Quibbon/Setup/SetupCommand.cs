@@ -34,6 +34,7 @@ public static class SetupCommand
         using var webHttp = WebsiteChecker.CreateClient();
         var scan = await new ServerScan(new ProcessRunner(), new DockerClient(dockerHttp), new WebsiteChecker(webHttp)).RunAsync(cancellation);
         Print("Services and containers", scan.Services);
+        Print("Also running, not added", scan.Others.Where(o => !o.IsOfSystem).Select(o => o.Name));
         Print("Websites", scan.Websites);
         Print("Not added, because they do not answer over HTTPS", scan.Silent);
         Print("Applications with a kit", scan.Kits.Select(k => $"{k.Name} ({k.Kit})"));

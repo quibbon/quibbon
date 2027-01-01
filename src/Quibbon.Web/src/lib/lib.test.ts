@@ -78,6 +78,8 @@ test('the changes of the watch list say what is new, back, and gone', () => {
   const look: Found = { services: ['nginx', 'redis'], websites: [{ name: 'a.example', url: 'https://a.example/', service: 'redis', works: true, text: '' }, { name: 'b.example', url: 'https://b.example/', service: 'mysql', works: true, text: '' }] };
   const list = watchList(state, look, false);
   assert.deepEqual(list.map(e => e.key), ['service:cron', 'service:nginx', 'service:redis', 'service:docker:shop', 'website:a.example', 'website:b.example', 'disk:/']);
+  const more = watchList(state, { ...look, others: [{ name: 'Dhcp', title: 'DHCP Client', isOfSystem: true }, { name: 'REDIS', title: 'x' }, { name: 'Agent', title: 'Agent' }] }, false, true).filter(e => e.isOther);
+  assert.deepEqual(more.map(e => [e.key, e.note, !!e.works]), [['service:Agent', '', false], ['service:Dhcp', 'DHCP Client', false]], 'only when asked for, last, without what is found anyway, and never ticked by itself');
   assert.equal(watchList(state, look, true).some(e => e.key === 'service:cups'), true);
   const change = changeOf(state, list, { 'service:nginx': false, 'service:redis': true, 'service:cron': true, 'website:a.example': true, 'website:b.example': true, 'disk:/': false, 'service:docker:shop': true });
   assert.deepEqual([change.services, change.restore, change.remove], [['redis'], ['service:cron'], ['service:nginx']]);

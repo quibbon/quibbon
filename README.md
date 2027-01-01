@@ -167,6 +167,10 @@ The setup finds the services, containers and websites of the server. To change t
 shows what else runs there, each with a tick, and "Add by name" takes a website, service or container that was not found. Quibbon tries each one
 before it saves it, and watches it at once, without a restart. On a hub, this works for servers with `manage`, and opens by itself after you add one.
 
+It picks well-known server programs and what somebody added to the server. On Windows, these are for example IIS, every instance of SQL Server, and
+services that start by themselves and whose program is outside `Program Files` and the Windows folder. The other services that run are not picked,
+but "Look for more" offers to show them all, so you can tick one. Websites come from the configuration of nginx or IIS and from certificates of Let's Encrypt.
+
 What you add there has fewer rights than what the settings file names. Quibbon may offer to restart it, but always asks, also when
 `restart_service` is set to `auto`, and never offers to stop it. The settings file stays as it is, and you get a message about each change.
 What you untick stays in the list as "not watched". "Remove" takes it off the list too, and "Show" brings it back.

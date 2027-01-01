@@ -127,6 +127,9 @@ public sealed record FoundHere(IReadOnlyList<string> Services, IReadOnlyList<str
     public IReadOnlyList<KitUse> Kits { get; init; } = [];
     public IReadOnlyList<FoundBackup> Backups { get; init; } = [];
 
+    /// <summary>Services that run too and do not look important. They are only shown to a person who asks for them.</summary>
+    public IReadOnlyList<RunningService> Others { get; init; } = [];
+
     /// <summary>Those that could be searched for attacks.</summary>
     public IReadOnlyList<FoundWebLog> WebLogs { get; init; } = [];
 
@@ -139,9 +142,12 @@ public sealed record FoundHere(IReadOnlyList<string> Services, IReadOnlyList<str
         var monitor = settings.Monitor;
         var hosts = monitor.KnownWebsites().Select(w => Uri.TryCreate(w.Url, UriKind.Absolute, out var url) ? url.Host : "").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var backups = monitor.KnownBackups().ToList();
+        // Windows does not care how the name of a service is written.
+        var services = monitor.KnownServices().ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         return this with
         {
-            Services = Services.Where(s => !monitor.KnownServices().Contains(s)).ToList(),
+            Services = Services.Where(s => !services.Contains(s)).ToList(),
+            Others = Others.Where(s => !services.Contains(s.Name)).ToList(),
             Hosts = Hosts.Where(h => !hosts.Contains(h)).ToList(),
             Kits = Kits.Where(k => !settings.AllKitPlaces().Any(p => p.Use.Kit == k.Kit && p.Use.In == k.In && p.Use.RunAs == k.RunAs)).ToList(),
             // A folder is also covered by one above it, if that one looks into its folders.

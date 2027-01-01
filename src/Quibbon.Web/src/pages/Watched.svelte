@@ -24,14 +24,14 @@
 
   // svelte-ignore state_referenced_locally
   const before = kept.server === card.name ? kept : { picks: {}, look: undefined };
-  let picks = $state<Picks>({ ...before.picks }), look = $state.raw<Found | undefined>(before.look), isLooking = $state(false), withRemoved = $state(false), filter = $state('all');
+  let picks = $state<Picks>({ ...before.picks }), look = $state.raw<Found | undefined>(before.look), isLooking = $state(false), withRemoved = $state(false), withOthers = $state(false), filter = $state('all');
   let told = $state<{ text: string; isBad: boolean } | null>(null);
   // svelte-ignore state_referenced_locally
   const name = card.name;
   onDestroy(() => { kept = { server: name, picks: $state.snapshot(picks), look }; });
 
   const w = $derived(now.watched), may = $derived(mayManage(card) && !!w?.mayChange);
-  const list = $derived(w ? watchList(now, look, withRemoved) : []), changed = $derived(changedLines(list, picks)), found = $derived(list.filter(e => e.isFound));
+  const list = $derived(w ? watchList(now, look, withRemoved, withOthers) : []), changed = $derived(changedLines(list, picks)), found = $derived(list.filter(e => e.isFound && !e.isOther)), others = $derived(look?.others?.length ?? 0);
   const types: Record<string, [IconName, string]> = { service: ['gear', 'Service'], container: ['box', 'Container'], website: ['globe', 'Website'], certificate: ['certificate', 'Certificate'], kit: ['data', 'Application'], disk: ['disk', 'Disk'], backup: ['file', 'Backup'] };
   const filters: Record<string, [string, (e: Line) => boolean]> = {
     all: ['All', () => true], services: ['Services', e => ['service', 'container'].includes(typeOf(e.key))], websites: ['Websites', e => ['website', 'certificate'].includes(typeOf(e.key))],
@@ -78,6 +78,7 @@
     <div class="body">
       <p class="quiet">{!w.mayChange ? 'The settings file of this server says that this can only be changed there.' : isPhone ? 'You can change this on a computer.' : !may && signs(name) ? 'Only an owner of this server can change this.' : !app.isAdmin && !signs(name) ? 'Only an administrator can change this.' : !may ? 'Only a hub that may manage this server can change this here.' : `Tick what ${product} should watch, then save. Everything is tried first. If something you added here stops, ${product} may offer to restart it, but always asks you.`}</p>
       {#if look && !isLooking && !told}<p role="status">{found.length > 0 ? `Found ${count(found.length, 'thing')} that ${found.length === 1 ? 'is' : 'are'} not watched yet.` : 'Everything that was found is in the list already.'}</p>{/if}
+      {#if others > 0 && !isLooking}<p class="quiet row">{count(others, 'other service')} {others === 1 ? 'runs' : 'run'} here too. <button type="button" class="small" onclick={() => { withOthers = !withOthers; }}>{withOthers ? 'Hide' : 'Show'}</button></p>{/if}
       {#each look?.notes ?? [] as n, i (i)}<p class="warn">{n}</p>{/each}
       {#if told}<p class={told.isBad ? 'bad' : 'good'} role="status">{told.text}</p>{/if}
       <div class="filters" role="group" aria-label="Show">{#each Object.entries(filters) as [id, [text, is]] (id)}{@const n = list.filter(is).length}{#if id === 'all' || n > 0}<button type="button" aria-pressed={filter === id} onclick={() => { filter = id; }}>{text} {n}</button>{/if}{/each}</div>

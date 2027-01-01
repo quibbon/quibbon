@@ -613,7 +613,7 @@ public sealed partial class LocalServer(Settings settings, LatestSnapshot latest
         var others = found.WithoutKnown(settings);
         return new
         {
-            found.Services, found.Notes, found.WebLogs, found.AttackGuard, Kits = others.Kits.Select(k => new { k.Name, Title = KitTitle(k.Kit) }), Backups = others.Backups.Select(b => new { b.Backup, b.Text, b.IsRecent }),
+            found.Services, others.Others, found.Notes, found.WebLogs, found.AttackGuard, Kits = others.Kits.Select(k => new { k.Name, Title = KitTitle(k.Kit) }), Backups = others.Backups.Select(b => new { b.Backup, b.Text, b.IsRecent }),
             Websites = visited.Select(v => new { Name = v.Host, Url = $"https://{v.Host}/", v.Visit.Works, v.Visit.Text, Service = found.WebServer ?? "" }),
         };
     }

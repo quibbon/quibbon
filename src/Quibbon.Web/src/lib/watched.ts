@@ -4,7 +4,7 @@ import type { Backup, Found, Kind, State, WatchedDisk } from './types.ts';
 
 export type Status = [Kind, string];
 export interface Line {
-  key: string; status: Status; isOn?: boolean; isAdded?: boolean; isFixed?: boolean; isOff?: boolean; canHide?: boolean; isFound?: boolean; works?: boolean;
+  key: string; status: Status; isOn?: boolean; isAdded?: boolean; isFixed?: boolean; isOff?: boolean; canHide?: boolean; isFound?: boolean; isOther?: boolean; works?: boolean;
   url?: string; service?: string; note?: string; disk?: WatchedDisk; backup?: Backup; test?: Status | null; backupName?: string;
 }
 
@@ -13,8 +13,11 @@ export const typeOf = (key: string) => key.startsWith('service:docker:') ? 'cont
 
 const states: Record<string, Status> = { running: ['good', 'running'], stopped: ['bad', 'stopped'], stoppedOnPurpose: ['warn', 'stopped on purpose'], notFound: ['bad', 'not found'] };
 
-/** @param withRemoved Also what was removed from the list. */
-export function watchList(state: State, look: Found | undefined, withRemoved: boolean): Line[] {
+/**
+ * @param withRemoved Also what was removed from the list.
+ * @param withOthers Also the services that do not look important.
+ */
+export function watchList(state: State, look: Found | undefined, withRemoved: boolean, withOthers = false): Line[] {
   const w = state.watched!, list: Line[] = [], watches = state.now?.watches ?? [];
   for (const s of w.services) {
     const at = state.now?.services.find(n => n.name === s.name)?.state;
@@ -46,9 +49,10 @@ export function watchList(state: State, look: Found | undefined, withRemoved: bo
   for (const s of look?.websites ?? []) if (isNew(`website:${s.name}`)) list.push({ key: `website:${s.name}`, isFound: true, works: s.works, url: s.url, service: s.service, status: [s.works ? 'quiet' : 'warn', s.text] });
   for (const k of look?.kits ?? []) if (isNew(`kit:${k.name}`)) list.push({ key: `kit:${k.name}`, isFound: true, works: true, note: k.title, status: ['quiet', 'found, not watched'] });
   for (const b of look?.backups ?? []) if (isNew(`backup:${b.backup.name}`)) list.push({ key: `backup:${b.backup.name}`, isFound: true, works: b.isRecent, backup: b.backup, note: b.backup.path, status: [b.isRecent ? 'quiet' : 'warn', b.text] });
+  if (withOthers) for (const s of look?.others ?? []) if (isNew(`service:${s.name}`)) list.push({ key: `service:${s.name}`, isFound: true, isOther: true, note: s.title === s.name ? '' : s.title, status: ['quiet', s.isOfSystem ? 'part of the system' : 'running, not watched'] });
   // The same place whether watched or not.
   const order = ['service', 'container', 'website', 'certificate', 'kit', 'disk', 'backup'];
-  const rank = (e: Line) => `${order.indexOf(typeOf(e.key))} ${nameOf(e.key).toLowerCase()}`;
+  const rank = (e: Line) => `${e.isOther ? e.status[1] === 'part of the system' ? 2 : 1 : 0} ${order.indexOf(typeOf(e.key))} ${nameOf(e.key).toLowerCase()}`;
   return list.sort((a, b) => rank(a) < rank(b) ? -1 : 1);
 }
 

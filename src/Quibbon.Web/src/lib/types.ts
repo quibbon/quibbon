@@ -84,6 +84,8 @@ export interface Watched {
 export interface Found {
   services?: string[]; websites?: { name: string; url: string; service: string; works: boolean; text: string }[]; kits?: { name: string; title: string }[];
   backups?: { backup: Backup; isRecent: boolean; text: string }[]; notes?: string[]; webLogs?: { name: string; requests: number }[]; attackGuard?: string;
+  /** What else runs, for a person who looks for something that was not found. */
+  others?: { name: string; title: string; isOfSystem?: boolean }[];
 }
 
 /** An action and its mode: ask, auto or off. */

@@ -4,6 +4,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 using Quibbon.Actions;
 using Quibbon.Kits;
 using Quibbon.Metrics;
@@ -24,6 +26,9 @@ public sealed record ScanResult(
 {
     /// <summary>The applications that a kit knows.</summary>
     public IReadOnlyList<KitUse> Kits { get; init; } = [];
+
+    /// <summary>What else runs. A person may choose from it.</summary>
+    public IReadOnlyList<RunningService> Others { get; init; } = [];
 }
 
 /// <summary>Looks at what runs on this server, to propose settings for it. It only reads.</summary>
@@ -42,10 +47,10 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
         "rabbitmq-server", "elasticsearch", "opensearch", "docker", "podman", "k3s", "tomcat9", "tomcat10", "postfix", "dovecot", "named", "ssh", "sshd", "fail2ban", "crowdsec", "ollama",
     };
 
-    private static readonly string[] KnownWindows = ["W3SVC", "MSSQLSERVER", "SQLSERVERAGENT", "MySQL", "MySQL80", "MySQL84", "MariaDB", "Redis", "RabbitMQ", "MongoDB", "Tomcat9", "Tomcat10", "docker", "sshd", "DNS", "NTDS"];
-
     private sealed record Parts(List<string> Services, List<string> Containers, List<string> Web, List<KitUse> Kits, bool HasDocker, List<string> Notes)
     {
+        public List<RunningService> Others { get; init; } = [];
+
         public string? WebServer => Web.Distinct().ToList() is [var only] ? only : null;
 
         public IReadOnlyList<string> All => [.. Services, .. Containers.Order(StringComparer.Ordinal)];
@@ -55,13 +60,13 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
     public async Task<FoundHere> LookAsync(CancellationToken cancellation)
     {
         var parts = await PartsAsync(cancellation);
-        return new FoundHere(parts.All, OperatingSystem.IsWindows() ? [] : LinuxHosts(parts.Notes), parts.WebServer, parts.Notes) { Kits = parts.Kits, Backups = FoundBackups.Look(DateTime.UtcNow) };
+        return new FoundHere(parts.All, HostsHere(parts.Notes), parts.WebServer, parts.Notes) { Kits = parts.Kits, Backups = FoundBackups.Look(DateTime.UtcNow), Others = parts.Others };
     }
 
     private async Task<Parts> PartsAsync(CancellationToken cancellation)
     {
         var notes = new List<string>();
-        var services = OperatingSystem.IsWindows() ? await WindowsServicesAsync(cancellation) : await LinuxServicesAsync(notes, cancellation);
+        var (services, others) = await ServicesAsync(notes, cancellation);
         var web = services.Where(s => WebServers.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList();
 
         var hasDocker = false;
@@ -86,7 +91,7 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
             if (hasDocker || File.Exists("/var/run/docker.sock")) notes.Add($"The containers could not be read. {e.Message}");
         }
 
-        return new Parts(services, containers, web, kits, hasDocker, notes);
+        return new Parts(services, containers, web, kits, hasDocker, notes) { Others = others };
     }
 
     public async Task<ScanResult> RunAsync(CancellationToken cancellation)
@@ -94,7 +99,7 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
         if (websites is null) throw new InvalidOperationException("The setup visits the websites.");
         var parts = await PartsAsync(cancellation);
         var (web, notes) = (parts.Web, parts.Notes);
-        var hosts = OperatingSystem.IsWindows() ? [] : LinuxHosts(notes);
+        var hosts = HostsHere(notes);
         var answers = await Task.WhenAll(hosts.Select(async h => (Host: h, (await websites.CheckAsync(new WebsiteSettings { Name = h, Url = $"https://{h}/" }, cancellation)).Up)));
 
         var logs = Existing(
@@ -120,7 +125,7 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
         if (!hasFirewall) notes.Add($"{IptablesFirewall.Missing}. Then set harness.firewall.enabled to true in the settings.");
 
         return new ScanResult(parts.All, parts.WebServer, Hosts(true), Hosts(false), logs, directories, cleanup, parts.HasDocker,
-            hasFirewall, OperatorAddress(), await OllamaModelsAsync(cancellation), notes) { Kits = parts.Kits };
+            hasFirewall, OperatorAddress(), await OllamaModelsAsync(cancellation), notes) { Kits = parts.Kits, Others = parts.Others };
 
         List<string> Hosts(bool up) => answers.Where(a => a.Up == up).Select(a => a.Host).ToList();
         static List<NamedPath> Existing(params (string Name, string Path)[] files) => files.Where(f => File.Exists(f.Path)).Select(f => new NamedPath { Name = f.Name, Path = f.Path }).ToList();
@@ -155,7 +160,7 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
     /// <param name="notes">Gets what could not be read.</param>
     public async Task<IReadOnlyList<KitUse>> KitsAsync(List<string> notes, CancellationToken cancellation)
     {
-        var kits = await KitsOfAsync(OperatingSystem.IsWindows() ? await WindowsServicesAsync(cancellation) : await LinuxServicesAsync(notes, cancellation), cancellation);
+        var kits = await KitsOfAsync((await ServicesAsync(notes, cancellation)).Chosen, cancellation);
         try
         {
             foreach (var container in await docker.ListAsync(cancellation))
@@ -184,26 +189,27 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
     [GeneratedRegex("[^a-z0-9]+")]
     private static partial Regex NotForName();
 
-    private async Task<List<string>> LinuxServicesAsync(List<string> notes, CancellationToken cancellation)
+    private async Task<(List<string> Chosen, List<RunningService> Others)> ServicesAsync(List<string> notes, CancellationToken cancellation)
     {
         try
         {
+            if (OperatingSystem.IsWindows()) return WindowsServices.Choose(await Task.Run(WindowsServices.Running, cancellation));
             var running = (await runner.RunAsync("systemctl", ["list-units", "--type=service", "--state=running", "--no-legend", "--plain"], Timeout, cancellation)).Output
                 .Split('\n').Select(l => l.TrimStart().Split(' ')[0]).Where(u => u.EndsWith(".service", StringComparison.Ordinal)).ToList();
-            if (running.Count == 0) return [];
-            return ChooseServices((await runner.RunAsync("systemctl", ["show", "--property=Id,FragmentPath", "--", .. running], Timeout, cancellation)).Output);
+            if (running.Count == 0) return ([], []);
+            return ChooseServices((await runner.RunAsync("systemctl", ["show", "--property=Id,FragmentPath,Description", "--", .. running], Timeout, cancellation)).Output);
         }
-        catch (ProcessFailedException e)
+        catch (Exception e) when (e is ProcessFailedException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             notes.Add($"The services could not be read. {e.Message}");
-            return [];
+            return ([], []);
         }
     }
 
     /// <summary>Well-known server programs, and every service that somebody added to this server.</summary>
-    internal static List<string> ChooseServices(string show)
+    internal static (List<string> Chosen, List<RunningService> Others) ChooseServices(string show)
     {
-        var chosen = new List<string>();
+        var (chosen, others) = (new List<string>(), new List<RunningService>());
         foreach (var block in show.Replace("\r", "", StringComparison.Ordinal).Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
         {
             var values = block.Split('\n').Select(l => l.Split('=', 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => p[1].Trim());
@@ -213,20 +219,32 @@ public sealed partial class ServerScan(IProcessRunner runner, DockerClient docke
             var program = name.Split('@')[0];
             var added = values.GetValueOrDefault("FragmentPath", "").StartsWith("/etc/systemd/system/", StringComparison.Ordinal);
             if (added || KnownLinux.Contains(program) || PhpFpm().IsMatch(program)) chosen.Add(name);
+            else others.Add(new RunningService(name, values.GetValueOrDefault("Description", "")));
         }
 
-        return chosen.Distinct().Order(StringComparer.Ordinal).ToList();
+        return (chosen.Distinct().Order(StringComparer.Ordinal).ToList(), others.DistinctBy(o => o.Name).OrderBy(o => o.Name, StringComparer.Ordinal).ToList());
     }
 
-    private static async Task<List<string>> WindowsServicesAsync(CancellationToken cancellation)
+    private static List<string> HostsHere(List<string> notes) => OperatingSystem.IsWindows() ? IisHosts(notes) : LinuxHosts(notes);
+
+    private static List<string> IisHosts(List<string> notes)
     {
-        if (!OperatingSystem.IsWindows()) return [];
-        var manager = new WindowsServiceManager();
-        var running = new List<string>();
-        foreach (var name in KnownWindows)
-            if (await manager.GetStateAsync(name, cancellation) == ServiceState.Running) running.Add(name);
-        return running;
+        var file = Path.Combine(Environment.SystemDirectory, "inetsrv", "config", "applicationHost.config");
+        try
+        {
+            return File.Exists(file) ? HostsOf(XDocument.Load(file)) : [];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or XmlException)
+        {
+            notes.Add($"The websites of IIS could not be read. {e.Message}");
+            return [];
+        }
     }
+
+    /// <summary>The names in the bindings of IIS, such as <c>*:443:www.example.com</c>.</summary>
+    internal static List<string> HostsOf(XDocument iis) =>
+        [.. iis.Descendants("site").Descendants("binding").Where(b => b.Attribute("protocol")?.Value is "http" or "https")
+            .Select(b => b.Attribute("bindingInformation")?.Value.Split(':')[^1].ToLowerInvariant() ?? "").Where(h => HostName().IsMatch(h)).Distinct().Order(StringComparer.Ordinal)];
 
     /// <summary>The names in the certificates of Let's Encrypt and in the configuration of nginx.</summary>
     private static List<string> LinuxHosts(List<string> notes)
