@@ -1,0 +1,17 @@
+# For another name on the same server whose certificate certbot renews, such as that of a phone app on its own port. Put the name in, and nothing else is answered.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name care.example.com;
+    server_tokens off;
+    access_log off;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme;
+        default_type text/plain;
+    }
+    location / {
+        return 444;
+    }
+}

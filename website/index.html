@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quibbon: server care that asks before it acts. Hosted version coming soon</title>
+<meta name="description" content="Quibbon watches your servers, looks for the cause when something breaks and suggests a fix. You approve it. Run it yourself today. The version hosted by us is coming soon.">
+<link rel="canonical" href="https://quibbon.com/">
+<meta name="theme-color" content="#0a1240">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://quibbon.com/">
+<meta property="og:title" content="Quibbon: server care that asks before it acts">
+<meta property="og:description" content="Quibbon watches your servers, looks for the cause when something breaks and suggests a fix. You approve it. Run it yourself today. The version hosted by us is coming soon.">
+<meta property="og:image" content="https://quibbon.com/img/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="shapes" aria-hidden="true"><symbol id="i-disk" viewBox="0 0 24 24"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM16 12h2"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0zM3 12h18M12 3c3.500 3.500 3.500 14.500 0 18M12 3c-3.500 3.500-3.500 14.500 0 18"/></symbol><symbol id="i-data" viewBox="0 0 24 24"><path d="M5 6c0-4 14-4 14 0s-14 4-14 0v12c0 4 14 4 14 0V6M5 12c0 4 14 4 14 0"/></symbol><symbol id="i-update" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.500 3 7.500 7 9 4-1.500 7-4.500 7-9V6z"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7zM4 7l8 4 8-4M12 11v10"/></symbol><symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="M4 11a7 7 0 1 0 14 0 7 7 0 0 0-14 0zM20 20l-4-4"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0zM12 2.500v4M12 17.500v4M2.500 12h4M17.500 12h4M5.300 5.300l2.800 2.800M15.900 15.900l2.800 2.800M18.700 5.300l-2.800 2.800M8.100 15.900l-2.800 2.800"/></symbol><symbol id="i-report" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h6M9 16h6"/></symbol><symbol id="i-person" viewBox="0 0 24 24"><path d="M8 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0zM4.500 20c1-8 14-8 15 0"/></symbol></svg>
+<a class="skip" href="#content">Skip to the content</a>
+<header>
+  <div class="wide">
+    <a class="brand" href="./"><img src="img/logo-dark.svg" alt="" width="492" height="390">Quibbon</a>
+    <nav aria-label="On this page">
+      <a href="#how">How it works</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#watches">What it watches</a>
+      <a href="#safety">Safety</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <a class="button" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a>
+  </div>
+</header>
+
+<main id="content">
+<div class="band hero">
+  <div class="wide">
+    <div class="intro">
+      <h1><span>Looks after your servers.</span> <span>Asks before it acts.</span></h1>
+      <p class="lead">When something breaks, Quibbon looks for the cause and suggests a fix. Run it yourself today, hosted by us soon.</p>
+      <p class="ways"><a class="button" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a> <a class="button second" href="https://github.com/quibbon/quibbon#install">Install it yourself</a></p>
+    </div>
+    <div class="screen"><picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/overview-small-dark.webp" width="780" height="1052"><source media="(max-width: 700px)" srcset="img/overview-small-light.webp" width="780" height="1052"><source media="(prefers-color-scheme: dark)" srcset="img/overview-dark.webp"><img class="picture" src="img/overview-light.webp" width="1290" height="1194" alt="The dashboard with five servers. A website is down, and a fix waits with the button Approve and run" fetchpriority="high"></picture></div>
+    <div class="phone"><picture><source media="(prefers-color-scheme: dark)" srcset="img/phone-dark.webp"><img class="picture" src="img/phone-light.webp" width="702" height="1519" alt="The problem on a phone: the shop is down because its database has no free connection. Below it the proposed fix with the button Approve and run"></picture></div>
+  </div>
+</div>
+
+<section id="how" class="panel">
+  <div class="wide">
+    <h2>From “the shop is down” to fixed</h2>
+    <p class="lead">The real dashboard, with invented servers.</p>
+    <ol class="story">
+      <li>
+        <div class="say"><h3>Plain rules watch</h3><p>While everything is fine, they ask no AI.</p></div>
+        <div class="show"><picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/step-fine-small-dark.webp" width="780" height="880"><source media="(max-width: 700px)" srcset="img/step-fine-small-light.webp" width="780" height="880"><source media="(prefers-color-scheme: dark)" srcset="img/step-fine-dark.webp"><img class="picture" src="img/step-fine-light.webp" width="1080" height="1050" alt="The overview: 5 of 5 servers connected, nothing needs you" loading="lazy"></picture></div>
+      </li>
+      <li>
+        <div class="say"><h3>The AI looks for the cause</h3><p>When something breaks, it investigates with read-only checks. Here, a report held 87 of the database’s 100 connections.</p></div>
+        <div class="show"><picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/step-search-small-dark.webp" width="722" height="1222"><source media="(max-width: 700px)" srcset="img/step-search-small-light.webp" width="722" height="1222"><source media="(prefers-color-scheme: dark)" srcset="img/step-search-dark.webp"><img class="picture" src="img/step-search-light.webp" width="1080" height="1050" alt="The problem while the AI investigates, with the checks it has made so far" loading="lazy"></picture></div>
+      </li>
+      <li>
+        <div class="say"><h3>It suggests a fix</h3><p>An action from your list. You see exactly what would run.</p></div>
+        <div class="show"><picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/fix-dark.webp" width="1062" height="476"><source media="(max-width: 700px)" srcset="img/fix-light.webp" width="1062" height="476"><source media="(prefers-color-scheme: dark)" srcset="img/step-fix-dark.webp"><img class="picture" src="img/step-fix-light.webp" width="1080" height="1050" alt="What happened, why, and the proposed fix to restart a container, with the buttons Approve and run, and Decline" loading="lazy"></picture></div>
+      </li>
+      <li>
+        <div class="say"><h3>You approve or decline</h3><p>On your computer or phone.</p></div>
+        <div class="show"><span class="stand"><picture><source media="(prefers-color-scheme: dark)" srcset="img/phone-dark.webp"><img class="picture" src="img/phone-light.webp" width="702" height="1519" alt="The same proposed fix on a phone, with the button Approve and run" loading="lazy"></picture></span></div>
+      </li>
+      <li>
+        <div class="say"><h3>The rules measure again</h3><p>They tell you whether it helped. The page of the problem keeps what was found, what ran and who approved it.</p></div>
+        <div class="show"><picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="img/solved-small-dark.webp" width="722" height="438"><source media="(max-width: 700px)" srcset="img/solved-small-light.webp" width="722" height="438"><source media="(prefers-color-scheme: dark)" srcset="img/step-solved-dark.webp"><img class="picture" src="img/step-solved-light.webp" width="1080" height="1050" alt="The problem is resolved: the container was restarted and is running, and the problem was gone after it" loading="lazy"></picture></div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="wide">
+    <h2>Run the hub yourself today, or let us do it soon</h2>
+    <p class="lead">The hub is the Quibbon that shows all your servers on one dashboard. The program will be the same in every plan, with the same limits on each server.</p>
+    <div class="prices">
+    <fieldset class="currency">
+      <legend>Currency</legend>
+      <input type="radio" name="currency" id="in-eur" checked><label for="in-eur">€ EUR</label><input type="radio" name="currency" id="in-usd"><label for="in-usd">$ USD</label>
+    </fieldset>
+    <div class="plans">
+      <div class="own">
+        <h3>Hosted by you, available now</h3>
+        <div class="plan">
+          <h4>Free</h4>
+          <p class="price eur"><b>€0</b></p>
+          <p class="price usd"><b>$0</b></p>
+          <p class="per">for good</p>
+          <p class="many"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Any number of servers</p>
+          <p class="has"><svg class="icon" aria-hidden="true"><use href="#i-person"/></svg>You run the hub and the servers yourself, and look after updates and backups. Open source, under the AGPL.</p>
+          <p class="act"><a class="button second" href="https://github.com/quibbon/quibbon#install">Install it yourself</a></p>
+        </div>
+      </div>
+      <div class="ours">
+        <h3>Hosted by us, coming soon</h3>
+        <div class="plan">
+          <h4>Starter</h4>
+          <div class="eur">
+            <p class="price"><b>€6.99</b> a month</p>
+            <p class="per">or €69.90 a year</p>
+          </div>
+          <div class="usd">
+            <p class="price"><b>$7.99</b> a month</p>
+            <p class="per">or $79.90 a year</p>
+          </div>
+          <p class="many"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Up to 3 servers</p>
+          <p class="has"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>AI for about 100 problems a month</p>
+          <p class="act"><a class="button second" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a></p>
+        </div>
+        <div class="plan pro">
+          <h4>Pro</h4>
+          <div class="eur">
+            <p class="price"><b>€14.99</b> a month</p>
+            <p class="per">or €149.90 a year</p>
+          </div>
+          <div class="usd">
+            <p class="price"><b>$16.99</b> a month</p>
+            <p class="per">or $169.90 a year</p>
+          </div>
+          <p class="many"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Up to 10 servers</p>
+          <p class="has"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>AI for about 300 problems a month</p>
+          <p class="act"><a class="button" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a></p>
+        </div>
+        <div class="plan">
+          <h4>Ultra</h4>
+          <div class="eur">
+            <p class="price"><b>€39.99</b> a month</p>
+            <p class="per">or €399.90 a year</p>
+          </div>
+          <div class="usd">
+            <p class="price"><b>$44.99</b> a month</p>
+            <p class="per">or $449.90 a year</p>
+          </div>
+          <p class="many"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Up to 25 servers</p>
+          <p class="has"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>AI for about 750 problems a month</p>
+          <p class="act"><a class="button second" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a></p>
+        </div>
+      </div>
+    </div>
+    </div>
+    <dl class="terms">
+      <div><dt>What we will do</dt><dd>We will run, update and back up the hub. You will install Quibbon on each server and connect it. Your servers will be able to call our hub, so you won’t have to open a port.</dd></div>
+      <div><dt>AI use</dt><dd>All your servers will share it. When it is used up, you will be able to use your own AI key, buy more from us or wait for the next month. We will charge nothing extra unless you ask for it. <a href="#ai-limit">How the limit will work</a></dd></div>
+      <div><dt>30 days to try</dt><dd>You will be able to try every plan from us without a card, with the AI use of Starter. Paying by the year will then give you two months free.</dd></div>
+      <div><dt>More than 25 servers?</dt><dd>We will find a plan with you. <a href="mailto:quibbon@it-tudes.tech?subject=Quibbon%20for%20more%20than%2025%20servers">Write to us</a></dd></div>
+    </dl>
+    <p class="small note">Planned prices, without tax. They can still change before we open.</p>
+  </div>
+</section>
+
+<section id="watches" class="panel">
+  <div class="wide">
+    <h2>Also the things that fail silently</h2>
+    <div class="tiles">
+      <div class="tile disks"><svg class="icon" aria-hidden="true"><use href="#i-disk"/></svg><h3>Disks</h3><p>When they will be full, days before it happens. For the disk in this picture, Quibbon says: full in about 9 days.</p><picture><source media="(prefers-color-scheme: dark)" srcset="img/disk-dark.webp"><img class="picture" src="img/disk-light.webp" width="1042" height="540" alt="The use of a disk over 30 days. It grows faster in the last days and has reached 81%" loading="lazy"></picture></div>
+      <div class="tile sites"><div><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><h3>Websites</h3><p>Whether they answer, how fast, and when the certificate runs out.</p></div><picture><source media="(prefers-color-scheme: dark)" srcset="img/websites-dark.webp"><img class="picture" src="img/websites-light.webp" width="942" height="714" alt="Three websites with their answer times, and a bar for each of the last 30 days" loading="lazy"></picture></div>
+      <div class="tile tint"><svg class="icon" aria-hidden="true"><use href="#i-data"/></svg><h3>Backups</h3><p>Whether a new one really arrived.</p></div>
+      <div class="tile warm"><svg class="icon" aria-hidden="true"><use href="#i-update"/></svg><h3>Updates</h3><p>Security updates that are waiting, and restarts that are due.</p></div>
+      <div class="tile attacks"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><h3>Attacks</h3><p>Password guessing, scans, and new accounts or open ports that nobody announced.</p></div>
+      <div class="tile apps"><div><svg class="icon" aria-hidden="true"><use href="#i-box"/></svg><h3>Applications</h3><p>Services, containers, databases and nightly jobs.</p></div><picture><source media="(prefers-color-scheme: dark)" srcset="img/services-dark.webp"><img class="picture" src="img/services-light.webp" width="942" height="384" alt="Three services of a mail server, all running" loading="lazy"></picture></div>
+    </div>
+  </div>
+</section>
+
+<section id="safety">
+  <div class="wide">
+    <div class="promise">
+      <div>
+        <h2>The AI has no command line.</h2>
+        <p class="lead">It can only suggest an action that the server allows. Commands outside the list are off, unless you allow them in the server’s own settings file.</p>
+      </div>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="img/fix-dark.webp"><img class="picture" src="img/fix-light.webp" width="1062" height="476" alt="A proposed fix: restart the container shop-reports, with the reason and the buttons Approve and run, and Decline" loading="lazy"></picture>
+    </div>
+    <div class="points">
+      <div><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><h3>Your server has the last word</h3><p>Each server has its own settings file with the allowed actions, and no hub can change that file, ours included. What the file switches off stays off.</p></div>
+      <div><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg><h3>What a hub can do</h3><p>It can run the same actions, choose which of them ask first, and change what is watched. A service that it adds there can also be restarted. If you want the hub only to look, connect the server that way. This will hold for our hub too.</p></div>
+      <div><svg class="icon" aria-hidden="true"><use href="#i-report"/></svg><h3>It starts in dry run</h3><p>A new installation shows what it would do and changes nothing.</p></div>
+      <div><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><h3>Every line of the code is public</h3><p><a href="https://github.com/quibbon/quibbon">Read the source code</a></p></div>
+    </div>
+  </div>
+</section>
+
+<section id="questions" class="panel">
+  <div class="wide questions">
+    <div>
+      <h2>Questions</h2>
+      <h3>The program, available now</h3>
+      <details><summary>Which servers work?</summary><p>Linux with systemd on Intel or AMD, tried on Debian and Ubuntu. Windows Server is experimental: it runs on one real server so far, and some checks and actions are missing.</p></details>
+      <details><summary>Do I need an AI?</summary><p>To look for the cause of a problem, yes. When you run the hub yourself, you bring your own: a service, for example with an API key, or a local model without a fee per use. Without any AI, Quibbon still watches your servers and shows you the problems.</p></details>
+    </div>
+    <div>
+      <h3>The hosted version, coming soon</h3>
+      <details><summary>When does the hosted version open?</summary><p>We have no date yet. Write to us, and we will tell you when it opens. We will start with a few customers.</p></details>
+      <details><summary>Will the AI be included?</summary><p>Yes, a limited amount each month: enough for about 100 problems in Starter, 300 in Pro and 750 in Ultra. You will also be able to enter one AI key of your own for all your servers, or use an AI of its own on a server, for example a local model. You will ask it about one server at a time.</p></details>
+      <details id="ai-limit"><summary>How will the limit of the AI work?</summary><p>Some problems need much more AI than others, so the real limit will count how much the AI reads and writes. Questions that you ask the AI will count too. You will see how many percent are used. When it is used up, Quibbon will keep watching your servers and show you the problems, but without looking for the cause.</p></details>
+      <details><summary>What will you see of my servers?</summary><p>Their measurements, their problems and the results of the read-only checks. These include log lines, which can contain addresses of your visitors. When an AI looks for a cause, it gets such results too: your own AI directly from your server, or, if the server uses the AI from us, an AI service through our hub. Known forms of passwords are masked before that, but no filter finds everything.</p></details>
+      <details><summary>What if your hub is down?</summary><p>Your servers will keep watching themselves, and you will be able to approve fixes on the dashboard of each server. Until the hub is back, you will have no common dashboard, nobody will visit your websites from outside, and a server that uses the AI from us will wait with the search for the cause.</p></details>
+      <details><summary>Will I be able to leave?</summary><p>Yes. You will remove your servers from our hub and connect them to your own. The program stays the same.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="band close">
+  <img class="mark" src="img/logo-dark.svg" alt="" width="492" height="390" loading="lazy">
+  <div class="wide">
+    <h2>Tell us about your servers</h2>
+    <p class="lead">Write how many you have, what runs on them and what you use today. We answer by e-mail, and tell you when the hosted version opens.</p>
+    <p><a class="button" href="mailto:quibbon@it-tudes.tech?subject=Early%20access%20to%20Quibbon&amp;body=How%20many%20servers%20do%20you%20have%3F%0D%0A%0D%0A%0D%0AWhat%20runs%20on%20them%3F%0D%0A%0D%0A%0D%0AWhat%20do%20you%20use%20today%20to%20look%20after%20them%3F%0D%0A%0D%0A">Ask for early access</a></p>
+    <p class="small">If the button opens nothing, write to <span>quibbon@it-tudes.tech</span>.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wide">
+    <span>Quibbon</span>
+    <a href="https://github.com/quibbon/quibbon">Source code</a>
+    <a href="legal.html">Legal notice</a>
+    <a href="privacy.html">Privacy</a>
+  </div>
+</footer>
+</body>
+</html>

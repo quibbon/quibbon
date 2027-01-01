@@ -1,0 +1,16 @@
+# Sorts port 443 by name, so that the website and the sign-in of Quibbon can share it. Goes to the end of /etc/nginx/nginx.conf, outside of http,
+# and needs the package libnginx-mod-stream. deploy.sh does not install it. Without the sign-in, leave out the line of app.quibbon.com.
+stream {
+    map $ssl_preread_server_name $behind {
+        app.quibbon.com  127.0.0.1:5444;
+        default          127.0.0.1:8443;
+    }
+    server {
+        listen 443;
+        listen [::]:443;
+        ssl_preread on;
+        preread_timeout 10s;
+        proxy_protocol on;
+        proxy_pass $behind;
+    }
+}
