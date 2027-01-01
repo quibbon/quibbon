@@ -11,7 +11,7 @@ public sealed class FailedLoginsProbe(IProcessRunner runner) : IProbe
     private const int MaxWindowsEvents = 400;
 
     public string Name => "failed_logins";
-    public string Description => "Failed logins of the last 24 hours, counted per address, and on Linux the successful SSH logins.";
+    public string Description => "Failed logins of the last 24 hours, counted per address, and the successful ones over SSH or remote desktop.";
     public IReadOnlyList<Parameter> Parameters => [];
 
     public async Task<string> RunAsync(Arguments arguments, CancellationToken cancellation)
@@ -41,14 +41,24 @@ public sealed class FailedLoginsProbe(IProcessRunner runner) : IProbe
         }
 
         var events = await runner.RunAsync("wevtutil", ["qe", "Security", "/q:*[System[(EventID=4625) and TimeCreated[timediff(@SystemTime) <= 86400000]]]", $"/c:{MaxWindowsEvents}", "/rd:true", "/f:xml"], timeout, cancellation);
-        return events.ExitCode == 0 ? SshLog.ReadWindows(events.Output) : throw new ProcessFailedException($"The Security event log cannot be read: {events.Combined}");
+        if (events.ExitCode != 0) throw new ProcessFailedException($"The Security event log cannot be read: {events.Combined}");
+        var failed = SshLog.ReadWindows(events.Output);
+        try
+        {
+            return [.. failed, .. await RemoteDesktop.ReadAsync(runner, TimeSpan.FromDays(1), cancellation)];
+        }
+        catch (ProcessFailedException)
+        {
+            // A server without remote desktop may not have that log. The failed ones matter more.
+            return failed;
+        }
     }
 
     internal static string CountSsh(IReadOnlyList<Login> logins) =>
         $"{Table("Failed SSH logins", logins.Where(l => !l.Succeeded).Select(l => l.Address).ToList())}\n{Table("Successful SSH logins", logins.Where(l => l.Succeeded).Select(l => $"{l.User} from {l.Address} ({l.Method})").ToList())}";
 
     internal static string CountWindows(IReadOnlyList<Login> logins) =>
-        Table("Failed Windows logins", logins.Select(l => l.Address.Length > 0 ? l.Address : "this computer or unknown").ToList()) + (logins.Count >= MaxWindowsEvents ? $"\nOnly the latest {MaxWindowsEvents} were counted." : "");
+        $"{Table("Failed Windows logins", logins.Where(l => !l.Succeeded).Select(l => l.Address.Length > 0 ? l.Address : "this computer or unknown").ToList())}{(logins.Count(l => !l.Succeeded) >= MaxWindowsEvents ? $"Only the latest {MaxWindowsEvents} were counted.\n" : "")}\n{Table("Successful remote desktop logins", logins.Where(l => l.Succeeded).Select(l => $"{l.User} from {l.Address}").ToList())}";
 
     private static string Table(string title, List<string> items)
     {

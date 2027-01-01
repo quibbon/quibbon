@@ -44,7 +44,7 @@ public static class Routine
     /// <summary>The checks that always belong to it.</summary>
     public static IEnumerable<(string Check, Dictionary<string, string> Arguments)> Checks(string kind, Settings settings) => kind switch
     {
-        Security => settings.Attacks.Logs.Take(MaxLogs).Select(l => ("top_clients", new Dictionary<string, string> { ["log"] = l })).Prepend((LoginCheck, [])).Concat(OperatingSystem.IsLinux() && settings.Monitor.Security.Enabled ? [(AccessProbe.CheckName, [])] : []),
+        Security => settings.Attacks.Logs.Take(MaxLogs).Select(l => ("top_clients", new Dictionary<string, string> { ["log"] = l })).Prepend((LoginCheck, [])).Concat(settings.Monitor.Security.Enabled ? [(AccessProbe.CheckName, [])] : []),
         Cleanup => settings.Diagnostics.Directories.Take(MaxDirectories).Select(d => (SizeCheck, new Dictionary<string, string> { ["directory"] = d.Name })),
         _ => [],
     };

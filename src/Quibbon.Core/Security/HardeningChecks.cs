@@ -32,11 +32,17 @@ public sealed record HardeningItem(string Name, string State, string Area, Harde
 /// <param name="NotChecked">The others, each with the reason.</param>
 public sealed record HardeningReport(DateTimeOffset At, IReadOnlyList<HardeningItem> Items, IReadOnlyList<string> Checked, IReadOnlyList<string> NotChecked);
 
+public interface IHardeningChecks
+{
+    /// <param name="before">The report before this one. What it found in an area that cannot be read now still counts.</param>
+    Task<HardeningReport> RunAsync(HardeningReport? before, CancellationToken cancellation);
+}
+
 /// <summary>
 /// Looks at how this Linux server is set up, by fixed rules. It only reads. Each area stands alone, so one that cannot be read does not hide the others.
 /// </summary>
 /// <param name="root">Where the files are. Empty for this server.</param>
-public sealed partial class HardeningChecks(IProcessRunner runner, DockerClient docker, AccessReader access, ServerChanges changes, Settings settings, TimeProvider clock, string root)
+public sealed partial class HardeningChecks(IProcessRunner runner, DockerClient docker, AccessReader access, ServerChanges changes, Settings settings, TimeProvider clock, string root) : IHardeningChecks
 {
     private const string Ssh = "SSH", Firewall = "firewall", Ports = "open ports", Accounts = "accounts", Files = "file permissions", Updates = "updates", Containers = "containers";
     private const int MostNamed = 8;
@@ -44,7 +50,7 @@ public sealed partial class HardeningChecks(IProcessRunner runner, DockerClient 
     private static readonly TimeSpan Quick = TimeSpan.FromSeconds(20);
 
     /// <summary>Services that do not belong on the internet. The first ones often let everybody in without a password.</summary>
-    private static readonly Dictionary<int, (string Name, HardeningLevel Level)> NotForStrangers = new()
+    internal static readonly Dictionary<int, (string Name, HardeningLevel Level)> NotForStrangers = new()
     {
         [2375] = ("the control of Docker without a password", HardeningLevel.Urgent), [23] = ("Telnet", HardeningLevel.Urgent), [6379] = ("Redis", HardeningLevel.Urgent), [11211] = ("Memcached", HardeningLevel.Urgent),
         [27017] = ("MongoDB", HardeningLevel.Urgent), [9200] = ("Elasticsearch", HardeningLevel.Urgent), [2379] = ("etcd", HardeningLevel.Urgent),
@@ -54,12 +60,13 @@ public sealed partial class HardeningChecks(IProcessRunner runner, DockerClient 
         [111] = ("rpcbind, which only NFS needs", HardeningLevel.Tip),
     };
 
-    /// <param name="before">The report before this one. What it found in an area that cannot be read now still counts.</param>
-    public async Task<HardeningReport> RunAsync(HardeningReport? before, CancellationToken cancellation)
+    public Task<HardeningReport> RunAsync(HardeningReport? before, CancellationToken cancellation) => RunAreasAsync(
+        [(Ssh, SshAsync), (Firewall, FirewallAsync), (Ports, PortsAsync), (Accounts, AccountsAsync), (Files, FilesAsync), (Updates, UpdatesAsync), (Containers, ContainersAsync)], before, clock, cancellation);
+
+    internal static async Task<HardeningReport> RunAreasAsync(IReadOnlyList<(string Name, Func<CancellationToken, Task<IEnumerable<HardeningItem>>> Look)> areas, HardeningReport? before, TimeProvider clock, CancellationToken cancellation)
     {
         List<HardeningItem> items = [];
         List<string> done = [], not = [];
-        var areas = new (string Name, Func<CancellationToken, Task<IEnumerable<HardeningItem>>> Look)[] { (Ssh, SshAsync), (Firewall, FirewallAsync), (Ports, PortsAsync), (Accounts, AccountsAsync), (Files, FilesAsync), (Updates, UpdatesAsync), (Containers, ContainersAsync) };
         foreach (var (name, look) in areas)
         {
             try

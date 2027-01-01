@@ -293,7 +293,7 @@ far. Another one is a class with two methods, one to read and one to write ([doc
 
 ## Watch for attacks
 
-`"attacks": { "enabled": true, "logs": ["nginx-access"] }` looks for password guessing over SSH (on Windows, in all failed logins), and in the
+`"attacks": { "enabled": true, "logs": ["nginx-access"] }` looks for password guessing over SSH (on Windows, in all failed logins, and for somebody who then got in over remote desktop), and in the
 named web server logs for scanners and floods. The names are those in `diagnostics.logs`, and the logs must be in the common or combined
 format of nginx and Apache. On the dashboard, "Choose logs" under "Watched" switches it on and offers the logs that have visitors from the internet: the output of
 containers, and the files in `diagnostics.logs`. The logs of IIS and the JSON of Caddy and Traefik are not understood yet.
@@ -393,7 +393,8 @@ it. Behind a proxy of your own, switch its buffering off for `/api/terminal`; fo
 
 ## New ways into the server
 
-On Linux, Quibbon remembers who can come in: accounts, administrators, SSH keys, sudo rules, and TCP ports that other machines can reach. What is
+Quibbon remembers who can come in: accounts, administrators, SSH keys, sudo rules, and TCP ports that other machines can reach. On Windows, it reads the rules of Windows
+Firewall, so a program that nobody can reach through it is not reported, and it also tells who may use remote desktop. On a domain controller it sees only the administrators, not the accounts of the domain. What is
 there at its first start counts as known, so look through it once: ask on the dashboard "Who can sign in here, and which ports are open?"
 
 Everything that is added later is reported within some minutes. Only you know whether it was intended, so the report always comes with that
@@ -413,24 +414,26 @@ for ports that come and go, or `monitor.security.enabled` to `false`.
 
 ## Hardening test
 
-What was wrong before Quibbon came is not new, so the section above does not report it. For that, Quibbon tests each Linux server once a night, by default at 03:30 in the
+What was wrong before Quibbon came is not new, so the section above does not report it. For that, Quibbon tests each server once a night, by default at 03:30 in the
 time zone of the server. It works with fixed rules, uses no AI and changes nothing:
 
 | Part | What counts as a finding |
 |---|---|
-| SSH | accounts that can sign in with a password, root most of all, empty passwords, old encryption |
-| Firewall | none is active, or it does not cover IPv6 |
+| SSH (Linux) | accounts that can sign in with a password, root most of all, empty passwords, old encryption |
+| Remote desktop (Windows) | everybody can reach it, or it does not ask for the password first |
+| Firewall | none is active, it does not cover IPv6, or Windows Firewall lets everything in |
 | Open ports | databases, the control of Docker, file sharing and the like, reachable for everybody |
-| Accounts | no password needed, a password stored in an outdated way, a second root |
-| File permissions | others can read stored passwords or the keys of the server, or change files that decide who has which rights |
-| Updates | the system gets no more security updates, or they do not install by themselves (Debian, Ubuntu) |
-| Containers | one can take over the server: privileged, with the socket of Docker, or with important folders |
+| Accounts | no password needed, a password stored in an outdated way, a second root; on Windows, wrong passwords never lock an account, or the guest account is on |
+| Virus protection and file sharing (Windows) | Microsoft Defender is off or outdated, or the old SMB 1 is on |
+| File permissions (Linux) | others can read stored passwords or the keys of the server, or change files that decide who has which rights |
+| Updates | the system gets no more security updates, or on Windows soon, or they do not install by themselves (Debian, Ubuntu, Windows) |
+| Containers (Linux) | one can take over the server: privileged, with the socket of Docker, or with important folders |
 
 The page "Safety" shows everything it found, how to repair it, and the button "Test now". What is urgent or important is also a problem with a message. A tip is only on that page. What you want to be
 so, such as a container that manages Docker, you mark as intended by approving `accept_finding` in the problem. Quibbon asks again only when it changes, or after "Undo".
 
-It does not see a firewall of your hosting company, and it cannot find everything. A part that it could not test is named on the page, and does not count as fine. On Windows there is no such test
-yet. `monitor.hardening.at` sets the time, and `monitor.hardening.enabled` switches it off.
+It does not see a firewall of your hosting company, and it cannot find everything. A part that it could not test is named on the page, and does not count as fine.
+`monitor.hardening.at` sets the time, and `monitor.hardening.enabled` switches it off.
 
 ## Backups, updates, certificates and applications
 

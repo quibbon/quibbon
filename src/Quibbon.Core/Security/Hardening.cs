@@ -14,7 +14,7 @@ namespace Quibbon.Security;
 /// this also tells what was wrong from the beginning. What it finds is a problem until it is repaired, or until a person says that it is intended.
 /// </summary>
 /// <param name="path">Keeps the last report, so that a restart does not start another test.</param>
-public sealed class Hardening(HardeningChecks checks, HardeningSettings settings, ServerChanges changes, TimeProvider clock, string path) : IWatch, IDisposable
+public sealed class Hardening(IHardeningChecks checks, HardeningSettings settings, ServerChanges changes, TimeProvider clock, string path) : IWatch, IDisposable
 {
     public const string Name = "hardening";
 
@@ -118,7 +118,7 @@ public sealed class HardeningProbe(Hardening hardening) : IProbe
     public const string CheckName = "hardening";
 
     public string Name => CheckName;
-    public string Description => "Tests how well this server is protected against break-ins: SSH settings, firewall, ports that should not be open, accounts, file permissions, automatic updates and the rights of containers.";
+    public string Description => "Tests how well this server is protected against break-ins: the ways to sign in from outside, firewall, ports that should not be open, accounts, updates, and on Linux file permissions and the rights of containers, on Windows virus protection and file sharing.";
     public IReadOnlyList<Parameter> Parameters => [];
 
     public async Task<string> RunAsync(Arguments arguments, CancellationToken cancellation) => Hardening.Describe(await hardening.CheckAsync(cancellation));

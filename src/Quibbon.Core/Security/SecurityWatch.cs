@@ -45,7 +45,7 @@ public sealed class KnownAccess(string path)
 }
 
 /// <summary>New ways into the server: accounts, administrators, SSH keys, sudo rules and open ports.</summary>
-public sealed class SecurityWatch(Settings settings, AccessReader reader, KnownAccess known, ServerChanges changes) : IWatch
+public sealed class SecurityWatch(Settings settings, IAccess reader, KnownAccess known, ServerChanges changes) : IWatch
 {
     public const string Name = "security";
 
@@ -53,7 +53,7 @@ public sealed class SecurityWatch(Settings settings, AccessReader reader, KnownA
     private const double PortMinutes = 2;
 
     public string Id => Name;
-    public TimeSpan Every => TimeSpan.FromMinutes(1);
+    public TimeSpan Every => reader.Every;
 
     public async Task<WatchReading> ReadAsync(CancellationToken cancellation)
     {
@@ -84,7 +84,8 @@ public sealed class SecurityWatch(Settings settings, AccessReader reader, KnownA
         if (subject.StartsWith("port:", StringComparison.Ordinal)) return int.TryParse(name, out _) ? $"Port {name} is open now" : $"The program {name} has opened a port";
         if (subject.StartsWith("sudo:", StringComparison.Ordinal)) return $"The sudo rules in {name} have changed";
         return facts.Any(f => f.Id.EndsWith("/login", StringComparison.Ordinal)) ? $"There is a new account {name}"
-            : facts.Any(f => f.Id.Contains("/admin/", StringComparison.Ordinal)) ? $"{name} is an administrator now" : $"There is a new SSH key for {name}";
+            : facts.Any(f => f.Id.Contains("/admin/", StringComparison.Ordinal)) ? $"{name} is an administrator now"
+            : facts.Any(f => f.Id.Contains("/remote/", StringComparison.Ordinal)) ? $"{name} can sign in from other machines now" : $"There is a new SSH key for {name}";
     }
 }
 

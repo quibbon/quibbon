@@ -14,6 +14,9 @@ public sealed record SshKey(string File, string Blob, string Fingerprint, string
 /// <param name="Keys">The SSH keys that open it.</param>
 public sealed record UserAccount(string Name, int Id, string Expires, bool HasShell, bool IsExpired, bool HasPassword, IReadOnlyList<string> AdminBy, IReadOnlyList<SshKey> Keys)
 {
+    /// <summary>On Windows, the groups that let it in from other machines.</summary>
+    public IReadOnlyList<string> RemoteBy { get; init; } = [];
+
     public bool CanSignIn => HasShell && !IsExpired;
 
     /// <summary>Somebody can come in with it and repair the server.</summary>
@@ -30,10 +33,32 @@ public sealed record LoginSession(string Id, string User, string From, string Si
 /// <param name="Id">Tells it from everything else, also after a restart.</param>
 public sealed record Fact(string Subject, string Id, string Text);
 
+/// <summary>Reads who can come into this server, and through which ports.</summary>
+public interface IAccess
+{
+    /// <summary>How often to look.</summary>
+    TimeSpan Every { get; }
+
+    /// <summary>Everything that would matter if a stranger had added it.</summary>
+    /// <exception cref="ProcessFailedException">Something cannot be read.</exception>
+    Task<IReadOnlyList<Fact>> FactsAsync(CancellationToken cancellation);
+
+    Task<IReadOnlyList<UserAccount>> AccountsAsync(CancellationToken cancellation);
+
+    /// <summary>TCP ports that other machines can reach.</summary>
+    /// <param name="onlyPublic">Without those at a private address, such as the one of a VPN.</param>
+    /// <exception cref="ProcessFailedException">They cannot be read.</exception>
+    Task<IReadOnlyList<OpenPort>> PortsAsync(CancellationToken cancellation, bool onlyPublic = false);
+}
+
 /// <summary>Reads who can come into this Linux server, and through which ports.</summary>
 /// <param name="root">Where <c>/etc</c> is, for tests.</param>
-public sealed partial class AccessReader(IProcessRunner runner, DockerClient docker, TimeProvider clock, string root = "")
+public sealed partial class AccessReader(IProcessRunner runner, DockerClient docker, TimeProvider clock, string root = "") : IAccess
 {
+    public TimeSpan Every => TimeSpan.FromMinutes(1);
+
+    public Task<IReadOnlyList<UserAccount>> AccountsAsync(CancellationToken cancellation) => Task.FromResult(Accounts());
+
     /// <summary>From here on, programs that do not care get a port, and another one at every start.</summary>
     private const int FirstPassingPort = 32768;
     private const int MaxFile = 1 << 20;
@@ -82,13 +107,17 @@ public sealed partial class AccessReader(IProcessRunner runner, DockerClient doc
         foreach (var name in new[] { "authorized_keys", "authorized_keys2" })
         {
             var file = $"{home}/.ssh/{name}";
-            // The user of the account owns this file, so it may be anything. Only what looks like a key is used of it.
-            var info = new FileInfo(root + file);
-            if (!info.Exists || (info.ResolveLinkTarget(returnFinalTarget: true) ?? info) is not FileInfo { Exists: true } target || target.Length > MaxFile || !IsPlain(target)) continue;
-            keys.AddRange(ParseKeys(File.ReadAllText(target.FullName), file));
+            keys.AddRange(KeysIn(root + file).Select(k => k with { File = file }));
         }
 
         return keys;
+    }
+
+    /// <summary>The user of the account owns this file, so it may be anything. Only what looks like a key is used of it.</summary>
+    internal static IEnumerable<SshKey> KeysIn(string file)
+    {
+        var info = new FileInfo(file);
+        return !info.Exists || (info.ResolveLinkTarget(returnFinalTarget: true) ?? info) is not FileInfo { Exists: true } target || target.Length > MaxFile || !IsPlain(target) ? [] : ParseKeys(File.ReadAllText(target.FullName), file);
     }
 
     /// <summary>A pipe would never end.</summary>
@@ -156,7 +185,7 @@ public sealed partial class AccessReader(IProcessRunner runner, DockerClient doc
     private static bool IsLocal(string address) => address.TrimStart('[') is var plain && (plain.StartsWith("127.", StringComparison.Ordinal) || plain.StartsWith("::1", StringComparison.Ordinal) || plain.StartsWith("::ffff:127.", StringComparison.Ordinal));
 
     /// <summary>One single address that nobody on the internet can reach. "All addresses" is not one.</summary>
-    private static bool IsPrivate(string address) => System.Net.IPAddress.TryParse(address.Trim('[', ']').Split('%')[0], out var one) && !one.Equals(System.Net.IPAddress.Any) && !one.Equals(System.Net.IPAddress.IPv6Any) && Actions.NeverBlock.IsPrivate(one.IsIPv4MappedToIPv6 ? one.MapToIPv4() : one);
+    internal static bool IsPrivate(string address) => System.Net.IPAddress.TryParse(address.Trim('[', ']').Split('%')[0], out var one) && !one.Equals(System.Net.IPAddress.Any) && !one.Equals(System.Net.IPAddress.IPv6Any) && Actions.NeverBlock.IsPrivate(one.IsIPv4MappedToIPv6 ? one.MapToIPv4() : one);
 
     /// <exception cref="ProcessFailedException">They cannot be read.</exception>
     public async Task<IReadOnlyList<LoginSession>> SessionsAsync(CancellationToken cancellation)

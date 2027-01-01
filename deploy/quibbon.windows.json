@@ -21,6 +21,10 @@
     // What wears a server down. Days that something may wait, and the percentage of memory and page file from which it is a problem.
     // "ignoreUnits": failed services, and scheduled tasks such as "task:\\Backup", that do not matter.
     "system": { "securityUpdateDays": 3, "rebootDays": 1, "failedUnits": true, "ignoreUnits": [], "swapPercent": 90, "clock": true, "diskHealth": true },
+    // New accounts, administrators and open ports. "ignorePorts": ports that may come and go.
+    "security": { "enabled": true, "ignorePorts": [] },
+    // The test of how well this server is protected, once a day.
+    "hardening": { "enabled": true, "at": "03:30" },
     // Failed requests (status 500 and more) in the access logs of "diagnostics.logs", and mistakes in the configuration of web servers.
     "webErrors": { "enabled": true, "percent": 10, "atLeast": 10, "minutes": 5 },
     "webConfiguration": true,

@@ -481,7 +481,7 @@ public sealed class ChangesSettings
     public List<string> Ignore { get; set; } = [];
 }
 
-/// <summary>New accounts, administrators, SSH keys, sudo rules and open ports. Only on Linux.</summary>
+/// <summary>New accounts, administrators, SSH keys, open ports, and on Linux sudo rules.</summary>
 public sealed class SecuritySettings
 {
     public bool Enabled { get; set; } = true;
@@ -490,7 +490,7 @@ public sealed class SecuritySettings
     public List<int> IgnorePorts { get; set; } = [];
 }
 
-/// <summary>The test of how well this server is protected. Only on Linux.</summary>
+/// <summary>The test of how well this server is protected.</summary>
 public sealed class HardeningSettings
 {
     public bool Enabled { get; set; } = true;

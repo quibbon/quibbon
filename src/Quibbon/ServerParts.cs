@@ -36,7 +36,7 @@ internal static class ServerParts
         yield return Create<ContainerUsageProbe>(services);
         if (WatchesUnits(settings)) yield return Create<FailedUnitProbe>(services);
         if (WatchesWindowsFailures(settings)) yield return Create<WindowsFailedProbe>(services);
-        if (WatchesSecurity(settings)) yield return Create<AccessProbe>(services);
+        if (WatchesSecurity(settings)) yield return OperatingSystem.IsWindows() ? Create<WindowsAccessProbe>(services) : Create<AccessProbe>(services);
         if (TestsHardening(settings)) yield return Create<HardeningProbe>(services);
         if (settings.Monitor.Changes.Enabled) yield return new RecentChangesProbe(services.GetRequiredService<Timeline>(), TimeProvider.System);
         yield return Create<PortsProbe>(services);
@@ -124,9 +124,9 @@ internal static class ServerParts
         return board;
     }
 
-    private static bool WatchesSecurity(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.Security.Enabled;
+    private static bool WatchesSecurity(Settings settings) => settings.Monitor.Security.Enabled;
 
-    private static bool TestsHardening(Settings settings) => OperatingSystem.IsLinux() && settings.Monitor.Hardening.Enabled;
+    private static bool TestsHardening(Settings settings) => settings.Monitor.Hardening.Enabled;
 
     private static async Task<FoundHere> LookAsync(IServiceProvider services, CancellationToken cancellation)
     {
@@ -159,7 +159,9 @@ internal static class ServerParts
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<ServerChanges>(p, Path.Combine(data, "changes.json")));
         services.AddSingleton(new KnownAccess(Path.Combine(data, "access.json"))).AddSingleton<SecurityWatch>();
         services.AddSingleton(p => ActivatorUtilities.CreateInstance<AccessReader>(p, ""));
-        services.AddSingleton(p => new Hardening(ActivatorUtilities.CreateInstance<HardeningChecks>(p, ""), settings.Monitor.Hardening, p.GetRequiredService<ServerChanges>(), TimeProvider.System, Path.Combine(data, "hardening.json")));
+        services.AddSingleton(p => new WindowsAccess(p.GetRequiredService<WindowsShell>())).AddSingleton<IAccess>(p => OperatingSystem.IsWindows() ? p.GetRequiredService<WindowsAccess>() : p.GetRequiredService<AccessReader>());
+        services.AddSingleton<IHardeningChecks>(p => OperatingSystem.IsWindows() ? ActivatorUtilities.CreateInstance<WindowsHardeningChecks>(p) : ActivatorUtilities.CreateInstance<HardeningChecks>(p, ""));
+        services.AddSingleton(p => new Hardening(p.GetRequiredService<IHardeningChecks>(), settings.Monitor.Hardening, p.GetRequiredService<ServerChanges>(), TimeProvider.System, Path.Combine(data, "hardening.json")));
         services.AddSingleton(new AuditLog(Path.Combine(data, "audit.jsonl"), TimeProvider.System)).AddSingleton(p => ActivatorUtilities.CreateInstance<OwnerDesk>(p, Path.Combine(data, "people.json")));
 
         // What can never be used with these settings is not registered; the rest says itself whether it has anything to act on. To add your own kind of action, register another IServerAction here.
@@ -193,9 +195,13 @@ internal static class ServerParts
         if (!OperatingSystem.IsWindows()) services.AddSingleton<IServerAction, TrimContainerLogAction>();
         if (WatchesSecurity(settings))
         {
-            services.AddSingleton<IServerAction, AcceptChangeAction>().AddSingleton<IServerAction, LockAccountAction>().AddSingleton<IServerAction, DisableKeyAction>().AddSingleton<IServerAction, EndSessionAction>();
-            if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, ClosePortAction>();
-            services.AddSingleton<IServerAction, IsolateContainerAction>();
+            services.AddSingleton<IServerAction, AcceptChangeAction>();
+            if (!OperatingSystem.IsWindows())
+            {
+                services.AddSingleton<IServerAction, LockAccountAction>().AddSingleton<IServerAction, DisableKeyAction>().AddSingleton<IServerAction, EndSessionAction>();
+                if (settings.Harness.Firewall.Enabled) services.AddSingleton<IServerAction, ClosePortAction>();
+                services.AddSingleton<IServerAction, IsolateContainerAction>();
+            }
         }
 
         if (TestsHardening(settings)) services.AddSingleton<IServerAction, AcceptFindingAction>();

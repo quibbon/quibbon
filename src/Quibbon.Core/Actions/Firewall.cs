@@ -63,25 +63,20 @@ public sealed class IptablesFirewall(IProcessRunner runner, Func<bool>? hasIptab
 /// <param name="off">For tests: the networks for which it is switched off.</param>
 public sealed class WindowsFirewall(IProcessRunner runner, Func<IReadOnlyList<string>>? off = null) : IFirewall
 {
-    private static readonly (int Id, string Name)[] Networks = [(1, "domain"), (2, "private"), (4, "public")];
-
     /// <summary>Without it, Windows takes every rule and follows none.</summary>
     public string? Problem => (off ?? SwitchedOff)() is { Count: > 0 } networks
         ? $"Windows Firewall is switched off for {string.Join(" and ", networks)} networks, so Quibbon cannot block addresses or close ports. Switch it on in an administrator PowerShell, after you made sure that it lets in what has to be reachable, such as remote desktop: Set-NetFirewallProfile -All -Enabled True" : null;
 
-    /// <summary>The networks that this server is in now and for which the firewall is off, also when a group policy says so.</summary>
+    /// <summary>The networks that this server is in now and for which the firewall is off.</summary>
     /// <returns>Empty when that cannot be read.</returns>
     public static IReadOnlyList<string> SwitchedOff()
     {
-        if (!OperatingSystem.IsWindows() || Type.GetTypeFromProgID("HNetCfg.FwPolicy2") is not { } type) return [];
+        if (!OperatingSystem.IsWindows()) return [];
         try
         {
-            var policy = Activator.CreateInstance(type)!;
-            object? Get(string name, params object[] of) => type.InvokeMember(name, System.Reflection.BindingFlags.GetProperty, null, policy, of, System.Globalization.CultureInfo.InvariantCulture);
-            var now = Convert.ToInt32(Get("CurrentProfileTypes"), System.Globalization.CultureInfo.InvariantCulture);
-            return [.. Networks.Where(n => (now & n.Id) != 0 && Get("FirewallEnabled", n.Id) is false).Select(n => n.Name)];
+            return [.. WindowsWall.ReadProfiles().Where(p => p is { IsActive: true, IsOn: false }).Select(p => p.Name.ToLowerInvariant())];
         }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.Reflection.TargetInvocationException or UnauthorizedAccessException)
+        catch (ProcessFailedException)
         {
             return [];
         }
